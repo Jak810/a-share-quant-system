@@ -66,7 +66,12 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
     """
     if not code or len(bars) < 61:
         raise StrategyInputError("至少需要61根按时间升序排列的日K")
-    if (not isfinite(float(price)) or not isfinite(float(max_stop_pct))
+    try:
+        price = float(price)
+        max_stop_pct = float(max_stop_pct)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise StrategyInputError("现价或止损距离参数无效") from exc
+    if (not isfinite(price) or not isfinite(max_stop_pct)
             or price <= 0 or not 0 < max_stop_pct <= 0.5):
         raise StrategyInputError("现价或止损距离参数无效")
     # 校验 OHLC 关系和顺序字段，阻止畸形K线进入结构计算。

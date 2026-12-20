@@ -41,6 +41,11 @@ class StrategyTests(unittest.TestCase):
         with self.assertRaises(StrategyInputError):
             build_plan("600000", sample_bars(), float("nan"))
 
+    def test_invalid_price_conversion_uses_strategy_input_error(self):
+        for price in (None, "not-a-price"):
+            with self.subTest(price=price), self.assertRaises(StrategyInputError):
+                build_plan("600000", sample_bars(), price)
+
     def test_stop_distance_warning_disables_limit_entries(self):
         bars=sample_bars()
         p=build_plan("600000", bars, 12.0, max_stop_pct=0.01)

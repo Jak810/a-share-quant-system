@@ -8,6 +8,17 @@ def fill(tid, side, qty, price, fees, day):
     return Fill(tid, "600000.SH", side, qty, price, fees,
                 datetime(2026, 12, day, 10, 0, tzinfo=TZ), "paper_test")
 
+
+def ledger_state(ledger):
+    return (
+        ledger.cash,
+        tuple((id(lot), lot.code, lot.quantity, lot.unit_cost, lot.bought_on) for lot in ledger.lots),
+        ledger.realized_pnl,
+        tuple(ledger.fills),
+        frozenset(ledger.applied_trade_ids),
+    )
+
+
 class LedgerTests(unittest.TestCase):
     def test_buy_debits_cash_and_fee_in_cost_basis(self):
         ledger = PaperLedger(100000)
@@ -57,6 +68,54 @@ class LedgerTests(unittest.TestCase):
         ledger.apply(fill("b1", Side.BUY, 100, 10, 5, 1))
         with self.assertRaisesRegex(ValueError, "缺少有效持仓估值"):
             ledger.snapshot({"600000.SH": float("inf")})
+
+    def test_fill_fees_must_be_finite_and_non_negative(self):
+        for fees in (float("nan"), float("inf"), float("-inf"), -0.01):
+            with self.subTest(fees=fees), self.assertRaises(ValueError):
+                fill("bad-fees", Side.BUY, 100, 10, fees, 1)
+
+    def test_sell_fees_exceeding_gross_are_rejected_without_mutation(self):
+        ledger = PaperLedger(100000)
+        ledger.apply(fill("b1", Side.BUY, 100, 10, 5, 1))
+        before = ledger_state(ledger)
+        with self.assertRaisesRegex(ValueError, "费用不得超过成交金额"):
+            ledger.apply(fill("s1", Side.SELL, 100, 10, 1001, 2))
+        self.assertEqual(ledger_state(ledger), before)
+
+    def test_buy_duplicate_trade_id_does_not_book_twice(self):
+        ledger = PaperLedger(100000)
+        buy = fill("b1", Side.BUY, 100, 10, 5, 1)
+        ledger.apply(buy)
+        before = ledger_state(ledger)
+        with self.assertRaisesRegex(ValueError, "重复"):
+            ledger.apply(buy)
+        self.assertEqual(ledger_state(ledger), before)
+
+    def test_sell_duplicate_trade_id_does_not_book_twice(self):
+        ledger = PaperLedger(100000)
+        ledger.apply(fill("b1", Side.BUY, 100, 10, 5, 1))
+        sell = fill("s1", Side.SELL, 100, 11, 5, 2)
+        ledger.apply(sell)
+        before = ledger_state(ledger)
+        with self.assertRaisesRegex(ValueError, "重复"):
+            ledger.apply(sell)
+        self.assertEqual(ledger_state(ledger), before)
+
+    def test_t_plus_one_failure_preserves_all_ledger_state(self):
+        ledger = PaperLedger(100000)
+        ledger.apply(fill("b1", Side.BUY, 100, 10, 5, 1))
+        before = ledger_state(ledger)
+        with self.assertRaisesRegex(ValueError, r"T\+1"):
+            ledger.apply(fill("s1", Side.SELL, 100, 11, 5, 1))
+        self.assertEqual(ledger_state(ledger), before)
+
+    def test_insufficient_sell_quantity_preserves_all_ledger_state(self):
+        ledger = PaperLedger(100000)
+        ledger.apply(fill("b1", Side.BUY, 100, 10, 5, 1))
+        before = ledger_state(ledger)
+        with self.assertRaisesRegex(ValueError, "可卖数量不足"):
+            ledger.apply(fill("s1", Side.SELL, 200, 11, 5, 2))
+        self.assertEqual(ledger_state(ledger), before)
 
 class StrategyMetricsTests(unittest.TestCase):
     def test_insufficient_sample_keeps_weight(self):
