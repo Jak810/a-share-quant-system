@@ -33,6 +33,14 @@ class StrategyTests(unittest.TestCase):
         with self.assertRaises(StrategyInputError):
             build_plan("600000", bars, 10.8)
 
+    def test_non_finite_ohlc_and_price_rejected(self):
+        bars=sample_bars()
+        bars[10]["open"] = float("nan")
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", bars, 10.8)
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", sample_bars(), float("nan"))
+
     def test_stop_distance_warning_disables_limit_entries(self):
         bars=sample_bars()
         p=build_plan("600000", bars, 12.0, max_stop_pct=0.01)

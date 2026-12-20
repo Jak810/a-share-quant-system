@@ -2,10 +2,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import Mapping, Sequence
 
 from .models import Account, RiskConfig
 from .portfolio import CorrelationPair
+
+
+def _finite(value) -> bool:
+    try:
+        return isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 @dataclass(frozen=True)
@@ -48,16 +56,16 @@ def assess_portfolio_risk(
 ) -> PortfolioRiskReport:
     """按账户总资产计算持仓、行业和相关性风险；未知行业不会被归入虚构行业。"""
     cfg = config or RiskConfig()
-    if not 0 < max_sector_exposure <= 1:
+    if not _finite(max_sector_exposure) or not 0 < max_sector_exposure <= 1:
         raise ValueError("行业敞口上限必须在(0, 1]范围内")
-    if not -1 <= high_correlation_threshold <= 1:
+    if not _finite(high_correlation_threshold) or not -1 <= high_correlation_threshold <= 1:
         raise ValueError("相关性阈值必须在[-1, 1]范围内")
 
     blockers: list[str] = []
     warnings: list[str] = []
-    if account.total_asset is None or account.total_asset <= 0:
+    if account.total_asset is None or not _finite(account.total_asset) or account.total_asset <= 0:
         blockers.append("总资产未知或非正数")
-    if account.cash is None or account.cash < 0:
+    if account.cash is None or not _finite(account.cash) or account.cash < 0:
         blockers.append("现金未知或为负数")
     if blockers:
         return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (), tuple(blockers))
@@ -74,10 +82,19 @@ def assess_portfolio_risk(
             blockers.append(f"持仓证券代码为空或重复：{p.code!r}")
             continue
         seen.add(p.code)
-        if p.shares <= 0 or p.market_price is None or p.market_price <= 0:
+        if (not _finite(p.shares) or not _finite(p.cost) or p.shares <= 0
+                or p.cost <= 0 or p.market_price is None
+                or not _finite(p.market_price) or p.market_price <= 0):
             blockers.append(f"持仓 {p.code} 股数或现价缺失/异常")
             continue
         values[p.code] = float(p.shares) * float(p.market_price)
+        if not _finite(values[p.code]):
+            blockers.append(f"持仓 {p.code} 市值计算结果无效")
+            del values[p.code]
+
+    if any(not _finite(pair.correlation) or not -1 <= pair.correlation <= 1
+           for pair in correlations):
+        blockers.append("相关性数据无效")
 
     market_value = sum(values.values())
     if account.cash + market_value > total * 1.05:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from math import isfinite
 from typing import Sequence
 
 from .models import Account, AuthorizationStage, Quote, RiskConfig
@@ -20,14 +21,26 @@ class MarketState:
     risk_multiplier: float
     reasons: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        values = (
+            self.benchmark_close, self.sma20, self.sma60, self.return20,
+            self.volatility20, self.risk_multiplier,
+        )
+        try:
+            finite = all(isfinite(float(value)) for value in values)
+        except (TypeError, ValueError, OverflowError):
+            finite = False
+        if not finite:
+            raise ValueError("市场状态包含非有限数值")
+
 
 def classify_market(bars: Sequence[dict]) -> MarketState:
     """Simple transparent benchmark regime proxy; not a substitute for breadth/flow."""
     if len(bars) < 61:
         raise ValueError("市场状态识别至少需要61根按时间升序排列的基准日K")
     closes = [float(x["close"]) for x in bars]
-    if any(x <= 0 for x in closes):
-        raise ValueError("基准收盘价必须为正数")
+    if any(not isfinite(x) or x <= 0 for x in closes):
+        raise ValueError("基准收盘价必须为有限正数")
     last = closes[-1]
     sma20 = sum(closes[-20:]) / 20
     sma60 = sum(closes[-60:]) / 60
@@ -35,6 +48,8 @@ def classify_market(bars: Sequence[dict]) -> MarketState:
     daily_returns = [closes[i] / closes[i-1] - 1 for i in range(len(closes)-20, len(closes))]
     mean = sum(daily_returns) / len(daily_returns)
     vol = (sum((x-mean)**2 for x in daily_returns) / len(daily_returns)) ** 0.5
+    if not all(isfinite(value) for value in (sma20, sma60, ret20, mean, vol)):
+        raise ValueError("市场状态指标计算结果无效")
     if last < sma20 and sma20 < sma60 and ret20 < 0:
         label, mult = "risk_off", 0.0
         reasons = ("基准指数低于20日均线", "20日均线低于60日均线", "近20日收益为负")
@@ -77,7 +92,11 @@ class DecisionPipeline:
             return UnifiedDecision(code, "REJECTED", state, plan, False, 0, msg)
         if stage == AuthorizationStage.GUARDED_AUTO:
             return deny("当前版本未实现自动执行授权，禁止进入自动交易阶段")
-        if quote.code != code or quote.price <= 0:
+        try:
+            valid_price = isfinite(float(quote.price)) and quote.price > 0
+        except (TypeError, ValueError, OverflowError):
+            valid_price = False
+        if quote.code != code or not valid_price:
             return deny("证券代码或现价不匹配")
         if quote.delayed is not False:
             return deny("行情延迟状态未知或为延迟行情，拒绝形成交易候选")

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from math import isfinite
 from typing import Sequence
 
 
@@ -40,7 +41,7 @@ def _num(row: dict, key: str) -> float:
         v = float(row[key])
     except (KeyError, TypeError, ValueError):
         raise StrategyInputError(f"K线缺少有效字段: {key}")
-    if v <= 0:
+    if not isfinite(v) or v <= 0:
         raise StrategyInputError(f"K线字段 {key} 必须大于0")
     return v
 
@@ -65,7 +66,8 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
     """
     if not code or len(bars) < 61:
         raise StrategyInputError("至少需要61根按时间升序排列的日K")
-    if price <= 0 or not 0 < max_stop_pct <= 0.5:
+    if (not isfinite(float(price)) or not isfinite(float(max_stop_pct))
+            or price <= 0 or not 0 < max_stop_pct <= 0.5):
         raise StrategyInputError("现价或止损距离参数无效")
     # 校验 OHLC 关系和顺序字段，阻止畸形K线进入结构计算。
     for row in bars:
@@ -78,10 +80,14 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
     low20 = min(_num(x, "low") for x in w20)
     high60 = max(_num(x, "high") for x in w60)
     atr = _atr(bars, 14)
+    if not isfinite(atr) or atr <= 0:
+        raise StrategyInputError("ATR计算结果无效")
     stop = round(min(low20, high60 * 0.975), 2)
     if not 0 < stop < price:
         raise StrategyInputError("结构止损不低于现价，禁止形成买入计划")
     stop_pct = (price - stop) / price
+    if not isfinite(stop_pct):
+        raise StrategyInputError("止损距离计算结果无效")
     warnings = ()
     if stop_pct > max_stop_pct:
         warnings = (f"结构止损距离 {stop_pct:.1%} 超过 {max_stop_pct:.1%}，全部买点禁用",)
@@ -96,10 +102,14 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
         candidate = targets_list[-1] + atr
         targets_list.append(candidate)
     targets = tuple(round(x, 2) for x in targets_list[:3])
+    if not all(isfinite(value) for value in (stop, *targets)):
+        raise StrategyInputError("止损或目标价计算结果无效")
 
     today_low = _num(last, "low")
     buy1 = round(today_low - 0.5 * atr, 2)
     buy2 = round(min(low20, high60 * 0.975) + 0.5 * atr, 2)
+    if not all(isfinite(value) for value in (buy1, buy2)):
+        raise StrategyInputError("买点计算结果无效")
     entries = (
         EntryCandidate("回落限价", buy1, "limit", not warnings and buy1 > stop,
                        "今日低点下方0.5×ATR；等待价格到位"),

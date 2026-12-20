@@ -33,6 +33,21 @@ class CoreTests(unittest.TestCase):
     def test_valid_order_is_lot_rounded(self):
         d = RiskEngine().evaluate_buy(self.account,'600000',10,9)
         self.assertTrue(d.allowed); self.assertEqual(d.shares % 100,0)
+    def test_non_finite_account_values_and_position_cost_block(self):
+        bad_accounts = (
+            Account(1_000_000, 600_000, (), day_pnl=float("nan"), peak_asset=1_000_000),
+            Account(1_000_000, 600_000, (Position("600001", 100, float("nan"), 10),),
+                    day_pnl=0, peak_asset=1_000_000),
+        )
+        for account in bad_accounts:
+            with self.subTest(account=account):
+                self.assertFalse(RiskEngine().evaluate_buy(account, "600000", 10, 9).allowed)
+    def test_guarded_auto_is_denied_by_bottom_risk_gate(self):
+        result = RiskEngine().evaluate_buy(self.account, "600000", 10, 9, authorization="guarded_auto")
+        self.assertFalse(result.allowed)
+    def test_non_finite_risk_config_is_rejected(self):
+        with self.assertRaises(ValueError):
+            RiskConfig(max_daily_loss=float("nan"))
     def test_market_sessions(self):
         self.assertEqual(session_of(datetime(2026,12,21,9,20)), 'opening_auction')
         self.assertEqual(session_of(datetime(2026,12,21,12,0)), 'lunch_break')

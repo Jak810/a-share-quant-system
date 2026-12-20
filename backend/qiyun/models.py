@@ -2,6 +2,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+from math import isfinite
 from typing import Optional
 
 class Market(str, Enum):
@@ -60,6 +61,20 @@ class RiskConfig:
     max_daily_loss: float = 0.03  # 暂定保守默认，需用户确认
     max_drawdown: float = 0.15   # 暂定保守默认，需用户确认
     lot_size: int = 100
+
+    def __post_init__(self) -> None:
+        values = (
+            self.risk_per_trade, self.max_single_name, self.max_total_exposure,
+            self.max_stop_distance, self.max_daily_loss, self.max_drawdown,
+        )
+        try:
+            finite = all(isfinite(float(value)) for value in values)
+        except (TypeError, ValueError, OverflowError):
+            finite = False
+        if not finite:
+            raise ValueError("风控配置必须为有限数值")
+        if isinstance(self.lot_size, bool) or not isinstance(self.lot_size, int) or self.lot_size <= 0:
+            raise ValueError("每手股数必须为正整数")
 
 @dataclass(frozen=True)
 class Decision:

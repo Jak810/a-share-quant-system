@@ -50,6 +50,14 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "缺少有效持仓估值"):
             ledger.snapshot({})
 
+    def test_non_finite_fill_and_valuation_are_rejected(self):
+        with self.assertRaises(ValueError):
+            fill("bad", Side.BUY, 100, float("nan"), 0, 1)
+        ledger = PaperLedger(100000)
+        ledger.apply(fill("b1", Side.BUY, 100, 10, 5, 1))
+        with self.assertRaisesRegex(ValueError, "缺少有效持仓估值"):
+            ledger.snapshot({"600000.SH": float("inf")})
+
 class StrategyMetricsTests(unittest.TestCase):
     def test_insufficient_sample_keeps_weight(self):
         s = StrategyScorecard("trend", 10, 8, 100, 20, 80, 0.02)

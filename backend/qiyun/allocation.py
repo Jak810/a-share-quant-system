@@ -73,14 +73,21 @@ def allocate_capital(
     sectors = dict(sector_by_code or {})
     sector_values: dict[str, float] = {}
     for p in account.positions:
-        if not p.code or p.code in held_values or p.shares <= 0 or p.market_price is None or not isfinite(float(p.market_price)) or p.market_price <= 0:
+        if (not p.code or p.code in held_values or not isfinite(float(p.shares))
+                or not isfinite(float(p.cost)) or p.shares <= 0 or p.cost <= 0
+                or p.market_price is None or not isfinite(float(p.market_price))
+                or p.market_price <= 0):
             return AllocationPlan(False, total, cash, 0.0, None, (), (), (f"现有持仓数据异常：{p.code!r}",))
         value = float(p.shares) * float(p.market_price)
+        if not isfinite(value):
+            return AllocationPlan(False, total, cash, 0.0, None, (), (), (f"现有持仓市值无效：{p.code!r}",))
         held_values[p.code] = value
         sector = sectors.get(p.code)
         if isinstance(sector, str) and sector.strip():
             sector_values[sector.strip()] = sector_values.get(sector.strip(), 0.0) + value
     held_value = sum(held_values.values())
+    if not isfinite(held_value):
+        return AllocationPlan(False, total, cash, 0.0, None, (), (), ("持仓总市值计算结果无效",))
     if cash + held_value > total * 1.05:
         return AllocationPlan(False, total, cash, 0.0, None, (), (), ("现金与持仓市值明显超过总资产",))
     current_exposure = held_value / total
@@ -137,8 +144,15 @@ def allocate_capital(
         elif active_symbols:
             warnings_for_line.append("缺少与现有/已分配持仓的有效相关性数据，未应用相关性折减")
         risk_budget = total * cfg.risk_per_trade * risk_multiplier
+        if not isfinite(risk_budget):
+            rejected.append(f"{c.code}：风险预算计算结果无效")
+            continue
         per_share_risk = c.entry_price - c.stop_price
-        shares_by_risk = int(risk_budget // per_share_risk)
+        shares_by_risk_raw = risk_budget / per_share_risk
+        if not isfinite(shares_by_risk_raw):
+            rejected.append(f"{c.code}：风险预算对应股数无效")
+            continue
+        shares_by_risk = int(shares_by_risk_raw)
         single_cap_value = max(0.0, total * cfg.max_single_name - held_values.get(c.code, 0.0))
         total_cap_value = max(0.0, total * cfg.max_total_exposure - exposure_value)
         sector = c.sector.strip() if isinstance(c.sector, str) and c.sector.strip() else None
