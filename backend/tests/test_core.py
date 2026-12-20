@@ -129,8 +129,8 @@ class CoreTests(unittest.TestCase):
             "max_single_name": (0.0, 1.0),
             "max_total_exposure": (0.0, 1.0),
             "max_stop_distance": (0.0, 0.5),
-            "max_daily_loss": (0.0, 1.0),
-            "max_drawdown": (0.0, 1.0),
+            "max_daily_loss": (0.0, 0.20),
+            "max_drawdown": (0.0, 0.50),
         }
         for field, (lower, upper) in ranges.items():
             with self.subTest(field=field, bound="lower"):
