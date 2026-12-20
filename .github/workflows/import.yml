@@ -1,0 +1,60 @@
+name: Import Qiyun Quant Project
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
+        run: |
+          ZIP="qiyun_quant_v0.25.0.zip"
+          if [ ! -f "$ZIP" ]; then
+            echo "Project ZIP not found"
+            exit 1
+          fi
+
+          mkdir -p /tmp/qiyun-import
+          unzip -q "$ZIP" -d /tmp/qiyun-import
+
+          ROOT="/tmp/qiyun-import/qiyun_quant"
+          if [ ! -d "$ROOT/backend" ]; then
+            echo "Invalid project structure: backend folder missing"
+            exit 1
+          fi
+
+          find "$ROOT" -mindepth 1 -maxdepth 1 ! -name ".github" \
+            -exec cp -a {} . \;
+
+          rm "$ZIP"
+
+      - name: Commit imported project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Import complete Qiyun Quant project"
+            git push
+          else
+            echo "No changes to commit"
+          fi
+
+      - name: Run unit tests
+        run: |
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -v
+
+      - name: Compile Python
+        run: |
+          python -m compileall -q backend/qiyun backend/tests
+
+      - name: Check legacy JavaScript
+        run: |
+          node --check legacy/huansu_L3EM6_volfix.js
