@@ -5,7 +5,9 @@
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from decimal import Decimal
 from math import isfinite
+from numbers import Real
 from typing import Sequence
 
 
@@ -38,12 +40,27 @@ class StrategyInputError(ValueError):
 
 def _num(row: dict, key: str) -> float:
     try:
-        v = float(row[key])
-    except (KeyError, TypeError, ValueError):
+        raw = row[key]
+        if not isinstance(raw, (Real, Decimal)) or isinstance(raw, bool):
+            raise TypeError
+        v = float(raw)
+    except (KeyError, TypeError, ValueError, OverflowError):
         raise StrategyInputError(f"K线缺少有效字段: {key}")
     if not isfinite(v) or v <= 0:
         raise StrategyInputError(f"K线字段 {key} 必须大于0")
     return v
+
+
+def _round_finite(value: float, digits: int, field: str) -> float:
+    if not isfinite(value):
+        raise StrategyInputError(f"{field}计算结果无效")
+    try:
+        rounded = round(value, digits)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise StrategyInputError(f"{field}计算结果无效") from exc
+    if not isfinite(rounded):
+        raise StrategyInputError(f"{field}计算结果无效")
+    return rounded
 
 
 def _atr(bars: Sequence[dict], period: int = 14) -> float:
@@ -64,8 +81,13 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
     至少需要 61 根有效日K，以便形成不含当日的20日与60日结构窗口。
     涨跌停、停牌、复权连续性和数据源真实性由上游数据校验层负责。
     """
-    if not code or len(bars) < 61:
+    if (not isinstance(code, str) or not code.strip()
+            or not isinstance(bars, Sequence) or isinstance(bars, (str, bytes))
+            or len(bars) < 61):
         raise StrategyInputError("至少需要61根按时间升序排列的日K")
+    if (not isinstance(price, (Real, Decimal)) or isinstance(price, bool)
+            or not isinstance(max_stop_pct, (Real, Decimal)) or isinstance(max_stop_pct, bool)):
+        raise StrategyInputError("现价或止损距离参数无效")
     try:
         price = float(price)
         max_stop_pct = float(max_stop_pct)
@@ -87,7 +109,7 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
     atr = _atr(bars, 14)
     if not isfinite(atr) or atr <= 0:
         raise StrategyInputError("ATR计算结果无效")
-    stop = round(min(low20, high60 * 0.975), 2)
+    stop = _round_finite(min(low20, high60 * 0.975), 2, "止损价")
     if not 0 < stop < price:
         raise StrategyInputError("结构止损不低于现价，禁止形成买入计划")
     stop_pct = (price - stop) / price
@@ -99,20 +121,26 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
 
     # 目标位优先取现价上方、4ATR以内的历史阻力；不足时按ATR补齐。
     cap = 4 * atr
+    if not isfinite(cap):
+        raise StrategyInputError("目标位搜索区间计算结果无效")
     highs = sorted({round(_num(x, "high"), 2) for x in prior
                     if price < _num(x, "high") <= price + cap})
     base = highs[0] if highs else price + 2 * atr
+    if not isfinite(base):
+        raise StrategyInputError("目标价计算结果无效")
     targets_list = [base]
     while len(targets_list) < 3:
         candidate = targets_list[-1] + atr
+        if not isfinite(candidate):
+            raise StrategyInputError("目标价计算结果无效")
         targets_list.append(candidate)
-    targets = tuple(round(x, 2) for x in targets_list[:3])
+    targets = tuple(_round_finite(x, 2, "目标价") for x in targets_list[:3])
     if not all(isfinite(value) for value in (stop, *targets)):
         raise StrategyInputError("止损或目标价计算结果无效")
 
     today_low = _num(last, "low")
-    buy1 = round(today_low - 0.5 * atr, 2)
-    buy2 = round(min(low20, high60 * 0.975) + 0.5 * atr, 2)
+    buy1 = _round_finite(today_low - 0.5 * atr, 2, "买点")
+    buy2 = _round_finite(min(low20, high60 * 0.975) + 0.5 * atr, 2, "买点")
     if not all(isfinite(value) for value in (buy1, buy2)):
         raise StrategyInputError("买点计算结果无效")
     entries = (
@@ -120,9 +148,12 @@ def build_plan(code: str, bars: Sequence[dict], price: float,
                        "今日低点下方0.5×ATR；等待价格到位"),
         EntryCandidate("结构确认", buy2, "limit", not warnings and buy2 > stop,
                        "结构位上方0.5×ATR；需确认收回结构位"),
-        EntryCandidate("现价观察", round(price, 2), "immediate", False,
+        EntryCandidate("现价观察", _round_finite(price, 2, "现价"), "immediate", False,
                        "仅展示现价，不作为自动买入指令"),
     )
-    return StrategyPlan(code, round(price, 2), round(atr, 4), round(low20, 2),
-                        round(high60, 2), stop, round(stop_pct, 6), targets,
+    return StrategyPlan(code, _round_finite(price, 2, "现价"),
+                        _round_finite(atr, 4, "ATR"),
+                        _round_finite(low20, 2, "结构低点"),
+                        _round_finite(high60, 2, "结构高点"),
+                        stop, _round_finite(stop_pct, 6, "止损距离"), targets,
                         entries, warnings)

@@ -1,9 +1,13 @@
+from decimal import Decimal
 from math import isfinite
+from numbers import Real
 
-from .models import Account, Decision, RiskConfig
+from .models import Account, Decision, MAX_ORDER_SHARES, RiskConfig
 
 
 def _finite(value) -> bool:
+    if not isinstance(value, (Real, Decimal)) or isinstance(value, bool):
+        return False
     try:
         return isfinite(float(value))
     except (TypeError, ValueError, OverflowError):
@@ -11,17 +15,26 @@ def _finite(value) -> bool:
 
 
 class RiskEngine:
-    def __init__(self, config: RiskConfig | None = None): self.cfg = config or RiskConfig()
+    def __init__(self, config: RiskConfig | None = None):
+        if config is not None and not isinstance(config, RiskConfig):
+            raise ValueError("风控配置类型无效")
+        self.cfg = config or RiskConfig()
 
     def evaluate_buy(self, account: Account, code: str, price: float, stop: float,
                      data_complete: bool = True, quote_fresh: bool = True,
                      authorization: str = "paper", estimated_fee_rate: float = 0.0003,
                      slippage_rate: float = 0.001) -> Decision:
         def deny(msg: str) -> Decision: return Decision(False, 0, msg)
-        if authorization not in {"paper", "manual_live"}:
+        if not isinstance(authorization, str) or authorization not in {"paper", "manual_live"}:
             return deny("当前授权阶段仅允许分析，不允许生成可执行买入量")
-        if not data_complete: return deny("行情/账户数据不完整，硬风控拒绝交易")
-        if not quote_fresh: return deny("行情过期或延迟状态未知，拒绝交易")
+        if not isinstance(code, str) or not code.strip():
+            return deny("证券代码无效，拒绝交易")
+        if not isinstance(account, Account):
+            return deny("账户对象类型无效，拒绝交易")
+        if not isinstance(data_complete, bool) or not data_complete:
+            return deny("行情/账户数据不完整或状态类型无效，硬风控拒绝交易")
+        if not isinstance(quote_fresh, bool) or not quote_fresh:
+            return deny("行情过期、延迟状态未知或状态类型无效，拒绝交易")
         account_values = (account.total_asset, account.cash, account.day_pnl, account.peak_asset)
         if any(value is not None and not _finite(value) for value in account_values):
             return deny("账户数据包含非有限数值，拒绝交易")
@@ -37,6 +50,8 @@ class RiskEngine:
         if (not _finite(estimated_fee_rate) or estimated_fee_rate < 0
                 or not _finite(slippage_rate) or slippage_rate < 0):
             return deny("手续费或滑点参数无效")
+        price, stop = float(price), float(stop)
+        estimated_fee_rate, slippage_rate = float(estimated_fee_rate), float(slippage_rate)
         if price <= 0 or stop <= 0 or stop >= price: return deny("买价/止损价无效")
         if any(p.code == code and p.shares > 0 for p in account.positions):
             return deny("该股票已有持仓，禁止重复加仓")
@@ -68,18 +83,18 @@ class RiskEngine:
                 return deny(f"持仓 {p.code} 缺少有效现价，无法核算组合敞口")
             if p.shares <= 0 or p.cost <= 0:
                 return deny(f"持仓 {p.code} 股数或成本异常")
-            mv += p.market_price * p.shares
+            try:
+                mv += p.market_price * p.shares
+            except (OverflowError, TypeError, ValueError):
+                return deny("持仓市值计算结果无效，拒绝交易")
             if not isfinite(mv):
                 return deny("持仓市值计算结果无效，拒绝交易")
         account_value = account.cash + mv
         if not _finite(account_value):
             return deny("现金与持仓市值合计无效，拒绝交易")
-        asset_tolerance = account.total_asset * 1.05
-        if not _finite(asset_tolerance):
-            return deny("账户资产口径校验阈值无效")
         if account.cash > account.total_asset:
             return deny("现金大于总资产，账户数据口径冲突")
-        if account_value > asset_tolerance:
+        if account_value - account.total_asset > account.total_asset * 0.05:
             return deny("现金与持仓市值之和明显超过总资产，疑似重复计入或口径不一致")
         if mv / account.total_asset >= self.cfg.max_total_exposure: return deny("当前总敞口已达上限")
         remaining_exposure = max(0, account.total_asset * self.cfg.max_total_exposure - mv)
@@ -96,7 +111,9 @@ class RiskEngine:
                         remaining_exposure / price, account.cash / all_in_per_share)
         if not all(_finite(value) for value in share_limits):
             return deny("可买股数计算结果无效")
-        by_risk, by_stock, by_exposure, by_cash = (int(value) for value in share_limits)
+        by_risk, by_stock, by_exposure, by_cash = (
+            min(MAX_ORDER_SHARES, int(value)) for value in share_limits
+        )
         shares = min(by_risk, by_stock, by_exposure, by_cash)
         shares = shares // self.cfg.lot_size * self.cfg.lot_size
         if shares < self.cfg.lot_size: return deny("风险预算、敞口或现金不足一手")

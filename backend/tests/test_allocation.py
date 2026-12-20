@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from decimal import Decimal
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qiyun.allocation import AllocationCandidate, allocate_capital
 from qiyun.models import Account, Position, RiskConfig
@@ -59,10 +60,30 @@ class AllocationTests(unittest.TestCase):
         plan = allocate_capital(account, [AllocationCandidate("A", 90, 10, 9, "科技")], max_sector_exposure=.2)
         self.assertEqual(plan.planned_value, 200_000)
 
+    def test_decimal_thresholds_do_not_leak_type_errors(self):
+        account = Account(1_000_000, 1_000_000, ())
+        plan = allocate_capital(
+            account, [AllocationCandidate("A", 90, 10, 9, "科技")],
+            max_sector_exposure=Decimal("0.2"),
+            high_correlation_threshold=Decimal("0.8"),
+        )
+        self.assertEqual(plan.planned_value, 200_000)
+
+    def test_large_finite_account_values_are_not_rejected_by_tolerance_overflow(self):
+        plan = allocate_capital(Account(1.7e308, 1.7e308), [])
+        self.assertTrue(plan.valid)
+
     def test_invalid_stop_is_rejected(self):
         plan = allocate_capital(Account(1_000_000, 500_000), [AllocationCandidate("A", 90, 10, 10, "科技")])
         self.assertFalse(plan.lines)
         self.assertTrue(plan.rejected)
+
+    def test_invalid_candidate_types_and_values_are_rejected(self):
+        account = Account(1_000_000, 500_000)
+        plan = allocate_capital(account, [None, AllocationCandidate("A", None, 10, 9, "科技")])
+        self.assertTrue(plan.valid)
+        self.assertFalse(plan.lines)
+        self.assertEqual(len(plan.rejected), 2)
 
     def test_existing_overexposure_blocks(self):
         account = Account(1_000_000, 400_000, (Position("OLD", 6000, 100, 100),))

@@ -46,6 +46,28 @@ class StrategyTests(unittest.TestCase):
             with self.subTest(price=price), self.assertRaises(StrategyInputError):
                 build_plan("600000", sample_bars(), price)
 
+    def test_boolean_ohlc_and_price_are_rejected(self):
+        bars=sample_bars()
+        bars[10]["open"] = True
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", bars, 10.8)
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", sample_bars(), True)
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", None, 10.8)
+        bars=sample_bars()
+        bars[10]["close"] = "10.8"
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", bars, 10.8)
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", sample_bars(), "10.8")
+
+    def test_extreme_finite_ohlc_cannot_overflow_calculations(self):
+        bars=[{"open":1.5e308,"high":1.7e308,"low":1e308,
+               "close":1.6e308,"volume":10000} for _ in range(70)]
+        with self.assertRaises(StrategyInputError):
+            build_plan("600000", bars, 1.65e308)
+
     def test_stop_distance_warning_disables_limit_entries(self):
         bars=sample_bars()
         p=build_plan("600000", bars, 12.0, max_stop_pct=0.01)
