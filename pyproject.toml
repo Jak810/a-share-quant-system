@@ -1,0 +1,12 @@
+[project]
+name = "qiyun-a-share-quant"
+version = "0.25.0"
+description = "安全优先的A股量化系统统一决策内核"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.unittest]
+start-directory = "backend/tests"
+
+[project.optional-dependencies]
+market-data = ["akshare>=1.16.0"]

@@ -1,0 +1,66 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from qiyun.walk_forward import make_windows, evaluate_walk_forward
+
+
+class WalkForwardTests(unittest.TestCase):
+    def test_embargo_windows_are_disjoint(self):
+        windows = make_windows(40, 12, 5, 5, step=5, embargo=2)
+        self.assertEqual(windows[0].validation_start, 14)
+        self.assertEqual(windows[0].test_start, 21)
+        self.assertLess(windows[0].train_end, windows[0].validation_start)
+        self.assertLess(windows[0].validation_end, windows[0].test_start)
+
+    def test_insufficient_data_rejected(self):
+        with self.assertRaises(ValueError):
+            make_windows(10, 5, 3, 3, embargo=1)
+
+    def test_evaluation_cost_stress(self):
+        n = 40
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(n)]
+        returns = [0.002] * n
+        turnover = [1.0] * n
+        result = evaluate_walk_forward(ts, returns, turnover, 12, 5, 5,
+                                       cost_scenarios_bps=(0, 10, 30), step=5, embargo=1)
+        self.assertTrue(result)
+        self.assertEqual(result[0].cost_stress[0].cost_bps, 0)
+        self.assertGreater(result[0].cost_stress[0].test.total_return,
+                           result[0].cost_stress[-1].test.total_return)
+
+    def test_duplicate_timestamp_rejected(self):
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc)] * 20
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [0.01]*20, [0.1]*20, 8, 4, 4)
+
+    def test_naive_timestamp_rejected(self):
+        ts = [datetime(2025, 1, 1) + timedelta(days=i) for i in range(20)]
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [0.01]*20, [0.1]*20, 8, 4, 4)
+
+    def test_bad_turnover_rejected(self):
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(20)]
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [0.01]*20, [-0.1]*20, 8, 4, 4)
+
+    def test_returns_compounded_and_drawdown(self):
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(20)]
+        returns = [0.1, -0.2] * 10
+        result = evaluate_walk_forward(ts, returns, [0]*20, 8, 4, 4)
+        self.assertGreaterEqual(result[0].test.max_drawdown, 0)
+
+    def test_failed_stress_does_not_pass(self):
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(20)]
+        returns = [0.0001] * 20
+        result = evaluate_walk_forward(ts, returns, [1]*20, 8, 4, 4,
+                                       cost_scenarios_bps=(0, 10))
+        self.assertEqual(result[0].status, "research_failed_cost_or_risk_stress")
+
+    def test_cost_scenarios_validation(self):
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(20)]
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [0.01]*20, [0.1]*20, 8, 4, 4, cost_scenarios_bps=())
+
+
+if __name__ == '__main__':
+    unittest.main()

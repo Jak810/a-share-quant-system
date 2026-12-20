@@ -1,0 +1,58 @@
+from datetime import date
+import unittest
+
+from qiyun.akshare_provider import AkShareDailyProvider
+from qiyun.market_store import BarRequest
+
+
+class FakeFrame:
+    def __init__(self, rows): self.rows = rows
+    def iterrows(self):
+        return iter(enumerate(self.rows))
+
+
+class FakeAkShare:
+    def __init__(self, rows): self.rows = rows; self.calls = []
+    def stock_zh_a_hist(self, **kwargs):
+        self.calls.append(kwargs)
+        return FakeFrame(self.rows)
+
+
+class AkShareProviderTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [{"日期":"2026-12-18", "开盘":10, "最高":10.5, "最低":9.8,
+                      "收盘":10.2, "成交量":1234, "成交额":1250000}]
+        self.request = BarRequest(("600000",), date(2026,12,18), date(2026,12,18), "forward")
+        self.flags = lambda code, day: {"suspended":False,"limit_up":False,"limit_down":False}
+
+    def test_normalizes_adjustment_timezone_and_volume(self):
+        fake = FakeAkShare(self.rows)
+        provider = AkShareDailyProvider(fake, self.flags)
+        bars = provider.fetch_bars(self.request)
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(bars[0].volume, 123400)
+        self.assertEqual(bars[0].adjustment_basis, "forward")
+        self.assertEqual(bars[0].timestamp.isoformat(), "2026-12-18T15:00:00+08:00")
+        self.assertEqual(fake.calls[0]["adjust"], "qfq")
+
+    def test_requires_explicit_historical_flags(self):
+        provider = AkShareDailyProvider(FakeAkShare(self.rows), lambda c,d: {})
+        with self.assertRaises(ValueError): provider.fetch_bars(self.request)
+
+    def test_rejects_out_of_range_vendor_rows(self):
+        fake = FakeAkShare([{**self.rows[0], "日期":"2026-12-21"}])
+        provider = AkShareDailyProvider(fake, self.flags)
+        with self.assertRaises(ValueError): provider.fetch_bars(self.request)
+
+    def test_requires_flag_resolver(self):
+        with self.assertRaises(ValueError): AkShareDailyProvider(FakeAkShare(self.rows))
+
+    def test_raw_adjustment_mapping(self):
+        fake = FakeAkShare(self.rows)
+        provider = AkShareDailyProvider(fake, self.flags)
+        req = BarRequest(("600000",), date(2026,12,18), date(2026,12,18), "raw")
+        provider.fetch_bars(req)
+        self.assertEqual(fake.calls[0]["adjust"], "")
+
+
+if __name__ == "__main__": unittest.main()

@@ -1,0 +1,182 @@
+"""SQLite research market-data store with explicit provenance and idempotent writes.
+
+This is a local research store, not a production market-data service.
+"""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Iterable, Protocol, Sequence
+
+from .data_ingest import DataBatch, OHLCVBar
+
+
+@dataclass(frozen=True)
+class BarRequest:
+    codes: tuple[str, ...]
+    start: date
+    end: date
+    adjustment_basis: str = "raw"
+
+    def __post_init__(self) -> None:
+        if not self.codes or any(not c.strip() for c in self.codes):
+            raise ValueError("证券代码列表不能为空")
+        if len(set(self.codes)) != len(self.codes):
+            raise ValueError("证券代码列表不能重复")
+        if self.end < self.start:
+            raise ValueError("结束日期不能早于开始日期")
+        if self.adjustment_basis not in {"raw", "forward", "backward"}:
+            raise ValueError("复权口径仅允许raw/forward/backward")
+
+
+class MarketDataProvider(Protocol):
+    """Provider contract. Implementations must return normalized, sourced bars."""
+    @property
+    def provider_id(self) -> str: ...
+    def fetch_bars(self, request: BarRequest) -> Sequence[OHLCVBar]: ...
+
+
+@dataclass(frozen=True)
+class SyncReport:
+    provider: str
+    requested_codes: int
+    received_bars: int
+    inserted_bars: int
+    unchanged_bars: int
+    batch_sha256: str
+
+
+class SQLiteMarketStore:
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        self._initialize()
+
+    @contextmanager
+    def _connect(self):
+        con = sqlite3.connect(self.path)
+        try:
+            con.execute("PRAGMA foreign_keys=ON")
+            yield con
+            con.commit()
+        finally:
+            con.close()
+
+    def _initialize(self) -> None:
+        with self._connect() as con:
+            con.execute("""CREATE TABLE IF NOT EXISTS market_bars (
+                code TEXT NOT NULL, timestamp TEXT NOT NULL, source TEXT NOT NULL,
+                adjustment_basis TEXT NOT NULL, open REAL NOT NULL, high REAL NOT NULL,
+                low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL,
+                amount REAL NOT NULL, suspended INTEGER NOT NULL, limit_up INTEGER NOT NULL,
+                limit_down INTEGER NOT NULL, batch_sha256 TEXT NOT NULL,
+                PRIMARY KEY(code,timestamp,source,adjustment_basis))""")
+            con.execute("""CREATE TABLE IF NOT EXISTS trading_calendar (
+                exchange TEXT NOT NULL, trade_date TEXT NOT NULL, is_open INTEGER NOT NULL,
+                source TEXT NOT NULL, batch_sha256 TEXT NOT NULL,
+                PRIMARY KEY(exchange,trade_date,source))""")
+
+    @staticmethod
+    def _bar_values(bar: OHLCVBar, digest: str):
+        return (bar.code, bar.timestamp.isoformat(), bar.source, bar.adjustment_basis,
+                bar.open, bar.high, bar.low, bar.close, bar.volume, bar.amount,
+                int(bar.suspended), int(bar.limit_up), int(bar.limit_down), digest)
+
+    def write_batch(self, batch: DataBatch) -> tuple[int, int]:
+        inserted = unchanged = 0
+        with self._connect() as con:
+            for bar in batch.bars:
+                values = self._bar_values(bar, batch.sha256)
+                key = values[:4]
+                existing = con.execute(
+                    "SELECT open,high,low,close,volume,amount,suspended,limit_up,limit_down "
+                    "FROM market_bars WHERE code=? AND timestamp=? AND source=? AND adjustment_basis=?", key
+                ).fetchone()
+                payload = values[4:13]
+                if existing is not None:
+                    if tuple(existing) != payload:
+                        raise ValueError(f"行情冲突，拒绝覆盖: {bar.code} {bar.timestamp.isoformat()}")
+                    unchanged += 1
+                    continue
+                con.execute("INSERT INTO market_bars VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", values)
+                inserted += 1
+        return inserted, unchanged
+
+    def write_calendar(self, exchange: str, dates: Iterable[tuple[date, bool]],
+                       source: str, batch_sha256: str) -> int:
+        if exchange not in {"SSE", "SZSE", "BSE"} or not source.strip() or len(batch_sha256) != 64:
+            raise ValueError("交易日历交易所、来源或批次哈希无效")
+        rows = list(dates)
+        if not rows:
+            raise ValueError("交易日历记录不能为空")
+        if len({d for d, _ in rows}) != len(rows):
+            raise ValueError("交易日历日期不能重复")
+        inserted = 0
+        with self._connect() as con:
+            for day, is_open in rows:
+                if not isinstance(is_open, bool):
+                    raise ValueError("开市状态必须是布尔值")
+                key = (exchange, day.isoformat(), source)
+                existing = con.execute(
+                    "SELECT is_open,batch_sha256 FROM trading_calendar WHERE exchange=? AND trade_date=? AND source=?", key
+                ).fetchone()
+                if existing is not None:
+                    if existing[0] != int(is_open):
+                        raise ValueError(f"交易日历冲突，拒绝覆盖: {exchange} {day.isoformat()}")
+                    continue
+                con.execute("INSERT INTO trading_calendar VALUES (?,?,?,?,?)",
+                            (exchange, day.isoformat(), int(is_open), source, batch_sha256))
+                inserted += 1
+        return inserted
+
+    def load_bars(self, codes: Sequence[str], start: date, end: date,
+                  source: str | None = None, adjustment_basis: str = "raw") -> tuple[OHLCVBar, ...]:
+        if not codes or end < start:
+            raise ValueError("证券列表不能为空且日期范围必须有效")
+        placeholders = ",".join("?" for _ in codes)
+        sql = ("SELECT code,timestamp,open,high,low,close,volume,amount,source,adjustment_basis,"
+               "suspended,limit_up,limit_down FROM market_bars WHERE code IN (" + placeholders + ") "
+               "AND substr(timestamp,1,10)>=? AND substr(timestamp,1,10)<=? AND adjustment_basis=?")
+        args: list[object] = [*codes, start.isoformat(), end.isoformat(), adjustment_basis]
+        if source is not None:
+            sql += " AND source=?"; args.append(source)
+        sql += " ORDER BY timestamp,code"
+        with self._connect() as con:
+            rows = con.execute(sql, args).fetchall()
+        if source is None:
+            seen: set[tuple[str, str]] = set()
+            for row in rows:
+                key = (row[0], row[1])
+                if key in seen:
+                    raise ValueError("同一证券时间存在多个数据来源，请明确指定source")
+                seen.add(key)
+        return tuple(OHLCVBar(row[0], datetime.fromisoformat(row[1]), *row[2:]) for row in rows)
+
+    def is_open_day(self, exchange: str, day: date, source: str) -> bool | None:
+        with self._connect() as con:
+            row = con.execute("SELECT is_open FROM trading_calendar WHERE exchange=? AND trade_date=? AND source=?",
+                              (exchange, day.isoformat(), source)).fetchone()
+        return None if row is None else bool(row[0])
+
+
+def sync_provider(provider: MarketDataProvider, request: BarRequest,
+                  store: SQLiteMarketStore) -> SyncReport:
+    if not provider.provider_id.strip():
+        raise ValueError("供应商标识不能为空")
+    bars = tuple(provider.fetch_bars(request))
+    if not bars:
+        raise ValueError("供应商未返回行情数据")
+    if any(b.source != provider.provider_id for b in bars):
+        raise ValueError("行情来源与供应商标识不一致")
+    if any(b.code not in request.codes or not (request.start <= b.timestamp.date() <= request.end)
+           or b.adjustment_basis != request.adjustment_basis for b in bars):
+        raise ValueError("供应商返回了请求范围之外或复权口径不符的数据")
+    import hashlib
+    canonical = "\n".join("|".join(map(str, store._bar_values(b, "")[:-1])) for b in sorted(bars, key=lambda x:(x.timestamp,x.code)))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    batch = DataBatch(tuple(sorted(bars,key=lambda x:(x.timestamp,x.code))), provider.provider_id,
+                      digest, len(bars), request.adjustment_basis)
+    inserted, unchanged = store.write_batch(batch)
+    return SyncReport(provider.provider_id, len(request.codes), len(bars), inserted, unchanged, digest)

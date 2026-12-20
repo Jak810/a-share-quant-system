@@ -1,0 +1,10 @@
+{
+  "risk_per_trade": 0.02,
+  "max_single_name": 0.25,
+  "max_total_exposure": 0.50,
+  "max_stop_distance": 0.10,
+  "max_daily_loss": 0.03,
+  "max_drawdown": 0.15,
+  "lot_size": 100,
+  "note": "2%/25%/50%沿用已确认约束；3%单日亏损与15%最大回撤是暂定保守参数，需确认后方可用于实盘策略。"
+}
