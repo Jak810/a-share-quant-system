@@ -1,0 +1,56 @@
+
+name: Qiyun Quant CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+
+      - name: Run unit tests
+        run: |
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -v
+
+      - name: Compile Python
+        run: |
+          python -m compileall -q backend/qiyun backend/tests
+
+      - name: Check legacy JavaScript syntax
+        run: |
+          node --check legacy/huansu_L3EM6_volfix.js
+
+      - name: Package project
+        run: |
+          zip -r qiyun_quant_ci.zip . \
+            -x ".git/*" \
+               "*/__pycache__/*" \
+               "*.pyc" \
+               ".venv/*"
+
+      - name: Upload project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qiyun-quant-build
+          path: qiyun_quant_ci.zip
+          retention-days: 14
