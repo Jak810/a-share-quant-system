@@ -1,0 +1,112 @@
+
+name: Qiyun Quant Code Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate audit report
+        run: |
+          python - <<'PY'
+          import ast
+          import os
+          from pathlib import Path
+          from collections import Counter
+
+          root = Path("backend/qiyun")
+          report = ["# Qiyun Quant Code Audit", ""]
+
+          if not root.is_dir():
+              raise SystemExit("backend/qiyun not found")
+
+          files = sorted(root.rglob("*.py"))
+          report += [
+              f"- Python files: {len(files)}",
+              "",
+              "## File inventory",
+              ""
+          ]
+
+          for p in files:
+              report.append(f"- `{p}` ({len(p.read_text(errors='replace').splitlines())} lines)")
+
+          report += ["", "## Static analysis", ""]
+          totals = Counter()
+          findings = []
+
+          for p in files:
+              source = p.read_text(errors="replace")
+              lines = source.splitlines()
+              totals["lines"] += len(lines)
+
+              try:
+                  tree = ast.parse(source)
+              except SyntaxError as e:
+                  findings.append(f"- **SYNTAX ERROR** `{p}:{e.lineno}`: {e.msg}")
+                  continue
+
+              for node in ast.walk(tree):
+                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                      totals["functions"] += 1
+                      body = node.body
+                      if (len(body) == 1 and isinstance(body[0], ast.Pass)):
+                          findings.append(f"- Possible empty function: `{p}:{node.lineno}` `{node.name}`")
+                      elif (len(body) == 1 and isinstance(body[0], ast.Expr)
+                            and isinstance(body[0].value, ast.Constant)
+                            and isinstance(body[0].value.value, str)):
+                          findings.append(f"- Possible placeholder function: `{p}:{node.lineno}` `{node.name}`")
+                  elif isinstance(node, ast.ClassDef):
+                      totals["classes"] += 1
+                  elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                      totals["imports"] += 1
+
+              for i, line in enumerate(lines, 1):
+                  if any(tag in line.upper() for tag in ("TODO", "FIXME", "NOT IMPLEMENTED")):
+                      findings.append(f"- Marker `{p}:{i}`: `{line.strip()[:180]}`")
+
+          report += [
+              f"- Total lines: {totals['lines']}",
+              f"- Functions: {totals['functions']}",
+              f"- Classes: {totals['classes']}",
+              f"- Import statements: {totals['imports']}",
+              "",
+              "## Findings",
+              ""
+          ]
+
+          report += findings or ["No obvious placeholders or TODO markers found."]
+          report += [
+              "",
+              "## Limitations",
+              "",
+              "This is static analysis only. It does not prove business logic correctness,",
+              "strategy profitability, data authenticity, risk-control effectiveness,",
+              "or production readiness.",
+              ""
+          ]
+
+          Path("audit_report.md").write_text("\n".join(report), encoding="utf-8")
+          print("Audit report generated.")
+          PY
+
+      - name: Commit audit report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audit_report.md
+          git commit -m "Add automated code audit report" || echo "No report changes"
+          git push
