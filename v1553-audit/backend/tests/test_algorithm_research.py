@@ -219,6 +219,21 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
                 artifact_sha256='e'*64, actor_id='release-manager', created_at=NOW)
         self.assertEqual(self.registry.get('alg-1').state, 'APPROVED')
 
+    def test_release_candidate_rejects_false_or_raising_artifact_verifier(self):
+        self._prepare_validation()
+        self.registry.approve('alg-1', approver_id='owner', rationale='reviewed', approved_at=NOW)
+        self.registry.release_artifact_verifier = lambda candidate_id, release_id, artifact_sha256: False
+        with self.assertRaisesRegex(PermissionError, '独立验证未通过'):
+            self.registry.mark_release_candidate('alg-1', release_id='rc-rejected',
+                artifact_sha256='e'*64, actor_id='release-manager', created_at=NOW)
+        def broken_verifier(candidate_id, release_id, artifact_sha256):
+            raise RuntimeError('verifier unavailable')
+        self.registry.release_artifact_verifier = broken_verifier
+        with self.assertRaisesRegex(PermissionError, '独立验证异常'):
+            self.registry.mark_release_candidate('alg-1', release_id='rc-error',
+                artifact_sha256='e'*64, actor_id='release-manager', created_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'APPROVED')
+
     def test_retired_candidate_cannot_be_approved(self):
         self.registry.retire('alg-1', actor_id='owner', reason='license incompatible', at=NOW)
         with self.assertRaises(ValueError):
