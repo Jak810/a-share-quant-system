@@ -69,7 +69,8 @@ class AlgorithmResearchRegistry:
     """Append-only research governance registry; never grants trading authority."""
 
     def __init__(self, database: str | Path, *, timeout: float = 10.0,
-                 evidence_verifier: Callable[[str, str], bool] | None = None):
+                 evidence_verifier: Callable[[str, str], bool] | None = None,
+                 release_artifact_verifier: Callable[[str, str, str], bool] | None = None):
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError("timeout必须为正数")
         self.database = str(database)
@@ -77,6 +78,9 @@ class AlgorithmResearchRegistry:
         if evidence_verifier is not None and not callable(evidence_verifier):
             raise ValueError("evidence_verifier必须为可调用的独立验证器")
         self.evidence_verifier = evidence_verifier
+        if release_artifact_verifier is not None and not callable(release_artifact_verifier):
+            raise ValueError("release_artifact_verifier必须为可调用的独立验证器")
+        self.release_artifact_verifier = release_artifact_verifier
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as db:
             db.executescript("""
@@ -386,6 +390,14 @@ class AlgorithmResearchRegistry:
             ).fetchone()
             if approval and datetime.fromisoformat(now) < datetime.fromisoformat(approval["created_at"]):
                 db.rollback(); raise ValueError("发布候选打包时间不得早于人工批准时间")
+            if self.release_artifact_verifier is None:
+                db.rollback(); raise PermissionError("缺少独立发布制品验证器，禁止登记发布候选")
+            try:
+                artifact_verified = self.release_artifact_verifier(cid, rid, artifact)
+            except Exception as exc:
+                db.rollback(); raise PermissionError("发布制品独立验证异常，验证失败关闭") from exc
+            if artifact_verified is not True:
+                db.rollback(); raise PermissionError("发布制品独立验证未通过，禁止登记发布候选")
             self._event(db, cid, row["state"], "RELEASE_CANDIDATE", actor, "RESEARCH_ARTIFACT_PACKAGED",
                         {"release_id": rid, "artifact_sha256": artifact, "production_deployed": False}, now)
             db.execute("UPDATE algorithm_candidates SET state='RELEASE_CANDIDATE',updated_at=? WHERE candidate_id=?", (now, cid))
