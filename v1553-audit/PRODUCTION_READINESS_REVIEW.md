@@ -120,3 +120,20 @@ Event metric validation now rejects booleans, NaN and positive/negative infinity
 The registry also joins each cited article to its registered source trust tier and enforces a conservative maximum confidence ceiling for the strongest cited source tier: OFFICIAL 0.95, VERIFIED_MEDIA 0.80, AGGREGATOR 0.55, UNVERIFIED 0.20. A caller cannot record confidence above that ceiling. Regression tests cover boolean/non-finite metrics and a VERIFIED_MEDIA confidence overrun.
 
 Important limitation: source trust tiers are registry metadata, not cryptographic source authentication or independent editorial verification. The ceilings are conservative governance caps, not statistically calibrated probabilities. Production use still requires authenticated source identities, independent confidence calibration, cross-source dependence handling, and point-in-time validation.
+
+## Additional G-011 review — source confidence and event-score input integrity
+
+- Event metric fields now reject bool values and all non-finite numbers before persistence.
+- Event confidence is capped by the strongest registered source tier among its cited evidence: OFFICIAL 0.95, VERIFIED_MEDIA 0.80, AGGREGATOR 0.55, UNVERIFIED 0.20.
+- Regression coverage rejects a VERIFIED_MEDIA event confidence above its ceiling.
+
+These are conservative input/governance limits, not calibrated probability estimates. Source tiers remain registry metadata and are not cryptographic authentication.
+
+## Additional G-010 review — walk-forward input type integrity
+
+- Window lengths, step and embargo must be integers but not booleans.
+- Timestamps must be timezone-aware datetime instances.
+- Gross returns, turnover, cost scenarios and drawdown thresholds must be real finite numeric values; booleans are rejected explicitly.
+- Malformed timestamp objects and non-numeric cost sequences fail with controlled ValueError instead of leaking incidental TypeError.
+
+The existing walk-forward evaluator provides chronological train/validation/test partitions, configurable embargo and cost-stress scenarios. It does **not** yet implement a complete multiple-testing correction, nested model-selection protocol, purged event-label overlap handling, or independent statistical calibration. These remain open research validation gates.
