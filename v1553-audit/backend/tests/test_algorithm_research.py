@@ -186,6 +186,18 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
                 checks=CHECKS, evidence_manifest=manifest, validated_by='validator', validated_at=NOW)
         self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
 
+    def test_validation_rejects_manifest_with_different_gate_results(self):
+        self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+        self.registry.record_experiment('alg-1', experiment_id='exp-time', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64, result={}, created_by='runner', created_at=NOW)
+        altered = dict(CHECKS)
+        altered['no_lookahead'] = False
+        with self.assertRaisesRegex(ValueError, '未绑定本次完整验证门槛结果'):
+            self.registry.record_validation('alg-1', validation_id='val-mismatch-checks', report_sha256='d'*64,
+                checks=CHECKS, evidence_manifest=self._manifest('d'*64, checks=altered),
+                validated_by='validator', validated_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
+
     def test_approval_rechecks_external_evidence_instead_of_trusting_stored_verified_flag(self):
         calls = {'count': 0}
         def verifier(manifest_json, manifest_sha256):
