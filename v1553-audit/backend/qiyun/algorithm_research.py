@@ -103,6 +103,10 @@ class AlgorithmResearchRegistry:
                     validation_id TEXT PRIMARY KEY REFERENCES algorithm_validations(validation_id),
                     manifest_json TEXT NOT NULL, manifest_sha256 TEXT NOT NULL, verifier_result TEXT NOT NULL
                 );
+                CREATE TRIGGER IF NOT EXISTS algorithm_validation_evidence_no_update BEFORE UPDATE ON algorithm_validation_evidence
+                BEGIN SELECT RAISE(ABORT,'algorithm validation evidence is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_validation_evidence_no_delete BEFORE DELETE ON algorithm_validation_evidence
+                BEGIN SELECT RAISE(ABORT,'algorithm validation evidence is immutable'); END;
                 CREATE TABLE IF NOT EXISTS algorithm_approvals(
                     candidate_id TEXT PRIMARY KEY REFERENCES algorithm_candidates(candidate_id),
                     approver_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision='APPROVE'),
@@ -316,6 +320,21 @@ class AlgorithmResearchRegistry:
             ).fetchone()
             if latest_validation and datetime.fromisoformat(now) < datetime.fromisoformat(latest_validation["created_at"]):
                 db.rollback(); raise ValueError("批准时间不得早于验证记录时间")
+            evidence = db.execute(
+                "SELECT e.manifest_json,e.manifest_sha256,e.verifier_result,v.report_sha256 "
+                "FROM algorithm_validation_evidence e JOIN algorithm_validations v "
+                "ON v.validation_id=e.validation_id WHERE v.candidate_id=? "
+                "ORDER BY v.created_at DESC LIMIT 1", (cid,)
+            ).fetchone()
+            if evidence is None or evidence["verifier_result"] != "VERIFIED":
+                db.rollback(); raise PermissionError("缺少独立验证的不可变证据清单，禁止人工批准")
+            if sha256(evidence["manifest_json"].encode("utf-8")).hexdigest() != evidence["manifest_sha256"]:
+                db.rollback(); raise PermissionError("验证证据清单摘要不匹配，禁止人工批准")
+            manifest = json.loads(evidence["manifest_json"])
+            if (manifest.get("candidate_id") != cid
+                    or manifest.get("code_sha256") != row["code_sha256"]
+                    or manifest.get("report_sha256") != evidence["report_sha256"]):
+                db.rollback(); raise PermissionError("验证证据与当前候选或报告不一致，禁止人工批准")
             if actor in {row["discovered_by"]}:
                 db.rollback(); raise PermissionError("发现者不能单独批准自己的算法候选")
             if actor == db.execute("SELECT validated_by FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()[0]:
@@ -324,7 +343,7 @@ class AlgorithmResearchRegistry:
             db.execute("INSERT INTO algorithm_approvals(candidate_id,approver_id,decision,rationale,evidence_sha256,created_at) VALUES(?,?,?,?,?,?)",
                        (cid, actor, "APPROVE", why, evidence, now))
             db.execute("UPDATE algorithm_candidates SET state='APPROVED',approver_id=?,updated_at=? WHERE candidate_id=?", (actor, now, cid))
-            self._event(db, cid, row["state"], "APPROVED", actor, "HUMAN_APPROVAL_RECORDED", {"rationale": why, "evidence_sha256": evidence}, now)
+            self._event(db, cid, row["state"], "APPROVED", actor, "HUMAN_APPROVAL_RECORDED", {"rationale": why, "evidence_sha256": evidence, "validation_manifest_sha256": evidence["manifest_sha256"]}, now)
             db.commit()
         return self.get(cid)
 
