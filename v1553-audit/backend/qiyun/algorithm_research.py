@@ -274,8 +274,8 @@ class AlgorithmResearchRegistry:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"EXPERIMENTED"})
             latest_experiment = db.execute(
-                "SELECT experiment_id,dataset_sha256,config_sha256,created_at FROM algorithm_experiments WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1",
-                (cid,)
+                "SELECT experiment_id,dataset_sha256,config_sha256,created_at FROM algorithm_experiments WHERE candidate_id=? AND experiment_id=?",
+                (cid, row["latest_experiment_id"])
             ).fetchone()
             if latest_experiment is None:
                 db.rollback(); raise ValueError("缺少可绑定的实验记录")
@@ -331,7 +331,7 @@ class AlgorithmResearchRegistry:
             manifest = json.loads(evidence_record["manifest_json"])
             latest_experiment = db.execute(
                 "SELECT experiment_id,dataset_sha256,config_sha256 FROM algorithm_experiments "
-                "WHERE candidate_id=? ORDER BY created_at DESC,experiment_id DESC LIMIT 1", (cid,)
+                "WHERE candidate_id=? AND experiment_id=?", (cid, row["latest_experiment_id"])
             ).fetchone()
             expected_manifest = {
                 "candidate_id": cid, "experiment_id": latest_experiment["experiment_id"] if latest_experiment else None,
