@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite, sqrt
+from numbers import Real
 from statistics import mean, pstdev
 from typing import Sequence
 
@@ -53,12 +54,12 @@ class FoldResult:
 def make_windows(n: int, train_size: int, validation_size: int, test_size: int,
                  step: int | None = None, embargo: int = 0) -> tuple[ValidationWindow, ...]:
     """Create expanding chronological folds with embargo between partitions."""
-    if any(not isinstance(x, int) for x in (n, train_size, validation_size, test_size, embargo)):
+    if any(isinstance(x, bool) or not isinstance(x, int) for x in (n, train_size, validation_size, test_size, embargo)):
         raise ValueError("窗口参数必须为整数")
     if min(n, train_size, validation_size, test_size) <= 0 or embargo < 0:
         raise ValueError("样本长度和窗口必须为正数，embargo不能为负")
     step = test_size if step is None else step
-    if not isinstance(step, int) or step <= 0:
+    if isinstance(step, bool) or not isinstance(step, int) or step <= 0:
         raise ValueError("step必须为正整数")
     out: list[ValidationWindow] = []
     train_end = train_size
@@ -82,8 +83,8 @@ def _metrics(values: Sequence[float]) -> ReturnMetrics:
     equity = peak = 1.0
     max_dd = 0.0
     for r in values:
-        if not isfinite(r) or r <= -1:
-            raise ValueError("每期收益必须为有限数且大于-100%")
+        if isinstance(r, bool) or not isinstance(r, Real) or not isfinite(r) or r <= -1:
+            raise ValueError("每期收益必须为有限数值且大于-100%")
         equity *= 1.0 + r
         peak = max(peak, equity)
         max_dd = max(max_dd, (peak - equity) / peak if peak else 0.0)
@@ -109,19 +110,22 @@ def evaluate_walk_forward(timestamps: Sequence[datetime], gross_returns: Sequenc
         raise ValueError("时间、收益和换手序列长度必须一致")
     if n == 0:
         raise ValueError("输入序列不能为空")
-    if any(t.tzinfo is None or t.utcoffset() is None for t in timestamps):
-        raise ValueError("所有时间戳必须带时区")
+    if any(not isinstance(t, datetime) or t.tzinfo is None or t.utcoffset() is None for t in timestamps):
+        raise ValueError("所有时间戳必须为带时区datetime")
     if any(timestamps[i] >= timestamps[i + 1] for i in range(n - 1)):
         raise ValueError("时间戳必须严格递增且不得重复")
-    if any(not isfinite(x) or x < 0 for x in turnover):
-        raise ValueError("换手率必须为有限非负数")
-    if any(not isfinite(x) or x <= -1 for x in gross_returns):
-        raise ValueError("毛收益必须为有限数且大于-100%")
-    if not isfinite(max_test_drawdown) or not 0 <= max_test_drawdown <= 1:
-        raise ValueError("最大测试回撤阈值必须在0到1之间")
-    costs = tuple(cost_scenarios_bps)
-    if not costs or any(not isfinite(x) or x < 0 or x >= 10000 for x in costs):
-        raise ValueError("成本情景必须是非空的有限非负基点列表")
+    if any(isinstance(x, bool) or not isinstance(x, Real) or not isfinite(x) or x < 0 for x in turnover):
+        raise ValueError("换手率必须为有限非负数值")
+    if any(isinstance(x, bool) or not isinstance(x, Real) or not isfinite(x) or x <= -1 for x in gross_returns):
+        raise ValueError("毛收益必须为有限数值且大于-100%")
+    if isinstance(max_test_drawdown, bool) or not isinstance(max_test_drawdown, Real) or not isfinite(max_test_drawdown) or not 0 <= max_test_drawdown <= 1:
+        raise ValueError("最大测试回撤阈值必须为0到1之间的有限数值")
+    try:
+        costs = tuple(cost_scenarios_bps)
+    except TypeError as exc:
+        raise ValueError("成本情景必须是数值序列") from exc
+    if not costs or any(isinstance(x, bool) or not isinstance(x, Real) or not isfinite(x) or x < 0 or x >= 10000 for x in costs):
+        raise ValueError("成本情景必须是非空的有限非负基点数值列表")
     windows = make_windows(n, train_size, validation_size, test_size, step, embargo)
     results: list[FoldResult] = []
     for w in windows:
