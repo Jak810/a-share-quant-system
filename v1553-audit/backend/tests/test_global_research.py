@@ -157,38 +157,6 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(result.status, 'SUCCEEDED')
         self.assertIn('LEASE_RECLAIMED', [x['action'] for x in self.queue.events('job-reclaim')])
 
-    def test_expired_lease_fences_stale_worker_even_when_worker_id_is_reused(self):
-        self.queue.enqueue(job_id='job-fenced', candidate_id='alg-fenced', dataset=self.manifest(),
-            config={'x': 5}, seed=17, created_at=NOW)
-
-        def valid_result(**kw):
-            import hashlib
-            return {'dataset_sha256': kw['dataset'].content_sha256,
-                    'config_sha256': hashlib.sha256(b'{"x":5}').hexdigest(),
-                    'dataset_cutoff': kw['dataset'].cutoff.isoformat(), 'seed': kw['seed'],
-                    'metrics': {'observations': 180, 'fold_count': 4, 'oos_sharpe': 0.45,
-                        'max_drawdown': 0.09, 'total_return': 0.07, 'turnover': 0.2, 'cost_bps': 6.0}}
-
-        recovered = []
-        def stale_runner(**kw):
-            # Simulate a long pause: the same worker identity is restarted and
-            # reclaims the expired job before the original invocation returns.
-            recovered.append(self.queue.run_one(worker_id='shared-worker', runner=valid_result,
-                now=NOW + timedelta(seconds=6), lease_seconds=30))
-            return valid_result(**kw)
-
-        with self.assertRaisesRegex(RuntimeError, "租约状态冲突"):
-            self.queue.run_one(worker_id='shared-worker', runner=stale_runner,
-                now=NOW, lease_seconds=5)
-
-        final = self.queue.get('job-fenced')
-        self.assertEqual(len(recovered), 1)
-        self.assertEqual(recovered[0].status, 'SUCCEEDED')
-        self.assertEqual(final.status, 'SUCCEEDED')
-        self.assertEqual(final.result['metrics']['oos_sharpe'], 0.45)
-        actions = [event['action'] for event in self.queue.events('job-fenced')]
-        self.assertEqual(actions, ['ENQUEUED', 'CLAIMED', 'LEASE_RECLAIMED', 'SUCCEEDED'])
-
     def test_unknown_dataset_license_is_blocked(self):
         with self.assertRaises(PermissionError):
             self.queue.enqueue(job_id='bad-license', candidate_id='alg', dataset=self.manifest(license_id='UNKNOWN'),

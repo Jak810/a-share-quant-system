@@ -12,7 +12,6 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
-import secrets
 from typing import Callable, Mapping, Protocol, Sequence
 from urllib.parse import urlparse
 
@@ -164,7 +163,7 @@ class ResearchExperimentQueue:
                 job_id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL, dataset_json TEXT NOT NULL,
                 config_json TEXT NOT NULL, config_sha256 TEXT NOT NULL, seed INTEGER NOT NULL,
                 created_at TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','BLOCKED')),
-                result_json TEXT, error_code TEXT, worker_id TEXT, updated_at TEXT NOT NULL, lease_until TEXT, lease_token TEXT);
+                result_json TEXT, error_code TEXT, worker_id TEXT, updated_at TEXT NOT NULL, lease_until TEXT);
               CREATE TABLE IF NOT EXISTS research_job_events(
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, action TEXT NOT NULL,
                 actor TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -176,8 +175,6 @@ class ResearchExperimentQueue:
             columns = {r[1] for r in db.execute("PRAGMA table_info(research_jobs)")}
             if "lease_until" not in columns:
                 db.execute("ALTER TABLE research_jobs ADD COLUMN lease_until TEXT")
-            if "lease_token" not in columns:
-                db.execute("ALTER TABLE research_jobs ADD COLUMN lease_token TEXT")
 
     def _db(self):
         db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
@@ -244,14 +241,13 @@ class ResearchExperimentQueue:
         if not callable(runner): raise TypeError("必须注入可信实验运行器")
         from datetime import timedelta
         lease_until = _aware(now + timedelta(seconds=lease_seconds), "lease_until")
-        lease_token = secrets.token_hex(32)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM research_jobs WHERE status='QUEUED' OR (status='RUNNING' AND lease_until IS NOT NULL AND lease_until<=?) ORDER BY created_at,job_id LIMIT 1", (stamp,)).fetchone()
             if row is None:
                 db.commit(); return None
             reclaimed = row["status"] == "RUNNING"
-            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id=?,updated_at=?,lease_until=?,lease_token=? WHERE job_id=?", (worker, stamp, lease_until, lease_token, row["job_id"]))
+            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id=?,updated_at=?,lease_until=? WHERE job_id=?", (worker, stamp, lease_until, row["job_id"]))
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
               (row["job_id"], "LEASE_RECLAIMED" if reclaimed else "CLAIMED", worker, "{}", stamp))
             db.commit()
@@ -288,14 +284,13 @@ class ResearchExperimentQueue:
             encoded, final_status, error = None, "FAILED", type(exc).__name__
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
-            current = db.execute("SELECT status,worker_id,lease_token FROM research_jobs WHERE job_id=?", (row["job_id"],)).fetchone()
-            if (current is None or current["status"] != "RUNNING"
-                    or current["worker_id"] != worker or current["lease_token"] != lease_token):
+            current = db.execute("SELECT status,worker_id FROM research_jobs WHERE job_id=?", (row["job_id"],)).fetchone()
+            if current is None or current["status"] != "RUNNING" or current["worker_id"] != worker:
                 db.rollback(); raise RuntimeError("研究任务租约状态冲突")
-            db.execute("UPDATE research_jobs SET status=?,result_json=?,error_code=?,updated_at=?,lease_until=NULL,lease_token=NULL WHERE job_id=?",
+            db.execute("UPDATE research_jobs SET status=?,result_json=?,error_code=?,updated_at=?,lease_until=NULL WHERE job_id=?",
               (final_status, encoded, error, stamp, row["job_id"]))
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
-              (row["job_id"], final_status, worker, _json({"error_code": error, "lease_token_sha256": sha256(lease_token.encode()).hexdigest()}), stamp))
+              (row["job_id"], final_status, worker, _json({"error_code": error}), stamp))
             db.commit()
         return self.get(row["job_id"])
 
