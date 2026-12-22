@@ -87,3 +87,20 @@ The GitHub-hosted validation run #11 passed all 538 backend tests, compileall, w
 - `backend/tests/test_reconciliation.py`
 - `backend/tests/test_unified_fill.py`
 
+## Additional G-010 review — research execution queue lease ownership
+
+The research queue originally identified an active lease by `worker_id` alone. If a worker process paused beyond its lease and a restarted process reused the same worker identity, the stale invocation could pass the completion ownership check after the job had been reclaimed.
+
+This has been corrected:
+
+- Every claim/reclaim now creates a cryptographically random per-claim lease token.
+- The token is persisted with the job and replaced on reclaim.
+- Completion must match both worker identity and the exact lease token under `BEGIN IMMEDIATE`; a stale invocation is rejected even if its worker ID is reused.
+- The token is cleared on successful/failed completion. Only its SHA-256 digest is included in the append-only completion event; the raw token is not logged.
+- Existing SQLite databases migrate by adding the nullable `lease_token` column.
+
+Regression test: `test_expired_lease_fences_stale_worker_even_when_worker_id_is_reused`.
+
+Cloud validation: GitHub Actions run #23 passed **539 backend tests**, including this regression, plus compileall and production wheel checks.
+
+This is a single-host SQLite fencing improvement. It does not provide multi-host consensus, remote worker isolation, or proof that an injected experiment runner is independently trustworthy. Those remain production gates.
