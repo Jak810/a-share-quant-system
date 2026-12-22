@@ -342,6 +342,19 @@ class AlgorithmResearchRegistry:
             }
             if manifest != expected_manifest or row["validation_sha256"] != latest_validation["report_sha256"]:
                 db.rollback(); raise PermissionError("验证证据与当前候选、最新实验或最新报告不一致，禁止人工批准")
+            # Re-run the independent verifier at approval time. A persisted VERIFIED
+            # flag is historical evidence, not proof that the external artifacts
+            # remain available and unchanged at the moment of human approval.
+            if self.evidence_verifier is None:
+                db.rollback(); raise PermissionError("批准时缺少独立证据验证器，验证失败关闭")
+            try:
+                approval_verified = self.evidence_verifier(
+                    evidence_record["manifest_json"], evidence_record["manifest_sha256"]
+                )
+            except Exception as exc:
+                db.rollback(); raise PermissionError("批准时独立证据复核异常，验证失败关闭") from exc
+            if approval_verified is not True:
+                db.rollback(); raise PermissionError("批准时独立证据复核未通过，禁止人工批准")
             if actor in {row["discovered_by"]}:
                 db.rollback(); raise PermissionError("发现者不能单独批准自己的算法候选")
             if actor == db.execute("SELECT validated_by FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()[0]:
