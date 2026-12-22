@@ -17,7 +17,7 @@ CHECKS = {
 class AlgorithmResearchRegistryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.registry = AlgorithmResearchRegistry(Path(self.tmp.name) / 'research.sqlite3', evidence_verifier=lambda manifest_json, manifest_sha256: True)
+        self.registry = AlgorithmResearchRegistry(Path(self.tmp.name) / 'research.sqlite3', evidence_verifier=lambda manifest_json, manifest_sha256: True, release_artifact_verifier=lambda candidate_id, release_id, artifact_sha256: True)
         self.registry.register(candidate_id='alg-1', name='Cross-sectional momentum', family='momentum',
             source_uri='https://example.org/paper', source_license='MIT', discovered_by='researcher', discovered_at=NOW)
 
@@ -209,6 +209,15 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
             self.registry.approve('alg-1', approver_id='owner', rationale='reviewed', approved_at=NOW)
         self.assertEqual(calls['count'], 2)
         self.assertEqual(self.registry.get('alg-1').state, 'VALIDATED')
+
+    def test_release_candidate_fails_closed_without_independent_artifact_verifier(self):
+        self._prepare_validation()
+        self.registry.approve('alg-1', approver_id='owner', rationale='reviewed', approved_at=NOW)
+        self.registry.release_artifact_verifier = None
+        with self.assertRaisesRegex(PermissionError, '缺少独立发布制品验证器'):
+            self.registry.mark_release_candidate('alg-1', release_id='rc-unverified',
+                artifact_sha256='e'*64, actor_id='release-manager', created_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'APPROVED')
 
     def test_retired_candidate_cannot_be_approved(self):
         self.registry.retire('alg-1', actor_id='owner', reason='license incompatible', at=NOW)
