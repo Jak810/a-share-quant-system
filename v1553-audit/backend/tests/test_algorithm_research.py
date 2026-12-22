@@ -180,6 +180,18 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
                 checks=CHECKS, evidence_manifest=manifest, validated_by='validator', validated_at=NOW)
         self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
 
+    def test_approval_rechecks_external_evidence_instead_of_trusting_stored_verified_flag(self):
+        self._prepare_validation()
+        calls = {'count': 0}
+        def verifier(manifest_json, manifest_sha256):
+            calls['count'] += 1
+            return calls['count'] == 1
+        self.registry.evidence_verifier = verifier
+        with self.assertRaisesRegex(PermissionError, '批准时独立证据复核未通过'):
+            self.registry.approve('alg-1', approver_id='owner', rationale='reviewed', approved_at=NOW)
+        self.assertEqual(calls['count'], 2)
+        self.assertEqual(self.registry.get('alg-1').state, 'VALIDATED')
+
     def test_retired_candidate_cannot_be_approved(self):
         self.registry.retire('alg-1', actor_id='owner', reason='license incompatible', at=NOW)
         with self.assertRaises(ValueError):
