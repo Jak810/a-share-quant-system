@@ -104,3 +104,7 @@ Regression test: `test_expired_lease_fences_stale_worker_even_when_worker_id_is_
 Cloud validation: GitHub Actions run #23 passed **539 backend tests**, including this regression, plus compileall and production wheel checks.
 
 This is a single-host SQLite fencing improvement. It does not provide multi-host consensus, remote worker isolation, or proof that an injected experiment runner is independently trustworthy. Those remain production gates.
+
+### G-010 dataset license gate correction
+
+The dataset eligibility allowlist previously admitted `CC-BY-SA-4.0` and `CC-BY-NC-4.0` even though the project's own license policy classifies these as requiring review or research-only restrictions. For a potentially commercial A-share research platform, neither should be automatically eligible for experiment execution. The allowlist now fails closed for both; only `CC-BY-4.0` and explicitly permissive/internal dataset licenses remain automatically eligible. A regression test covers both blocked licenses. This is a conservative engineering gate, not a substitute for counsel reviewing each dataset provider's actual terms.
