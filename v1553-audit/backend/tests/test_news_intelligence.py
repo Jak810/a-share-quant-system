@@ -41,6 +41,17 @@ class NewsIntelligenceTests(unittest.TestCase):
         connector = RSSNewsConnector(allowed_domains=('example.org',), fetcher=lambda *_: payload)
         with self.assertRaises(ValueError): connector.fetch_metadata('https://news.example.org/feed')
 
+    def test_alias_values_must_be_nonempty_sequences_not_strings(self):
+        with self.assertRaises(ValueError):
+            analyze_news(title='battery policy', summary='', aliases={'600000.SH': 'battery'},
+                source_trust='OFFICIAL', is_official=True)
+        with self.assertRaises(ValueError):
+            analyze_news(title='battery policy', summary='', aliases={'600000.SH': ('',)},
+                source_trust='OFFICIAL', is_official=True)
+        with self.assertRaises(ValueError):
+            analyze_news(title='battery policy', summary='', aliases={'600000.SH': ()},
+                source_trust='OFFICIAL', is_official=True)
+
     def test_invalid_source_tier_rejected(self):
         with self.assertRaises(ValueError):
             analyze_news(title='x', summary='', aliases={}, source_trust='UNKNOWN', is_official=False)
