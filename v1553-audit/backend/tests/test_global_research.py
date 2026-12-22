@@ -189,6 +189,14 @@ class GlobalResearchTests(unittest.TestCase):
         actions = [event['action'] for event in self.queue.events('job-fenced')]
         self.assertEqual(actions, ['ENQUEUED', 'CLAIMED', 'LEASE_RECLAIMED', 'SUCCEEDED'])
 
+    def test_dataset_licenses_requiring_legal_review_are_blocked(self):
+        for license_id in ("CC-BY-SA-4.0", "CC-BY-NC-4.0"):
+            with self.subTest(license_id=license_id):
+                with self.assertRaises(PermissionError):
+                    self.queue.enqueue(job_id="blocked-" + license_id, candidate_id="alg",
+                        dataset=self.manifest(license_id=license_id), config={"x": 1},
+                        seed=1, created_at=NOW)
+
     def test_unknown_dataset_license_is_blocked(self):
         with self.assertRaises(PermissionError):
             self.queue.enqueue(job_id='bad-license', candidate_id='alg', dataset=self.manifest(license_id='UNKNOWN'),
