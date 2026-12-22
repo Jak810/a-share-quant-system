@@ -66,6 +66,21 @@ class NewsEventRegistryTests(unittest.TestCase):
                 confidence=.5, novelty=.5, uncertainty=.5, a_share_relevance=.5,
                 evidence_article_ids=['missing'], affected_instruments=[], analyst_id='a', analyzed_at=NOW)
 
+    def test_event_metrics_reject_booleans_and_non_finite_numbers(self):
+        article = self.article()
+        base = dict(event_id='bad-metric', event_type='POLICY', direction=1,
+            impact_strength=0.5, confidence=0.5, novelty=0.5, uncertainty=0.5,
+            a_share_relevance=0.5, evidence_article_ids=[article.article_id],
+            affected_instruments=[], analyst_id='analyst', analyzed_at=NOW)
+        for field, value in (('confidence', True), ('impact_strength', False),
+                             ('novelty', float('nan')), ('uncertainty', float('inf')),
+                             ('a_share_relevance', float('-inf'))):
+            with self.subTest(field=field, value=value):
+                args = dict(base)
+                args[field] = value
+                with self.assertRaises(ValueError):
+                    self.r.record_event(**args)
+
     def test_repeated_sources_do_not_create_independent_content_hashes(self):
         a = self.article()
         b = self.article(source='media-1', ext='copy-2')
