@@ -1,0 +1,357 @@
+"""Governed global algorithm discovery and experiment orchestration.
+
+The platform accepts provenance-tagged discoveries and schedules experiments,
+but never executes untrusted discovered code. A separately deployed, trusted
+runner must be injected. All outputs are research-only and non-executable.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+from typing import Callable, Mapping, Protocol, Sequence
+from urllib.parse import urlparse
+
+FAMILIES = (
+    "factor", "momentum", "mean_reversion", "trend", "statistical_arbitrage",
+    "portfolio_optimization", "risk_model", "machine_learning", "deep_learning",
+    "regime_detection", "reinforcement_learning", "nlp_event", "etf_allocation",
+    "execution", "alternative_data", "other",
+)
+
+# Unknown/restricted licenses are deliberately not runnable.
+LICENSE_POLICIES = {
+    "MIT": "RESEARCH_AND_MODIFY", "BSD-2-Clause": "RESEARCH_AND_MODIFY",
+    "BSD-3-Clause": "RESEARCH_AND_MODIFY", "Apache-2.0": "RESEARCH_AND_MODIFY",
+    "GPL-2.0": "RESEARCH_REVIEW_REQUIRED", "GPL-3.0": "RESEARCH_REVIEW_REQUIRED",
+    "AGPL-3.0": "RESEARCH_REVIEW_REQUIRED", "CC-BY-4.0": "RESEARCH_ONLY",
+    "CC-BY-SA-4.0": "RESEARCH_REVIEW_REQUIRED", "CC-BY-NC-4.0": "RESEARCH_ONLY",
+    "PROPRIETARY": "NO_REUSE", "UNKNOWN": "BLOCKED",
+}
+
+
+def _aware(value: datetime, name: str) -> str:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name}必须是带时区时间")
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _text(value: object, name: str, limit: int = 2048) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+        raise ValueError(f"{name}不能为空且长度不得超过{limit}")
+    return value.strip()
+
+
+def _digest(value: object, name: str) -> str:
+    result = _text(value, name, 64).lower()
+    if len(result) != 64 or any(c not in "0123456789abcdef" for c in result):
+        raise ValueError(f"{name}必须为SHA-256")
+    return result
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+@dataclass(frozen=True)
+class AlgorithmDiscovery:
+    title: str
+    family: str
+    source_uri: str
+    source_kind: str
+    license_id: str
+    discovered_at: datetime
+    abstract_sha256: str
+    discovered_by: str
+    tags: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        _text(self.title, "title", 512)
+        if self.family not in FAMILIES:
+            raise ValueError("不支持的算法分类")
+        uri = _text(self.source_uri, "source_uri", 2048)
+        if not (uri.startswith("doi:") or urlparse(uri).scheme == "https"):
+            raise ValueError("来源必须为HTTPS或DOI")
+        if self.source_kind not in {"PAPER", "REPOSITORY", "INSTITUTIONAL_RESEARCH", "PATENT", "PUBLICATION", "MANUAL"}:
+            raise ValueError("source_kind无效")
+        _text(self.license_id, "license_id", 128)
+        _aware(self.discovered_at, "discovered_at")
+        _digest(self.abstract_sha256, "abstract_sha256")
+        _text(self.discovered_by, "discovered_by", 128)
+        if not isinstance(self.tags, tuple) or any(not isinstance(x, str) or not x.strip() for x in self.tags):
+            raise ValueError("tags必须为非空字符串元组")
+
+    @property
+    def discovery_id(self) -> str:
+        canonical = _json({"title": self.title, "family": self.family, "source_uri": self.source_uri,
+                           "source_kind": self.source_kind, "license_id": self.license_id,
+                           "abstract_sha256": self.abstract_sha256})
+        return sha256(canonical.encode()).hexdigest()
+
+    @property
+    def license_status(self) -> str:
+        return LICENSE_POLICIES.get(self.license_id, "BLOCKED")
+
+    @property
+    def implementation_allowed(self) -> bool:
+        # Only licenses explicitly permitting modification may enter automatic implementation.
+        return self.license_status == "RESEARCH_AND_MODIFY"
+
+
+@dataclass(frozen=True)
+class DatasetManifest:
+    dataset_id: str
+    content_sha256: str
+    cutoff: datetime
+    license_id: str
+    point_in_time: bool
+    survivorship_free: bool
+    includes_delisted: bool
+    timezone_name: str
+    frequency: str
+
+    def __post_init__(self):
+        _text(self.dataset_id, "dataset_id", 128)
+        _digest(self.content_sha256, "content_sha256")
+        _aware(self.cutoff, "cutoff")
+        _text(self.license_id, "license_id", 128)
+        if any(type(x) is not bool for x in (self.point_in_time, self.survivorship_free, self.includes_delisted)):
+            raise ValueError("数据质量标志必须为bool")
+        _text(self.timezone_name, "timezone_name", 64)
+        if self.frequency not in {"tick", "1m", "5m", "15m", "30m", "60m", "daily", "weekly", "monthly", "event"}:
+            raise ValueError("不支持的数据频率")
+
+    @property
+    def research_eligible(self) -> bool:
+        licensed = self.license_id in {"licensed-internal", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-NC-4.0"}
+        return self.point_in_time and self.survivorship_free and self.includes_delisted and licensed
+
+
+@dataclass(frozen=True)
+class ExperimentJob:
+    job_id: str
+    candidate_id: str
+    dataset: DatasetManifest
+    config_sha256: str
+    seed: int
+    created_at: datetime
+    status: str
+    result: Mapping | None = None
+    error_code: str | None = None
+    executable: bool = False
+
+
+class TrustedExperimentRunner(Protocol):
+    def __call__(self, *, candidate_id: str, dataset: DatasetManifest,
+                 config: Mapping, seed: int) -> Mapping: ...
+
+
+class ResearchExperimentQueue:
+    """Durable SQLite queue; only trusted injected runners execute experiments."""
+
+    def __init__(self, database: str | Path, *, timeout: float = 10.0):
+        if timeout <= 0:
+            raise ValueError("timeout必须为正数")
+        self.database, self.timeout = str(database), float(timeout)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.executescript("""
+              CREATE TABLE IF NOT EXISTS research_jobs(
+                job_id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL, dataset_json TEXT NOT NULL,
+                config_json TEXT NOT NULL, config_sha256 TEXT NOT NULL, seed INTEGER NOT NULL,
+                created_at TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('QUEUED','RUNNING','SUCCEEDED','FAILED','BLOCKED')),
+                result_json TEXT, error_code TEXT, worker_id TEXT, updated_at TEXT NOT NULL, lease_until TEXT);
+              CREATE TABLE IF NOT EXISTS research_job_events(
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, action TEXT NOT NULL,
+                actor TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
+              CREATE TRIGGER IF NOT EXISTS research_job_events_no_update BEFORE UPDATE ON research_job_events
+                BEGIN SELECT RAISE(ABORT,'research job events are append-only'); END;
+              CREATE TRIGGER IF NOT EXISTS research_job_events_no_delete BEFORE DELETE ON research_job_events
+                BEGIN SELECT RAISE(ABORT,'research job events are append-only'); END;
+            """)
+            columns = {r[1] for r in db.execute("PRAGMA table_info(research_jobs)")}
+            if "lease_until" not in columns:
+                db.execute("ALTER TABLE research_jobs ADD COLUMN lease_until TEXT")
+
+    def _db(self):
+        db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
+        return _Session(db)
+
+    @staticmethod
+    def _dataset_json(d: DatasetManifest) -> str:
+        return _json({"dataset_id": d.dataset_id, "content_sha256": d.content_sha256,
+          "cutoff": _aware(d.cutoff, "cutoff"), "license_id": d.license_id,
+          "point_in_time": d.point_in_time, "survivorship_free": d.survivorship_free,
+          "includes_delisted": d.includes_delisted, "timezone_name": d.timezone_name, "frequency": d.frequency})
+
+    def enqueue(self, *, job_id: str, candidate_id: str, dataset: DatasetManifest,
+                config: Mapping, seed: int, created_at: datetime) -> ExperimentJob:
+        jid, cid = _text(job_id, "job_id", 128), _text(candidate_id, "candidate_id", 128)
+        actor_time = _aware(created_at, "created_at")
+        if not isinstance(dataset, DatasetManifest) or not dataset.research_eligible:
+            raise PermissionError("数据集未通过点时、幸存者偏差、退市证券或许可准入检查")
+        if dataset.cutoff > created_at:
+            raise ValueError("数据截止时间晚于实验创建时间")
+        if not isinstance(config, Mapping):
+            raise ValueError("config必须为映射")
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2**32 - 1:
+            raise ValueError("seed必须为uint32")
+        cfg = _json(dict(config)); digest = sha256(cfg.encode()).hexdigest()
+        ds = self._dataset_json(dataset)
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT * FROM research_jobs WHERE job_id=?", (jid,)).fetchone()
+            if prior:
+                expected = (cid, ds, cfg, digest, seed, actor_time)
+                actual = tuple(prior[k] for k in ("candidate_id", "dataset_json", "config_json", "config_sha256", "seed", "created_at"))
+                if expected != actual:
+                    db.rollback(); raise ValueError("job_id幂等冲突")
+                db.commit(); return self.get(jid)
+            db.execute("INSERT INTO research_jobs(job_id,candidate_id,dataset_json,config_json,config_sha256,seed,created_at,status,result_json,error_code,worker_id,updated_at,lease_until) VALUES(?,?,?,?,?,?,?,'QUEUED',NULL,NULL,NULL,?,NULL)",
+                       (jid, cid, ds, cfg, digest, seed, actor_time, actor_time))
+            db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
+                       (jid, "ENQUEUED", "research-orchestrator", _json({"dataset_id": dataset.dataset_id, "dataset_sha256": dataset.content_sha256, "config_sha256": digest}), actor_time))
+            db.commit()
+        return self.get(jid)
+
+    def get(self, job_id: str) -> ExperimentJob:
+        jid = _text(job_id, "job_id", 128)
+        with self._db() as db:
+            row = db.execute("SELECT * FROM research_jobs WHERE job_id=?", (jid,)).fetchone()
+        if row is None: raise KeyError("研究任务不存在")
+        raw = json.loads(row["dataset_json"])
+        ds = DatasetManifest(raw["dataset_id"], raw["content_sha256"], datetime.fromisoformat(raw["cutoff"]),
+          raw["license_id"], raw["point_in_time"], raw["survivorship_free"], raw["includes_delisted"], raw["timezone_name"], raw["frequency"])
+        return ExperimentJob(row["job_id"], row["candidate_id"], ds, row["config_sha256"], row["seed"],
+          datetime.fromisoformat(row["created_at"]), row["status"], json.loads(row["result_json"]) if row["result_json"] else None,
+          row["error_code"], False)
+
+    def run_one(self, *, worker_id: str, runner: TrustedExperimentRunner, now: datetime,
+                lease_seconds: int = 300) -> ExperimentJob | None:
+        worker = _text(worker_id, "worker_id", 128); stamp = _aware(now, "now")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 1:
+            raise ValueError("lease_seconds必须为正整数")
+        if not callable(runner): raise TypeError("必须注入可信实验运行器")
+        from datetime import timedelta
+        lease_until = _aware(now + timedelta(seconds=lease_seconds), "lease_until")
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM research_jobs WHERE status='QUEUED' OR (status='RUNNING' AND lease_until IS NOT NULL AND lease_until<=?) ORDER BY created_at,job_id LIMIT 1", (stamp,)).fetchone()
+            if row is None:
+                db.commit(); return None
+            reclaimed = row["status"] == "RUNNING"
+            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id=?,updated_at=?,lease_until=? WHERE job_id=?", (worker, stamp, lease_until, row["job_id"]))
+            db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
+              (row["job_id"], "LEASE_RECLAIMED" if reclaimed else "CLAIMED", worker, "{}", stamp))
+            db.commit()
+        try:
+            dataset_raw = json.loads(row["dataset_json"])
+            ds = DatasetManifest(dataset_raw["dataset_id"], dataset_raw["content_sha256"], datetime.fromisoformat(dataset_raw["cutoff"]),
+              dataset_raw["license_id"], dataset_raw["point_in_time"], dataset_raw["survivorship_free"], dataset_raw["includes_delisted"], dataset_raw["timezone_name"], dataset_raw["frequency"])
+            result = runner(candidate_id=row["candidate_id"], dataset=ds, config=json.loads(row["config_json"]), seed=row["seed"])
+            if not isinstance(result, Mapping): raise ValueError("runner result must be a mapping")
+            encoded = _json(dict(result))
+            # Require the runner to echo provenance; prevents detached result attachment.
+            if (result.get("dataset_sha256") != ds.content_sha256
+                    or result.get("config_sha256") != row["config_sha256"]
+                    or result.get("dataset_cutoff") != _aware(ds.cutoff, "dataset_cutoff")
+                    or result.get("seed") != row["seed"]):
+                raise ValueError("runner provenance mismatch")
+            metrics = result.get("metrics")
+            required_metrics = {"observations", "fold_count", "oos_sharpe", "max_drawdown", "total_return", "turnover", "cost_bps"}
+            if not isinstance(metrics, Mapping) or set(metrics) != required_metrics:
+                raise ValueError("runner metrics schema mismatch")
+            for key in ("observations", "fold_count"):
+                if isinstance(metrics[key], bool) or not isinstance(metrics[key], int) or metrics[key] <= 0:
+                    raise ValueError(f"invalid metric: {key}")
+            for key in ("oos_sharpe", "max_drawdown", "total_return", "turnover", "cost_bps"):
+                value = metrics[key]
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError(f"invalid metric: {key}")
+                from math import isfinite
+                if not isfinite(value): raise ValueError(f"non-finite metric: {key}")
+            if not 0 <= metrics["max_drawdown"] <= 1 or metrics["total_return"] <= -1 or metrics["turnover"] < 0 or metrics["cost_bps"] < 0:
+                raise ValueError("runner metrics out of range")
+            final_status, error = "SUCCEEDED", None
+        except Exception as exc:  # persist a safe code, never arbitrary exception text
+            encoded, final_status, error = None, "FAILED", type(exc).__name__
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT status,worker_id FROM research_jobs WHERE job_id=?", (row["job_id"],)).fetchone()
+            if current is None or current["status"] != "RUNNING" or current["worker_id"] != worker:
+                db.rollback(); raise RuntimeError("研究任务租约状态冲突")
+            db.execute("UPDATE research_jobs SET status=?,result_json=?,error_code=?,updated_at=?,lease_until=NULL WHERE job_id=?",
+              (final_status, encoded, error, stamp, row["job_id"]))
+            db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
+              (row["job_id"], final_status, worker, _json({"error_code": error}), stamp))
+            db.commit()
+        return self.get(row["job_id"])
+
+    def events(self, job_id: str) -> tuple[dict, ...]:
+        with self._db() as db:
+            rows = db.execute("SELECT action,actor,payload_json,created_at FROM research_job_events WHERE job_id=? ORDER BY event_id", (_text(job_id, "job_id", 128),)).fetchall()
+        return tuple({"action": r["action"], "actor": r["actor"], "payload": json.loads(r["payload_json"]), "created_at": r["created_at"]} for r in rows)
+
+
+class _Session:
+    def __init__(self, db): self.db = db
+    def __enter__(self): return self.db
+    def __exit__(self, typ, value, tb):
+        try:
+            if typ is not None: self.db.rollback()
+        finally: self.db.close()
+
+class GlobalAlgorithmDiscoveryInbox:
+    """Persistent, deduplicated intake for discoveries from any public/licensed connector."""
+    def __init__(self, database: str | Path, *, timeout: float = 10.0):
+        self.database, self.timeout = str(database), float(timeout)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS algorithm_discoveries(
+              discovery_id TEXT PRIMARY KEY, title TEXT NOT NULL, family TEXT NOT NULL,
+              source_uri TEXT NOT NULL, source_kind TEXT NOT NULL, license_id TEXT NOT NULL,
+              license_status TEXT NOT NULL, abstract_sha256 TEXT NOT NULL, discovered_by TEXT NOT NULL,
+              discovered_at TEXT NOT NULL, tags_json TEXT NOT NULL, implementation_allowed INTEGER NOT NULL)""")
+
+    def _db(self):
+        db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
+        return _Session(db)
+
+    def ingest(self, discovery: AlgorithmDiscovery) -> str:
+        if not isinstance(discovery, AlgorithmDiscovery):
+            raise TypeError("必须提供AlgorithmDiscovery")
+        did = discovery.discovery_id
+        values = (did, discovery.title, discovery.family, discovery.source_uri, discovery.source_kind,
+          discovery.license_id, discovery.license_status, discovery.abstract_sha256, discovery.discovered_by,
+          _aware(discovery.discovered_at, "discovered_at"), _json(discovery.tags), int(discovery.implementation_allowed))
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT * FROM algorithm_discoveries WHERE discovery_id=?", (did,)).fetchone()
+            if prior:
+                actual = tuple(prior[k] for k in ("discovery_id", "title", "family", "source_uri", "source_kind", "license_id", "license_status", "abstract_sha256", "discovered_by", "discovered_at", "tags_json", "implementation_allowed"))
+                if actual != values:
+                    db.rollback(); raise ValueError("发现记录哈希冲突")
+                db.commit(); return did
+            db.execute("INSERT INTO algorithm_discoveries VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", values)
+            db.commit()
+        return did
+
+    def list(self, *, include_blocked: bool = True) -> tuple[dict, ...]:
+        with self._db() as db:
+            sql = "SELECT * FROM algorithm_discoveries" + ("" if include_blocked else " WHERE implementation_allowed=1") + " ORDER BY discovered_at,discovery_id"
+            rows = db.execute(sql).fetchall()
+        return tuple({"discovery_id": r["discovery_id"], "title": r["title"], "family": r["family"],
+          "source_uri": r["source_uri"], "source_kind": r["source_kind"], "license_id": r["license_id"],
+          "license_status": r["license_status"], "abstract_sha256": r["abstract_sha256"],
+          "discovered_by": r["discovered_by"], "discovered_at": r["discovered_at"],
+          "tags": tuple(json.loads(r["tags_json"])), "implementation_allowed": bool(r["implementation_allowed"])} for r in rows)

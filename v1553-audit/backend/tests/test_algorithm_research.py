@@ -1,0 +1,95 @@
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import tempfile
+import unittest
+from qiyun.algorithm_research import AlgorithmResearchRegistry
+
+NOW = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+H = 'a' * 64
+CHECKS = {
+    'out_of_sample': True, 'walk_forward': True, 'cost_stress': True,
+    'drawdown_stress': True, 'no_lookahead': True, 'no_survivorship_bias': True,
+    'no_data_leakage': True, 'multiple_testing_control': True, 'reproducible': True,
+}
+
+class AlgorithmResearchRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.registry = AlgorithmResearchRegistry(Path(self.tmp.name) / 'research.sqlite3')
+        self.registry.register(candidate_id='alg-1', name='Cross-sectional momentum', family='momentum',
+            source_uri='https://example.org/paper', source_license='MIT', discovered_by='researcher', discovered_at=NOW)
+
+    def tearDown(self): self.tmp.cleanup()
+
+    def test_full_lifecycle_requires_independent_human_approval_and_never_executable(self):
+        r = self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+        self.assertEqual(r.state, 'IMPLEMENTED')
+        r = self.registry.record_experiment('alg-1', experiment_id='exp-1', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64,
+            result={'oos_sharpe': 0.8, 'benchmark': 'equal_weight'}, created_by='runner', created_at=NOW)
+        self.assertEqual(r.state, 'EXPERIMENTED')
+        r = self.registry.record_validation('alg-1', validation_id='val-1', report_sha256='d'*64,
+            checks=CHECKS, validated_by='validator', validated_at=NOW)
+        self.assertEqual(r.state, 'VALIDATED')
+        with self.assertRaises(PermissionError):
+            self.registry.approve('alg-1', approver_id='validator', rationale='self approval', approved_at=NOW)
+        r = self.registry.approve('alg-1', approver_id='owner', rationale='reviewed evidence', approved_at=NOW)
+        self.assertEqual(r.state, 'APPROVED')
+        r = self.registry.mark_release_candidate('alg-1', release_id='rc-1', artifact_sha256='e'*64,
+            actor_id='release-manager', created_at=NOW)
+        self.assertEqual(r.state, 'RELEASE_CANDIDATE')
+        self.assertFalse(r.executable)
+        self.assertEqual([e['to_state'] for e in self.registry.list_events('alg-1')],
+            ['DISCOVERED', 'IMPLEMENTED', 'EXPERIMENTED', 'VALIDATED', 'APPROVED', 'RELEASE_CANDIDATE'])
+
+    def test_implementation_is_blocked_when_source_license_does_not_allow_derivatives(self):
+        self.registry.register(candidate_id='unknown-license', name='Unknown license model', family='factor',
+            source_uri='https://example.org/unknown', source_license='UNKNOWN', discovered_by='researcher', discovered_at=NOW)
+        with self.assertRaises(PermissionError):
+            self.registry.record_implementation('unknown-license', code_sha256=H,
+                implementer_id='engineer', implemented_at=NOW)
+        self.assertEqual(self.registry.get('unknown-license').state, 'DISCOVERED')
+
+    def test_research_only_source_cannot_bypass_implementation_license_gate(self):
+        self.registry.register(candidate_id='research-only', name='Research only model', family='factor',
+            source_uri='https://example.org/research-only', source_license='research-only',
+            discovered_by='researcher', discovered_at=NOW)
+        with self.assertRaises(PermissionError):
+            self.registry.record_implementation('research-only', code_sha256=H,
+                implementer_id='engineer', implemented_at=NOW)
+        self.assertEqual(self.registry.get('research-only').state, 'DISCOVERED')
+
+    def test_validation_rejects_missing_bias_controls(self):
+        self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+        self.registry.record_experiment('alg-1', experiment_id='exp-1', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64, result={}, created_by='runner', created_at=NOW)
+        bad = dict(CHECKS); bad['no_data_leakage'] = False
+        with self.assertRaises(ValueError):
+            self.registry.record_validation('alg-1', validation_id='val-1', report_sha256='d'*64,
+                checks=bad, validated_by='validator', validated_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
+
+    def test_experiment_rejects_future_data_cutoff(self):
+        self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+        with self.assertRaises(ValueError):
+            self.registry.record_experiment('alg-1', experiment_id='exp-future', dataset_sha256='b'*64,
+                dataset_cutoff=NOW+timedelta(seconds=1), config_sha256='c'*64, result={}, created_by='runner', created_at=NOW)
+
+    def test_candidate_id_conflict_rejected(self):
+        with self.assertRaises(ValueError):
+            self.registry.register(candidate_id='alg-1', name='Different', family='momentum',
+                source_uri='https://example.org/paper', source_license='research-only', discovered_by='researcher', discovered_at=NOW)
+
+    def test_source_and_hash_validation(self):
+        with self.assertRaises(ValueError):
+            self.registry.register(candidate_id='bad', name='x', family='x', source_uri='http://insecure',
+                source_license='unknown', discovered_by='r', discovered_at=NOW)
+        with self.assertRaises(ValueError):
+            self.registry.record_implementation('alg-1', code_sha256='not-a-hash', implementer_id='e', implemented_at=NOW)
+
+    def test_retired_candidate_cannot_be_approved(self):
+        self.registry.retire('alg-1', actor_id='owner', reason='license incompatible', at=NOW)
+        with self.assertRaises(ValueError):
+            self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+
+if __name__ == '__main__': unittest.main()

@@ -1,0 +1,706 @@
+"""Single-transaction paper fill coordinator spanning budget, order and accounting.
+
+All component ledgers MUST use the same SQLite database path. This is a
+single-host reference implementation, not a distributed/HA transaction system.
+No broker connectivity or live order submission is provided.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+import math
+import time
+
+from .risk_controlled_orders import (
+    PortfolioSnapshot, PortfolioSnapshotVerifier, PortfolioRiskInputs, snapshot_content_sha256,
+)
+from .unified_portfolio_risk import assess_unified_portfolio_risk
+
+from .accounting_ledger import PersistentPaperAccountingLedger
+from .order_lifecycle import OrderLifecycleLedger
+from .risk_budget import RiskBudgetLedger
+from .execution_evidence import ExecutionReport, ExecutionReportVerifier, verify_execution_report
+
+
+def _decimal(value, field, *, positive=False, nonnegative=False):
+    if isinstance(value, bool):
+        raise ValueError(f"{field}必须为有限数值")
+    try:
+        out = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError(f"{field}必须为有限数值") from None
+    if not out.is_finite() or (positive and out <= 0) or (nonnegative and out < 0):
+        raise ValueError(f"{field}数值范围无效")
+    return out
+
+
+class UnifiedFillCoordinator:
+    """Post one paper fill atomically to order, budget, cash and position books."""
+
+    def __init__(self, database: str | Path, *, risk_revaluation_service=None,
+                 fill_snapshot_verifier: PortfolioSnapshotVerifier | None = None,
+                 execution_report_verifier: ExecutionReportVerifier | None = None,
+                 max_fill_snapshot_age_seconds: int = 30, clock=time.time, timeout: float = 10.0):
+        self.database = str(database)
+        self.timeout = timeout
+        self.risk_revaluation_service = risk_revaluation_service
+        self.fill_snapshot_verifier = fill_snapshot_verifier
+        self.execution_report_verifier = execution_report_verifier
+        self.max_fill_snapshot_age_seconds = max_fill_snapshot_age_seconds
+        self.clock = clock
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        self.budget = RiskBudgetLedger(self.database, timeout=timeout)
+        self.orders = OrderLifecycleLedger(self.database, timeout=timeout)
+        self.accounting = PersistentPaperAccountingLedger(self.database, timeout=timeout)
+        with self._session() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS unified_fill_commits(
+                fill_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                result_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS reconciliation_locks(
+                account_id TEXT PRIMARY KEY, locked INTEGER NOT NULL CHECK(locked IN (0,1)),
+                reason TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS risk_control_locks(
+                account_id TEXT PRIMARY KEY, locked INTEGER NOT NULL CHECK(locked IN (0,1)),
+                reason TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS risk_control_events(
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
+                event_type TEXT NOT NULL, reason TEXT NOT NULL, evidence_sha256 TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS risk_control_events_no_update
+                BEFORE UPDATE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS risk_control_events_no_delete
+                BEFORE DELETE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END;
+            """)
+            db.execute("""CREATE TABLE IF NOT EXISTS fill_snapshot_nonces(
+                account_id TEXT NOT NULL, nonce TEXT NOT NULL, content_sha256 TEXT NOT NULL,
+                fill_id TEXT NOT NULL UNIQUE, source_id TEXT NOT NULL, observed_at REAL NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(account_id, nonce))""")
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_update
+                BEFORE UPDATE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_delete
+                BEFORE DELETE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END;
+            """)
+            db.execute("""CREATE TABLE IF NOT EXISTS fill_portfolio_risk_evidence(
+                fill_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                snapshot_sha256 TEXT NOT NULL, portfolio_risk_sha256 TEXT NOT NULL,
+                portfolio_risk_valid INTEGER NOT NULL CHECK(portfolio_risk_valid IN (0,1)),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(fill_id) REFERENCES unified_fill_commits(fill_id))""")
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS fill_portfolio_risk_evidence_no_update
+                BEFORE UPDATE ON fill_portfolio_risk_evidence BEGIN SELECT RAISE(ABORT,'fill portfolio risk evidence is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS fill_portfolio_risk_evidence_no_delete
+                BEFORE DELETE ON fill_portfolio_risk_evidence BEGIN SELECT RAISE(ABORT,'fill portfolio risk evidence is immutable'); END;
+            """)
+            db.execute("""CREATE TABLE IF NOT EXISTS internal_audit_runs(
+                audit_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
+                status TEXT NOT NULL, differences TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS execution_report_evidence(
+                fill_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, order_id TEXT NOT NULL,
+                source_id TEXT NOT NULL, broker_execution_id TEXT NOT NULL,
+                source_sequence INTEGER NOT NULL CHECK(source_sequence > 0),
+                cumulative_filled_quantity INTEGER NOT NULL CHECK(cumulative_filled_quantity > 0),
+                report_sha256 TEXT NOT NULL, nonce TEXT NOT NULL, executed_at TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(account_id,source_id,broker_execution_id),
+                UNIQUE(account_id,source_id,source_sequence),
+                UNIQUE(account_id,source_id,nonce),
+                FOREIGN KEY(fill_id) REFERENCES unified_fill_commits(fill_id))""")
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_update BEFORE UPDATE ON execution_report_evidence
+                BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_delete BEFORE DELETE ON execution_report_evidence
+                BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END;
+            """)
+            db.execute("""CREATE TABLE IF NOT EXISTS execution_report_quarantine(
+                quarantine_id INTEGER PRIMARY KEY AUTOINCREMENT, fill_id TEXT NOT NULL,
+                account_id TEXT NOT NULL, order_id TEXT NOT NULL, source_id TEXT NOT NULL,
+                broker_execution_id TEXT NOT NULL, source_sequence INTEGER NOT NULL,
+                cumulative_filled_quantity INTEGER NOT NULL, report_sha256 TEXT NOT NULL,
+                reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_update BEFORE UPDATE ON execution_report_quarantine
+                BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_delete BEFORE DELETE ON execution_report_quarantine
+                BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END;
+            """)
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_update
+                BEFORE UPDATE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_delete
+                BEFORE DELETE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END;
+            """)
+
+    @contextmanager
+    def _session(self):
+        db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def audit_account(self, account_id: str) -> dict:
+        """Cross-check order, fill, budget and accounting books; lock on any mismatch.
+
+        This is an internal paper-ledger invariant audit, not independent broker
+        reconciliation. It deliberately fails closed when required books are absent.
+        """
+        if not isinstance(account_id, str) or not account_id.strip() or len(account_id) > 128:
+            raise ValueError("account_id无效")
+        account_id = account_id.strip()
+        differences: list[str] = []
+        counts: dict[str, int] = {}
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            exists = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            required = {"budget_limits", "reservations", "fills", "lifecycle_orders", "lifecycle_fills",
+                        "accounting_accounts", "accounting_lots", "accounting_fills", "unified_fill_commits",
+                        "fill_portfolio_risk_evidence", "execution_report_evidence"}
+            missing = sorted(required - exists)
+            if missing:
+                differences.append("缺少账本表:" + ",".join(missing))
+            if not missing:
+                acct = db.execute("SELECT * FROM accounting_accounts WHERE account_id=?", (account_id,)).fetchone()
+                if acct is None:
+                    differences.append("缺少会计账户")
+                else:
+                    try:
+                        cash = Decimal(acct["cash"])
+                        if not cash.is_finite() or cash < 0:
+                            differences.append("现金余额为负或非有限数")
+                    except Exception:
+                        differences.append("现金余额不可解析")
+                orders = db.execute("SELECT * FROM lifecycle_orders WHERE account_id=?", (account_id,)).fetchall()
+                reservations = db.execute("SELECT * FROM reservations WHERE account_id=?", (account_id,)).fetchall()
+                fills = db.execute("SELECT lf.fill_id,lf.order_id,lf.quantity,lf.risk_amount,lo.instrument,lo.side,lo.reservation_id FROM lifecycle_fills lf JOIN lifecycle_orders lo ON lo.order_id=lf.order_id WHERE lo.account_id=? ORDER BY lf.fill_id", (account_id,)).fetchall()
+                budget_fills = db.execute("SELECT f.fill_id,f.risk_amount,f.reservation_id,r.account_id FROM fills f JOIN reservations r ON r.reservation_id=f.reservation_id WHERE r.account_id=? ORDER BY f.fill_id", (account_id,)).fetchall()
+                accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
+                portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                execution_rows = db.execute("SELECT fill_id,order_id,report_sha256 FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                counts = {"orders":len(orders),"reservations":len(reservations),"lifecycle_fills":len(fills),
+                          "budget_fills":len(budget_fills),"accounting_fills":len(accounting_fills),
+                          "unified_commits":len(commit_rows),"portfolio_risk_evidence":len(portfolio_rows),
+                          "execution_report_evidence":len(execution_rows)}
+                order_ids = {r["order_id"] for r in orders}
+                for order in orders:
+                    qty = db.execute("SELECT COALESCE(SUM(quantity),0) FROM lifecycle_fills WHERE order_id=?", (order["order_id"],)).fetchone()[0]
+                    if qty != order["filled_quantity"]:
+                        differences.append(f"订单累计成交数量不一致:{order['order_id']}")
+                    if order["filled_quantity"] > order["quantity"]:
+                        differences.append(f"订单成交数量超限:{order['order_id']}")
+                lf_ids = {r["fill_id"] for r in fills}
+                bf_ids = {r["fill_id"] for r in budget_fills}
+                af_ids = {r["fill_id"] for r in accounting_fills}
+                uc_ids = {r["fill_id"] for r in commit_rows}
+                if not (lf_ids == bf_ids == af_ids == uc_ids):
+                    differences.append("成交在订单/预算/会计/统一提交账本之间缺失或多记")
+                portfolio_map = {r["fill_id"]: r for r in portfolio_rows}
+                execution_map = {r["fill_id"]: r for r in execution_rows}
+                if set(execution_map) != {r["fill_id"] for r in commit_rows}:
+                    differences.append("成交执行报告证据与统一成交提交不一致")
+                for commit in commit_rows:
+                    evidence = execution_map.get(commit["fill_id"])
+                    try:
+                        commit_payload = json.loads(commit["result_json"])
+                    except Exception:
+                        commit_payload = {}
+                    if (evidence is None or evidence["order_id"] != commit["order_id"]
+                            or len(evidence["report_sha256"]) != 64
+                            or evidence["report_sha256"] != commit_payload.get("execution_report_sha256")):
+                        differences.append(f"成交执行报告证据缺失或绑定不一致:{commit['fill_id']}")
+                for commit in commit_rows:
+                    try:
+                        result_payload = json.loads(commit["result_json"])
+                    except Exception:
+                        differences.append(f"统一成交结果JSON不可解析:{commit['fill_id']}")
+                        continue
+                    expected_digest = result_payload.get("portfolio_risk_sha256")
+                    if expected_digest is not None:
+                        evidence = portfolio_map.get(commit["fill_id"])
+                        if (evidence is None or evidence["portfolio_risk_valid"] != 1
+                                or evidence["portfolio_risk_sha256"] != expected_digest
+                                or evidence["snapshot_sha256"] != result_payload.get("fill_snapshot_sha256")):
+                            differences.append(f"成交后组合风险证据缺失或不一致:{commit['fill_id']}")
+                try:
+                    bmap = {r["fill_id"]: Decimal(r["risk_amount"]) for r in budget_fills}
+                    lmap = {r["fill_id"]: Decimal(r["risk_amount"]) for r in fills}
+                    if bmap != lmap:
+                        differences.append("成交风险金额在订单与预算账本之间不一致")
+                except Exception:
+                    differences.append("成交风险金额不可解析")
+                life_map = {r["fill_id"]: (r["quantity"],r["instrument"],r["side"]) for r in fills}
+                acct_map = {r["fill_id"]: (r["quantity"],r["instrument"],r["side"]) for r in accounting_fills}
+                if life_map != acct_map:
+                    differences.append("成交数量/证券/方向在订单与会计账本之间不一致")
+                budget_reservation_map = {r["fill_id"]: r["reservation_id"] for r in budget_fills}
+                lifecycle_reservation_map = {r["fill_id"]: r["reservation_id"] for r in fills}
+                if budget_reservation_map != lifecycle_reservation_map:
+                    differences.append("成交关联的预算预留与订单不一致")
+                commit_order_map = {r["fill_id"]: r["order_id"] for r in commit_rows}
+                lifecycle_order_map = {r["fill_id"]: r["order_id"] for r in fills}
+                if commit_order_map != lifecycle_order_map:
+                    differences.append("统一提交记录关联订单不一致")
+                for reservation in reservations:
+                    try:
+                        amount, remaining, committed = map(Decimal, (reservation["amount"], reservation["remaining"], reservation["committed"]))
+                        # SQLite SUM over TEXT may coerce through binary float; sum
+                        # exact Decimal strings in Python to avoid false audit locks.
+                        posted = sum((Decimal(r[0]) for r in db.execute(
+                            "SELECT risk_amount FROM fills WHERE reservation_id=?", (reservation["reservation_id"],)
+                        ).fetchall()), Decimal("0"))
+                        if not all(x.is_finite() for x in (amount,remaining,committed,posted)) or min(amount,remaining,committed,posted) < 0:
+                            differences.append(f"预算预留数值非法:{reservation['reservation_id']}")
+                        elif committed != posted or remaining + committed > amount:
+                            differences.append(f"预算预留累计/成交不一致:{reservation['reservation_id']}")
+                    except Exception:
+                        differences.append(f"预算预留不可解析:{reservation['reservation_id']}")
+                for row in db.execute("SELECT * FROM budget_limits WHERE account_id=?", (account_id,)).fetchall():
+                    try:
+                        limit, reserved, committed = map(Decimal,(row["limit_amount"],row["reserved_amount"],row["committed_amount"]))
+                        if not all(x.is_finite() for x in (limit,reserved,committed)) or min(limit,reserved,committed)<0 or reserved+committed>limit:
+                            differences.append(f"预算层级余额非法/超限:{row['scope']}:{row['scope_key']}")
+                        if row["scope"] == "ACCOUNT":
+                            rs = [r for r in reservations]
+                        elif row["scope"] == "ASSET":
+                            rs = [r for r in reservations if r["asset_type"] == row["scope_key"]]
+                        else:
+                            rs = [r for r in reservations if r["strategy_id"] == row["scope_key"]]
+                        expected_reserved = sum((Decimal(r["remaining"]) for r in rs), Decimal("0"))
+                        expected_committed = sum((Decimal(r["committed"]) for r in rs), Decimal("0"))
+                        if reserved != expected_reserved or committed != expected_committed:
+                            differences.append(f"预算层级汇总与预留账不一致:{row['scope']}:{row['scope_key']}")
+                    except Exception:
+                        differences.append(f"预算层级数值不可解析:{row['scope']}:{row['scope_key']}")
+                for lot in db.execute("SELECT * FROM accounting_lots WHERE account_id=?", (account_id,)).fetchall():
+                    try:
+                        unit_cost=Decimal(lot["unit_cost"])
+                        if lot["quantity"]<=0 or not unit_cost.is_finite() or unit_cost<=0:
+                            differences.append(f"持仓批次非法:{lot['lot_id']}")
+                    except Exception:
+                        differences.append(f"持仓批次成本不可解析:{lot['lot_id']}")
+            status = "PASS" if not differences else "MISMATCH"
+            if differences:
+                reason = ";".join(differences)
+                db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP", (account_id,reason))
+            db.execute("INSERT INTO internal_audit_runs(account_id,status,differences) VALUES(?,?,?)",
+                       (account_id,status,json.dumps(differences,ensure_ascii=False,separators=(",",":"))))
+            locked = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?",(account_id,)).fetchone()
+            risk_locked = db.execute("SELECT locked FROM risk_control_locks WHERE account_id=?",(account_id,)).fetchone()
+            db.commit()
+        return {"account_id":account_id,"status":status,"locked":bool((locked and locked[0]) or (risk_locked and risk_locked[0])),
+                "differences":tuple(differences),"counts":counts}
+
+    def post_fill(self, *, order_id: str, fill_id: str, quantity: int,
+                  risk_amount, price, fees, executed_at: datetime,
+                  risk_inputs: dict | None = None, fill_snapshot: PortfolioSnapshot | None = None,
+                  execution_report: ExecutionReport | None = None,
+                  buy_lot_size: int = 100) -> dict:
+        if not isinstance(order_id, str) or not order_id.strip() or len(order_id) > 128:
+            raise ValueError("order_id无效")
+        if not isinstance(fill_id, str) or not fill_id.strip() or len(fill_id) > 128:
+            raise ValueError("fill_id无效")
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+            raise ValueError("quantity必须为正整数")
+        if isinstance(buy_lot_size, bool) or not isinstance(buy_lot_size, int) or buy_lot_size <= 0:
+            raise ValueError("buy_lot_size必须为正整数")
+        risk = _decimal(risk_amount, "risk_amount", positive=True)
+        px = _decimal(price, "price", positive=True)
+        if self.risk_revaluation_service is None or not isinstance(risk_inputs, dict):
+            raise PermissionError("成交写入必须提供中央风险重估服务及完整重估输入；拒绝调用方自报风险")
+        if self.execution_report_verifier is None or not callable(getattr(self.execution_report_verifier, "verify", None)):
+            raise PermissionError("成交入账必须配置独立成交执行报告验证器")
+        if not isinstance(execution_report, ExecutionReport):
+            raise PermissionError("成交入账必须提供独立来源签名的成交执行报告")
+        if (self.fill_snapshot_verifier is None or not callable(getattr(self.fill_snapshot_verifier, "verify", None))
+                or not isinstance(fill_snapshot, PortfolioSnapshot)):
+            raise PermissionError("成交入账必须提供独立验证的成交阶段账户快照；拒绝沿用下单时快照")
+        if isinstance(self.max_fill_snapshot_age_seconds, bool) or not isinstance(self.max_fill_snapshot_age_seconds, int) or self.max_fill_snapshot_age_seconds <= 0:
+            raise RuntimeError("成交快照有效期配置无效")
+        now = float(self.clock())
+        observed = float(fill_snapshot.observed_at) if isinstance(fill_snapshot.observed_at, (int, float)) and not isinstance(fill_snapshot.observed_at, bool) else float("nan")
+        if not math.isfinite(now) or not math.isfinite(observed) or now - observed < -5 or now - observed > self.max_fill_snapshot_age_seconds:
+            raise ValueError("成交阶段账户快照过期或时间无效")
+        if (not fill_snapshot.account_id or not fill_snapshot.source_id or not fill_snapshot.nonce
+                or fill_snapshot.content_sha256 != snapshot_content_sha256(fill_snapshot)):
+            raise ValueError("成交阶段账户快照身份或内容哈希无效")
+        try:
+            snapshot_verified = self.fill_snapshot_verifier.verify(fill_snapshot)
+        except Exception as exc:
+            raise PermissionError("成交阶段账户快照来源验证异常") from exc
+        if snapshot_verified is not True:
+            raise PermissionError("成交阶段账户快照来源身份/签名验证失败")
+        # The fill snapshot is explicitly POST-FILL. The risk engine receives the
+        # pre-fill positions, which are reconciled against the accounting lots under
+        # the write lock below. The post-fill snapshot independently proves the
+        # resulting quantity book and carries the complete look-through risk inputs.
+        if str(risk_inputs.get("account_equity")) != str(fill_snapshot.account_equity):
+            raise ValueError("风险重估账户净资产与独立成交阶段快照不一致")
+        portfolio_inputs = fill_snapshot.portfolio_risk_inputs
+        if not isinstance(portfolio_inputs, PortfolioRiskInputs):
+            raise ValueError("成交阶段快照缺少完整ETF穿透、行业主题、相关性和流动性证据")
+        from datetime import timezone
+        from .risk_exposure import Holding
+        observed_day = datetime.fromtimestamp(observed, timezone.utc).date()
+        if portfolio_inputs.as_of != observed_day:
+            raise ValueError("成交阶段组合风险证据日期与账户快照日期不一致")
+        post_positions = tuple(fill_snapshot.positions)
+        post_position_map = {p.instrument: p for p in post_positions}
+        if len(post_position_map) != len(post_positions):
+            raise ValueError("成交后账户快照存在重复证券")
+        if any(not p.instrument or isinstance(p.quantity, bool) or not isinstance(p.quantity, int) or p.quantity <= 0
+               for p in post_positions):
+            raise ValueError("成交后账户快照持仓数量无效")
+        position_values = {p.instrument: Decimal(p.quantity) * _decimal(p.market_price, "成交后持仓现价", positive=True)
+                           for p in post_positions}
+        holding_values = {h.code: h.market_value for h in portfolio_inputs.holdings}
+        if len(holding_values) != len(portfolio_inputs.holdings) or position_values != holding_values:
+            raise ValueError("成交后组合穿透持仓与独立账户持仓快照不一致")
+        portfolio_report = assess_unified_portfolio_risk(
+            portfolio_inputs.holdings, portfolio_inputs.etf_components,
+            security_metadata=portfolio_inputs.security_metadata,
+            liquidity=portfolio_inputs.liquidity, correlations=portfolio_inputs.correlations,
+            as_of=portfolio_inputs.as_of, limits=portfolio_inputs.limits)
+        pre_positions = tuple(risk_inputs.get("positions", ()))
+        if any(not hasattr(p, "instrument") or not hasattr(p, "quantity") for p in pre_positions):
+            raise ValueError("成交前风险持仓输入无效")
+        if len({p.instrument for p in pre_positions}) != len(pre_positions):
+            raise ValueError("成交前风险持仓证券重复")
+        revaluation = self.risk_revaluation_service.revalue(**risk_inputs, claimed_risk_amount=risk)
+        if not revaluation.allowed or revaluation.incremental_risk_charge != risk:
+            raise ValueError("中央风险重估未通过或成交风险金额与重估结果不一致")
+        if (risk_inputs.get("quantity") != quantity or risk_inputs.get("price") is None
+                or _decimal(risk_inputs["price"], "重估价格", positive=True) != px):
+            raise ValueError("成交数量/价格与中央风险重估输入不一致")
+        fee = _decimal(fees, "fees", nonnegative=True)
+        if not isinstance(executed_at, datetime) or executed_at.tzinfo is None or executed_at.utcoffset() is None:
+            raise ValueError("executed_at必须带时区")
+        timestamp, trade_day = executed_at.isoformat(), executed_at.date().isoformat()
+        payload = {"order_id": order_id, "fill_id": fill_id, "quantity": quantity,
+                   "risk_amount": str(risk), "price": str(px), "fees": str(fee),
+                   "fill_snapshot_sha256": fill_snapshot.content_sha256,
+                   "fill_snapshot_nonce": fill_snapshot.nonce,
+                   "portfolio_risk_sha256": portfolio_report.evidence_digest,
+                   "executed_at": timestamp, "buy_lot_size": buy_lot_size,
+                   "risk_revaluation_digest": revaluation.digest,
+                   "risk_policy_id": revaluation.policy_id,
+                   "risk_policy_version": revaluation.policy_version,
+                   "risk_policy_sha256": revaluation.policy_sha256,
+                   "execution_report_sha256": execution_report.content_sha256,
+                   "execution_source_id": execution_report.source_id,
+                   "broker_execution_id": execution_report.broker_execution_id,
+                   "execution_source_sequence": execution_report.source_sequence}
+        digest = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            tx_now = float(self.clock())
+            tx_age = tx_now - observed
+            if not math.isfinite(tx_now) or tx_age < -5 or tx_age > self.max_fill_snapshot_age_seconds:
+                db.rollback(); raise ValueError("成交阶段账户快照在事务提交前过期")
+            try:
+                tx_verified = self.fill_snapshot_verifier.verify(fill_snapshot)
+            except Exception as exc:
+                db.rollback(); raise PermissionError("事务内成交阶段快照复核异常") from exc
+            if tx_verified is not True:
+                db.rollback(); raise PermissionError("事务内成交阶段快照复核失败")
+            prior = db.execute("SELECT * FROM unified_fill_commits WHERE fill_id=?", (fill_id,)).fetchone()
+            order = db.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (order_id,)).fetchone()
+            if order is None:
+                db.rollback(); raise KeyError("订单不存在")
+            if fill_snapshot.account_id != order["account_id"]:
+                db.rollback(); raise ValueError("成交阶段快照账户与订单账户不一致")
+            if not prior:
+                used_nonce = db.execute("SELECT fill_id,content_sha256 FROM fill_snapshot_nonces WHERE account_id=? AND nonce=?", (fill_snapshot.account_id, fill_snapshot.nonce)).fetchone()
+                if used_nonce:
+                    db.rollback(); raise ValueError("成交阶段账户快照 nonce 已使用，拒绝重放")
+                if int(order["filled_quantity"]) + quantity > int(order["quantity"]):
+                    db.rollback(); raise ValueError("累计成交数量超过订单数量")
+            prior_quantity = (execution_report.cumulative_filled_quantity - quantity
+                              if prior and isinstance(execution_report.cumulative_filled_quantity, int)
+                              else int(order["filled_quantity"]))
+            try:
+                report_digest = verify_execution_report(
+                    report=execution_report, verifier=self.execution_report_verifier,
+                    account_id=order["account_id"], order_id=order_id,
+                    instrument=order["instrument"], side=order["side"],
+                    quantity=quantity, price=px, fees=fee, executed_at=executed_at,
+                    prior_cumulative_quantity=prior_quantity)
+            except Exception:
+                db.rollback()
+                raise
+            if prior:
+                evidence = db.execute("SELECT report_sha256 FROM execution_report_evidence WHERE fill_id=?", (fill_id,)).fetchone()
+                if (prior["order_id"] != order_id or prior["payload_sha256"] != digest
+                        or evidence is None or evidence["report_sha256"] != report_digest):
+                    db.rollback(); raise ValueError("统一成交ID幂等冲突或成交报告证据不一致")
+                db.commit()
+                return json.loads(prior["result_json"])
+            latest_sequence = db.execute(
+                "SELECT MAX(source_sequence) FROM execution_report_evidence WHERE account_id=? AND source_id=?",
+                (order["account_id"], execution_report.source_id)).fetchone()[0]
+            if latest_sequence is not None and execution_report.source_sequence <= int(latest_sequence):
+                reason = "成交来源序号非单调递增，报告进入隔离并冻结账户"
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (fill_id, order["account_id"], order_id, execution_report.source_id,
+                     execution_report.broker_execution_id, execution_report.source_sequence,
+                     execution_report.cumulative_filled_quantity, report_digest, reason))
+                db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                           (order["account_id"], reason))
+                db.commit()
+                raise RuntimeError(reason)
+            duplicate_report = db.execute(
+                "SELECT fill_id FROM execution_report_evidence WHERE account_id=? AND source_id=? AND (broker_execution_id=? OR nonce=?)",
+                (order["account_id"], execution_report.source_id, execution_report.broker_execution_id, execution_report.nonce)).fetchone()
+            if duplicate_report:
+                reason = "券商成交执行ID或报告nonce重复，报告进入隔离并触发账户对账冻结"
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (fill_id, order["account_id"], order_id, execution_report.source_id,
+                     execution_report.broker_execution_id, execution_report.source_sequence,
+                     execution_report.cumulative_filled_quantity, report_digest, reason))
+                db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                           (order["account_id"], reason))
+                db.commit()
+                raise RuntimeError(reason)
+            if (risk_inputs.get("instrument") != order["instrument"]
+                    or risk_inputs.get("side") != order["side"]
+                    or risk_inputs.get("quantity") != quantity):
+                db.rollback(); raise ValueError("中央风险重估的证券/方向/数量与订单成交不一致")
+            if (revaluation.policy_id != order["policy_id"]
+                    or revaluation.policy_version != order["policy_version"]
+                    or revaluation.policy_sha256 != order["policy_sha256"]):
+                db.rollback(); raise ValueError("中央风险政策版本与订单预留绑定版本不一致")
+            if order["status"] == "CANCELLED":
+                # A fill report arriving after local cancel confirmation is a
+                # reconciliation contradiction, not something this paper ledger
+                # may silently discard or book without broker execution evidence.
+                # Preserve the reservation/account state and freeze new activity.
+                reason = "已确认撤单后收到经来源验证的迟到成交回报；实际成交与撤单状态冲突，进入隔离并冻结账户"
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (fill_id, order["account_id"], order_id, execution_report.source_id,
+                     execution_report.broker_execution_id, execution_report.source_sequence,
+                     execution_report.cumulative_filled_quantity, report_digest, reason))
+                db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                           (order["account_id"], reason))
+                db.execute("INSERT INTO lifecycle_events(order_id,account_id,event_type,event_key,payload) VALUES(?,?,?,?,?)",
+                           (order_id, order["account_id"], "LATE_FILL_AFTER_CANCEL_QUARANTINED", fill_id,
+                            json.dumps({"fill_id": fill_id, "quantity": quantity, "reason": reason,
+                                        "execution_report_sha256": report_digest}, sort_keys=True)))
+                db.commit()
+                raise RuntimeError("撤单后迟到成交触发账户对账冻结；未丢弃为已解决，也未在缺少权威成交证据时擅自入账")
+            if order["status"] not in {"ACKNOWLEDGED", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"}:
+                db.rollback(); raise ValueError("订单状态不允许成交入账")
+            if order["filled_quantity"] + quantity > order["quantity"]:
+                db.rollback(); raise ValueError("累计成交数量超过订单数量")
+            reservation = db.execute("SELECT * FROM reservations WHERE reservation_id=?", (order["reservation_id"],)).fetchone()
+            if reservation is None or reservation["status"] not in {"OPEN", "PARTIALLY_FILLED", "UNKNOWN"}:
+                db.rollback(); raise RuntimeError("预算预留状态不一致")
+            account_id = order["account_id"]
+            lock = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?", (account_id,)).fetchone()
+            if lock and lock["locked"]:
+                db.rollback(); raise RuntimeError("账户已被一致性审计锁定，禁止成交入账")
+            risk_lock = db.execute("SELECT locked FROM risk_control_locks WHERE account_id=?", (account_id,)).fetchone()
+            if risk_lock and risk_lock["locked"]:
+                db.rollback(); raise RuntimeError("账户已被组合风险控制锁定，禁止成交入账")
+            # Reconcile the supplied pre-fill risk positions to the actual paper
+            # accounting lots, then prove the independently attested snapshot is the
+            # exact post-fill quantity state. This closes stale/pre-order snapshot use.
+            lot_rows = db.execute("SELECT instrument,COALESCE(SUM(quantity),0) AS quantity FROM accounting_lots WHERE account_id=? GROUP BY instrument", (account_id,)).fetchall()
+            current_quantities = {row["instrument"]: int(row["quantity"]) for row in lot_rows if int(row["quantity"]) > 0}
+            risk_quantities = {p.instrument: p.quantity for p in pre_positions if p.quantity > 0}
+            if risk_quantities != current_quantities:
+                db.rollback(); raise ValueError("中央风险重估的成交前持仓数量与会计账本不一致")
+            expected_post = dict(current_quantities)
+            current_target = expected_post.get(order["instrument"], 0)
+            if order["side"] == "BUY":
+                expected_post[order["instrument"]] = current_target + quantity
+            else:
+                if quantity > current_target:
+                    db.rollback(); raise ValueError("卖出成交数量超过会计账本持仓")
+                remaining_target = current_target - quantity
+                if remaining_target:
+                    expected_post[order["instrument"]] = remaining_target
+                else:
+                    expected_post.pop(order["instrument"], None)
+            actual_post = {p.instrument: p.quantity for p in post_positions}
+            if actual_post != expected_post:
+                db.rollback(); raise ValueError("独立成交后快照数量与成交后会计持仓预期不一致")
+            # Non-target securities must retain the same independently attested
+            # mark/stop values used by the central stop-risk calculation.
+            pre_map = {p.instrument: p for p in pre_positions}
+            for symbol, post_position in post_position_map.items():
+                if symbol == order["instrument"]:
+                    continue
+                pre_position = pre_map.get(symbol)
+                if pre_position is None or (pre_position.market_price != post_position.market_price
+                        or pre_position.stop_price != post_position.stop_price
+                        or pre_position.sellable_quantity != post_position.sellable_quantity):
+                    db.rollback(); raise ValueError("非交易标的风险价格/可卖数量与成交后独立快照不一致")
+            target_pre = pre_map.get(order["instrument"])
+            target_post = post_position_map.get(order["instrument"])
+            if target_post is not None and target_pre is not None:
+                expected_sellable = target_pre.sellable_quantity if order["side"] == "BUY" else target_pre.sellable_quantity - quantity
+                if (target_post.market_price != target_pre.market_price
+                        or target_post.stop_price != target_pre.stop_price
+                        or target_post.sellable_quantity != expected_sellable):
+                    db.rollback(); raise ValueError("交易标的成交后价格/可卖数量与独立快照不一致")
+            elif target_post is not None and order["side"] == "BUY" and target_pre is None:
+                if target_post.sellable_quantity != 0:
+                    db.rollback(); raise ValueError("A股新买入持仓不得在成交快照中立即计为可卖")
+            # Re-run all risk calculations while holding the SQLite write lock and
+            # verify the snapshot digest again immediately before any ledger writes.
+            if fill_snapshot.content_sha256 != snapshot_content_sha256(fill_snapshot):
+                db.rollback(); raise ValueError("成交阶段快照在事务内发生变化")
+            tx_portfolio = assess_unified_portfolio_risk(
+                portfolio_inputs.holdings, portfolio_inputs.etf_components,
+                security_metadata=portfolio_inputs.security_metadata,
+                liquidity=portfolio_inputs.liquidity, correlations=portfolio_inputs.correlations,
+                as_of=portfolio_inputs.as_of, limits=portfolio_inputs.limits)
+            if not tx_portfolio.valid or tx_portfolio.evidence_digest != portfolio_report.evidence_digest:
+                reason = ("成交后统一组合风险超限/证据异常：" + "; ".join(tx_portfolio.blockers)) if not tx_portfolio.valid else "成交阶段组合风险证据在事务内发生变化"
+                db.execute("INSERT INTO risk_control_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP", (account_id, reason))
+                db.execute("INSERT INTO risk_control_events(account_id,event_type,reason,evidence_sha256) VALUES(?,?,?,?)",
+                           (account_id, "POST_FILL_PORTFOLIO_RISK_BLOCK", reason, fill_snapshot.content_sha256))
+                db.commit()
+                raise ValueError("成交后统一组合风险闸门触发账户冻结：" + reason)
+            tx_revaluation = self.risk_revaluation_service.revalue(**risk_inputs, claimed_risk_amount=risk)
+            if (not tx_revaluation.allowed or tx_revaluation.digest != revaluation.digest
+                    or tx_revaluation.incremental_risk_charge != risk):
+                db.rollback(); raise ValueError("事务内中央风险重估复核失败或结果发生变化")
+            if order["instrument"] == "" or order["side"] not in {"BUY", "SELL"}:
+                db.rollback(); raise RuntimeError("订单证券或方向无效")
+            if risk > Decimal(reservation["remaining"]):
+                db.rollback(); raise ValueError("成交风险超过预留余额")
+            # Ensure all three hierarchical budget rows can be debited.
+            scopes = (("ACCOUNT", "*"), ("ASSET", reservation["asset_type"]), ("STRATEGY", reservation["strategy_id"]))
+            for scope, key in scopes:
+                row = db.execute("SELECT * FROM budget_limits WHERE account_id=? AND scope=? AND scope_key=?", (account_id, scope, key)).fetchone()
+                if row is None or Decimal(row["reserved_amount"]) < risk:
+                    db.rollback(); raise RuntimeError("预算层级预留账不一致")
+            # Accounting preconditions and posting, on this same connection.
+            acct = db.execute("SELECT * FROM accounting_accounts WHERE account_id=?", (account_id,)).fetchone()
+            if acct is None:
+                db.rollback(); raise KeyError("会计账户不存在")
+            if order["side"] == "BUY" and quantity % buy_lot_size:
+                db.rollback(); raise ValueError("买入数量不符合指定交易单位")
+            cash = Decimal(acct["cash"]); gross = px * quantity; realized = Decimal("0")
+            if order["side"] == "BUY":
+                debit = gross + fee
+                if debit > cash:
+                    db.rollback(); raise ValueError("现金不足，拒绝统一成交")
+                cash_after = cash - debit
+                unit_cost = debit / quantity
+                lot_id = sha256(f"{account_id}|{fill_id}".encode()).hexdigest()
+                db.execute("INSERT INTO accounting_lots(lot_id,account_id,instrument,quantity,unit_cost,bought_on,source_fill_id) VALUES(?,?,?,?,?,?,?)",
+                           (lot_id, account_id, order["instrument"], quantity, str(unit_cost), trade_day, fill_id))
+            else:
+                proceeds = gross - fee
+                if proceeds < 0:
+                    db.rollback(); raise ValueError("卖出费用不得超过成交金额")
+                lots = db.execute("SELECT * FROM accounting_lots WHERE account_id=? AND instrument=? AND bought_on<? ORDER BY bought_on,created_at,lot_id",
+                                  (account_id, order["instrument"], trade_day)).fetchall()
+                if sum(x["quantity"] for x in lots) < quantity:
+                    db.rollback(); raise ValueError("可卖数量不足或违反A股T+1")
+                remaining_qty, cost = quantity, Decimal("0")
+                for lot in lots:
+                    take = min(remaining_qty, lot["quantity"])
+                    cost += Decimal(lot["unit_cost"]) * take
+                    if take == lot["quantity"]:
+                        db.execute("DELETE FROM accounting_lots WHERE lot_id=?", (lot["lot_id"],))
+                    else:
+                        db.execute("UPDATE accounting_lots SET quantity=quantity-? WHERE lot_id=?", (take, lot["lot_id"]))
+                    remaining_qty -= take
+                    if not remaining_qty: break
+                realized = proceeds - cost
+                cash_after = cash + proceeds
+                db.execute("UPDATE accounting_accounts SET realized_pnl=? WHERE account_id=?", (str(Decimal(acct["realized_pnl"]) + realized), account_id))
+            db.execute("UPDATE accounting_accounts SET cash=? WHERE account_id=?", (str(cash_after), account_id))
+            account_digest = sha256(json.dumps(payload | {"account_id": account_id}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            db.execute("INSERT INTO accounting_fills(fill_id,account_id,instrument,side,quantity,price,fees,executed_at,payload_sha256,realized_pnl) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (fill_id, account_id, order["instrument"], order["side"], quantity, str(px), str(fee), timestamp, account_digest, str(realized)))
+            db.execute("INSERT INTO accounting_events(account_id,fill_id,event_type,payload) VALUES(?,?,?,?)",
+                       (account_id, fill_id, "UNIFIED_FILL_POSTED", json.dumps(payload | {"cash_before": str(cash), "cash_after": str(cash_after), "realized_pnl": str(realized)}, sort_keys=True)))
+            # Budget transfer reserved -> committed across all hierarchy levels.
+            for scope, key in scopes:
+                row = db.execute("SELECT * FROM budget_limits WHERE account_id=? AND scope=? AND scope_key=?", (account_id, scope, key)).fetchone()
+                db.execute("UPDATE budget_limits SET reserved_amount=?,committed_amount=? WHERE account_id=? AND scope=? AND scope_key=?",
+                           (str(Decimal(row["reserved_amount"]) - risk), str(Decimal(row["committed_amount"]) + risk), account_id, scope, key))
+            remaining_risk = Decimal(reservation["remaining"]) - risk
+            committed = Decimal(reservation["committed"]) + risk
+            new_filled = order["filled_quantity"] + quantity
+            complete = new_filled == order["quantity"]
+            if complete and remaining_risk > 0:
+                for scope, key in scopes:
+                    row = db.execute("SELECT reserved_amount FROM budget_limits WHERE account_id=? AND scope=? AND scope_key=?", (account_id, scope, key)).fetchone()
+                    if row is None or Decimal(row["reserved_amount"]) < remaining_risk:
+                        db.rollback(); raise RuntimeError("完整成交释放剩余预算时账本不一致")
+                    db.execute("UPDATE budget_limits SET reserved_amount=? WHERE account_id=? AND scope=? AND scope_key=?",
+                               (str(Decimal(row["reserved_amount"]) - remaining_risk), account_id, scope, key))
+                remaining_risk = Decimal("0")
+            reservation_status = "COMPLETED" if complete or remaining_risk == 0 else ("UNKNOWN" if reservation["status"] == "UNKNOWN" else "PARTIALLY_FILLED")
+            db.execute("UPDATE reservations SET remaining=?,committed=?,status=? WHERE reservation_id=?",
+                       (str(remaining_risk), str(committed), reservation_status, order["reservation_id"]))
+            budget_hash = sha256(f"{order['reservation_id']}|{fill_id}|{risk}".encode()).hexdigest()
+            db.execute("INSERT INTO fills(fill_id,reservation_id,risk_amount,payload_sha256) VALUES(?,?,?,?)", (fill_id, order["reservation_id"], str(risk), budget_hash))
+            RiskBudgetLedger._event(db, "UNIFIED_FILL_COMMITTED", account_id, order["reservation_id"], fill_id,
+                                    {"risk_amount": str(risk), "remaining": str(remaining_risk)})
+            lifecycle_hash = sha256(f"{order_id}|{fill_id}|{quantity}|{risk}".encode()).hexdigest()
+            db.execute("INSERT INTO lifecycle_fills(fill_id,order_id,quantity,risk_amount,payload_sha256) VALUES(?,?,?,?,?)",
+                       (fill_id, order_id, quantity, str(risk), lifecycle_hash))
+            # A fill received while cancellation is pending does not cancel the
+            # outstanding cancel request. Keep CANCEL_PENDING until an
+            # authoritative cancel confirmation (or a complete fill) resolves it.
+            # Otherwise a partial fill overwrites the state and the remaining
+            # quantity can no longer be released through confirm_cancel().
+            if complete:
+                order_status = "FILLED"
+            elif order["status"] in {"UNKNOWN", "CANCEL_PENDING"}:
+                order_status = order["status"]
+            else:
+                order_status = "PARTIALLY_FILLED"
+            db.execute("UPDATE lifecycle_orders SET filled_quantity=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=?",
+                       (new_filled, order_status, order_id))
+            OrderLifecycleLedger._event(db, order_id, account_id, "UNIFIED_FILL_COMMITTED", fill_id,
+                                        {"quantity": quantity, "risk_amount": str(risk), "filled_quantity": new_filled})
+            result = {"fill_id": fill_id, "order_id": order_id, "account_id": account_id,
+                      "quantity": quantity, "risk_amount": str(risk), "cash_after": str(cash_after),
+                      "realized_pnl": str(realized), "order_status": order_status,
+                      "reservation_status": reservation_status,
+                      "risk_revaluation_digest": revaluation.digest,
+                      "portfolio_risk_sha256": portfolio_report.evidence_digest,
+                      "fill_snapshot_sha256": fill_snapshot.content_sha256,
+                      "risk_policy_id": revaluation.policy_id,
+                      "risk_policy_version": revaluation.policy_version,
+                      "execution_report_sha256": report_digest,
+                      "execution_source_id": execution_report.source_id,
+                      "broker_execution_id": execution_report.broker_execution_id,
+                      "execution_source_sequence": execution_report.source_sequence}
+            db.execute("INSERT INTO fill_snapshot_nonces(account_id,nonce,content_sha256,fill_id,source_id,observed_at) VALUES(?,?,?,?,?,?)",
+                       (fill_snapshot.account_id, fill_snapshot.nonce, fill_snapshot.content_sha256, fill_id,
+                        fill_snapshot.source_id, observed))
+            db.execute("INSERT INTO unified_fill_commits(fill_id,order_id,payload_sha256,result_json) VALUES(?,?,?,?)",
+                       (fill_id, order_id, digest, json.dumps(result, sort_keys=True)))
+            db.execute("""INSERT INTO execution_report_evidence(
+                fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,
+                cumulative_filled_quantity,report_sha256,nonce,executed_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (fill_id, account_id, order_id, execution_report.source_id,
+                 execution_report.broker_execution_id, execution_report.source_sequence,
+                 execution_report.cumulative_filled_quantity, report_digest,
+                 execution_report.nonce, execution_report.executed_at.isoformat()))
+            db.execute("INSERT INTO fill_portfolio_risk_evidence(fill_id,account_id,order_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid) VALUES(?,?,?,?,?,1)",
+                       (fill_id, account_id, order_id, fill_snapshot.content_sha256, portfolio_report.evidence_digest))
+            db.commit()
+            return result

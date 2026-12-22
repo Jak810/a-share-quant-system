@@ -1,0 +1,145 @@
+"""Auditable daily market-data update orchestration.
+
+This is an invocation-driven task runner. An external scheduler (cron, GitHub
+Actions, etc.) may call it; importing the package never starts background work.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Callable, Sequence
+
+from .market_store import BarRequest, MarketDataProvider, SQLiteMarketStore
+from .provider_sync import sync_with_failover
+from .quality import CoverageReport, audit_coverage
+
+
+@dataclass(frozen=True)
+class DailyUpdateReport:
+    run_id: str
+    run_key: str
+    status: str
+    attempts: int
+    provider: str | None
+    inserted_bars: int
+    unchanged_bars: int
+    coverage_complete: bool | None
+    error: str | None
+
+
+@contextmanager
+def _db(path: str):
+    con = sqlite3.connect(path)
+    try:
+        yield con
+        con.commit()
+    finally:
+        con.close()
+
+
+class UpdateRunStore:
+    """SQLite task history with unique run keys and immutable terminal results."""
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        with _db(self.path) as con:
+            con.execute("""CREATE TABLE IF NOT EXISTS update_runs (
+                run_key TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL,
+                started_at TEXT NOT NULL, finished_at TEXT, attempts INTEGER NOT NULL,
+                provider TEXT, inserted_bars INTEGER NOT NULL DEFAULT 0,
+                unchanged_bars INTEGER NOT NULL DEFAULT 0, coverage_complete INTEGER,
+                error TEXT, report_json TEXT)""")
+
+    def get(self, run_key: str) -> DailyUpdateReport | None:
+        with _db(self.path) as con:
+            row = con.execute("""SELECT run_id,run_key,status,attempts,provider,inserted_bars,
+                unchanged_bars,coverage_complete,error FROM update_runs WHERE run_key=?""", (run_key,)).fetchone()
+        if row is None:
+            return None
+        return DailyUpdateReport(row[0], row[1], row[2], row[3], row[4], row[5], row[6],
+                                 None if row[7] is None else bool(row[7]), row[8])
+
+    def start(self, run_key: str, run_id: str) -> None:
+        with _db(self.path) as con:
+            con.execute("INSERT INTO update_runs(run_key,run_id,status,started_at,attempts) VALUES(?,?,?,?,0)",
+                        (run_key, run_id, "running", datetime.now(timezone.utc).isoformat()))
+
+    def finish(self, report: DailyUpdateReport) -> None:
+        with _db(self.path) as con:
+            con.execute("""UPDATE update_runs SET status=?,finished_at=?,attempts=?,provider=?,
+                inserted_bars=?,unchanged_bars=?,coverage_complete=?,error=?,report_json=?
+                WHERE run_key=? AND run_id=? AND status='running'""",
+                (report.status, datetime.now(timezone.utc).isoformat(), report.attempts,
+                 report.provider, report.inserted_bars, report.unchanged_bars,
+                 None if report.coverage_complete is None else int(report.coverage_complete),
+                 report.error, json.dumps(asdict(report), ensure_ascii=False), report.run_key, report.run_id))
+
+
+def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarRequest,
+                     market_store: SQLiteMarketStore, run_store: UpdateRunStore,
+                     expected_sessions: Sequence[str], max_attempts: int = 2,
+                     retry_delay_seconds: float = 0, run_label: str = "",
+                     sleeper: Callable[[float], None] = time.sleep,
+                     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> DailyUpdateReport:
+    """Run one idempotent update; retries provider failures, then audits coverage.
+
+    The caller supplies a trusted trading calendar and complete intended universe.
+    Unknown calendar coverage is never inferred from weekdays.
+    """
+    if not providers or max_attempts < 1 or retry_delay_seconds < 0 or not isinstance(run_label, str):
+        raise ValueError("供应商、重试次数或重试间隔无效")
+    if not expected_sessions:
+        raise ValueError("必须提供可信交易日历中的预期交易日")
+    for session in expected_sessions:
+        date.fromisoformat(session)
+    day = now().date().isoformat()
+    run_key = f"{day}:{request.start.isoformat()}:{request.end.isoformat()}:{request.adjustment_basis}:{run_label}"
+    prior = run_store.get(run_key)
+    if prior is not None:
+        if prior.status == "success":
+            return prior
+        if prior.status == "running":
+            raise RuntimeError("同一更新任务仍在运行，拒绝并发重复执行")
+        raise RuntimeError("同一任务已有失败记录；请更换明确的run key或人工检查后重试")
+    run_id = str(uuid.uuid4())
+    run_store.start(run_key, run_id)
+    attempts = 0
+    provider_name = None
+    inserted = unchanged = 0
+    coverage_ok: bool | None = None
+    error = None
+    status = "failed"
+    for attempt in range(1, max_attempts + 1):
+        attempts = attempt
+        try:
+            result = sync_with_failover(providers, request, market_store)
+            provider_name = result.sync.provider
+            inserted, unchanged = result.sync.inserted_bars, result.sync.unchanged_bars
+            bars = market_store.load_bars(request.codes, request.start, request.end,
+                                          source=provider_name, adjustment_basis=request.adjustment_basis)
+            coverage: CoverageReport = audit_coverage(bars, request.codes, expected_sessions, provider_name)
+            coverage_ok = coverage.complete
+            if not coverage_ok:
+                missing = len(coverage.missing)
+                unexpected = len(coverage.unexpected)
+                duplicates = len(coverage.duplicate_keys)
+                raise ValueError(f"行情覆盖审计失败：缺失{missing}条、意外{unexpected}条、重复{duplicates}条")
+            status = "success"
+            break
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            # Contract/data-quality errors are not retryable. Retry only provider
+            # fetch exhaustion; sync_with_failover gives this explicit prefix.
+            if not str(exc).startswith("所有行情供应商均获取失败") or attempt == max_attempts:
+                break
+            if retry_delay_seconds:
+                sleeper(retry_delay_seconds * attempt)
+    report = DailyUpdateReport(run_id, run_key, status, attempts, provider_name,
+                               inserted, unchanged, coverage_ok, error)
+    run_store.finish(report)
+    return report

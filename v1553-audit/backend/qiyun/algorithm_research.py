@@ -1,0 +1,325 @@
+"""Auditable, non-executable registry for global algorithm research candidates.
+
+This module governs candidate provenance and lifecycle only. It does not fetch
+papers, run backtests, approve production deployments, or connect to brokers.
+Every artifact remains research-only; no method returns an execution permission.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+from typing import Mapping
+
+_STATES = {
+    "DISCOVERED", "IMPLEMENTED", "EXPERIMENTED", "VALIDATED",
+    "APPROVED", "RELEASE_CANDIDATE", "SUSPENDED", "RETIRED",
+}
+_HASH_LEN = 64
+# Only licenses explicitly approved for derivative implementation may pass this gate.
+# Research access or public availability alone never grants code-reuse permission.
+_IMPLEMENTATION_LICENSES = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"}
+
+
+def _text(value: object, field: str, limit: int = 512) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+        raise ValueError(f"{field}不能为空且长度不得超过{limit}")
+    return value.strip()
+
+
+def _hash(value: object, field: str) -> str:
+    value = _text(value, field, 64).lower()
+    if len(value) != _HASH_LEN or any(c not in "0123456789abcdef" for c in value):
+        raise ValueError(f"{field}必须为64位SHA-256十六进制值")
+    return value
+
+
+def _time(value: object, field: str) -> str:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field}必须为带时区的datetime")
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+@dataclass(frozen=True)
+class AlgorithmCandidate:
+    candidate_id: str
+    name: str
+    family: str
+    source_uri: str
+    source_license: str
+    discovered_by: str
+    state: str
+    created_at: str
+    updated_at: str
+    code_sha256: str | None = None
+    latest_experiment_id: str | None = None
+    validation_sha256: str | None = None
+    approver_id: str | None = None
+    executable: bool = False
+
+
+class AlgorithmResearchRegistry:
+    """Append-only research governance registry; never grants trading authority."""
+
+    def __init__(self, database: str | Path, *, timeout: float = 10.0):
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise ValueError("timeout必须为正数")
+        self.database = str(database)
+        self.timeout = float(timeout)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with self._session() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS algorithm_candidates(
+                    candidate_id TEXT PRIMARY KEY, name TEXT NOT NULL, family TEXT NOT NULL,
+                    source_uri TEXT NOT NULL, source_license TEXT NOT NULL,
+                    discovered_by TEXT NOT NULL, state TEXT NOT NULL,
+                    code_sha256 TEXT, latest_experiment_id TEXT,
+                    validation_sha256 TEXT, approver_id TEXT,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS algorithm_experiments(
+                    experiment_id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL REFERENCES algorithm_candidates(candidate_id),
+                    dataset_sha256 TEXT NOT NULL, dataset_cutoff TEXT NOT NULL,
+                    config_sha256 TEXT NOT NULL, result_json TEXT NOT NULL,
+                    created_by TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS algorithm_validations(
+                    validation_id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL REFERENCES algorithm_candidates(candidate_id),
+                    report_sha256 TEXT NOT NULL, checks_json TEXT NOT NULL,
+                    validated_by TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS algorithm_approvals(
+                    candidate_id TEXT PRIMARY KEY REFERENCES algorithm_candidates(candidate_id),
+                    approver_id TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision='APPROVE'),
+                    rationale TEXT NOT NULL, evidence_sha256 TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS algorithm_events(
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id TEXT NOT NULL,
+                    from_state TEXT, to_state TEXT NOT NULL, actor_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE TRIGGER IF NOT EXISTS algorithm_events_no_update BEFORE UPDATE ON algorithm_events
+                BEGIN SELECT RAISE(ABORT,'algorithm events are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_events_no_delete BEFORE DELETE ON algorithm_events
+                BEGIN SELECT RAISE(ABORT,'algorithm events are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_experiments_no_update BEFORE UPDATE ON algorithm_experiments
+                BEGIN SELECT RAISE(ABORT,'algorithm experiments are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_experiments_no_delete BEFORE DELETE ON algorithm_experiments
+                BEGIN SELECT RAISE(ABORT,'algorithm experiments are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_validations_no_update BEFORE UPDATE ON algorithm_validations
+                BEGIN SELECT RAISE(ABORT,'algorithm validations are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_validations_no_delete BEFORE DELETE ON algorithm_validations
+                BEGIN SELECT RAISE(ABORT,'algorithm validations are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_approvals_no_update BEFORE UPDATE ON algorithm_approvals
+                BEGIN SELECT RAISE(ABORT,'algorithm approvals are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS algorithm_approvals_no_delete BEFORE DELETE ON algorithm_approvals
+                BEGIN SELECT RAISE(ABORT,'algorithm approvals are immutable'); END;
+            """)
+
+    def _session(self):
+        db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
+        return _DBSession(db)
+
+    @staticmethod
+    def _record(row: sqlite3.Row) -> AlgorithmCandidate:
+        return AlgorithmCandidate(**dict(row), executable=False)
+
+    @staticmethod
+    def _event(db, cid, old, new, actor, kind, payload, now):
+        db.execute("INSERT INTO algorithm_events(candidate_id,from_state,to_state,actor_id,event_type,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+                   (cid, old, new, actor, kind, _canonical(payload), now))
+
+    def register(self, *, candidate_id: str, name: str, family: str,
+                 source_uri: str, source_license: str, discovered_by: str,
+                 discovered_at: datetime) -> AlgorithmCandidate:
+        cid = _text(candidate_id, "candidate_id", 128)
+        name, family = _text(name, "name"), _text(family, "family", 128)
+        source_uri = _text(source_uri, "source_uri", 2048)
+        license_text = _text(source_license, "source_license", 256)
+        actor, now = _text(discovered_by, "discovered_by", 128), _time(discovered_at, "discovered_at")
+        if not (source_uri.startswith("https://") or source_uri.startswith("doi:")):
+            raise ValueError("source_uri必须为HTTPS或DOI标识")
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT * FROM algorithm_candidates WHERE candidate_id=?", (cid,)).fetchone()
+            if prior:
+                expected = (name, family, source_uri, license_text, actor)
+                actual = tuple(prior[k] for k in ("name", "family", "source_uri", "source_license", "discovered_by"))
+                if expected != actual:
+                    db.rollback(); raise ValueError("candidate_id已用于不同候选内容")
+                db.commit(); return self._record(prior)
+            db.execute("INSERT INTO algorithm_candidates(candidate_id,name,family,source_uri,source_license,discovered_by,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                       (cid, name, family, source_uri, license_text, actor, "DISCOVERED", now, now))
+            self._event(db, cid, None, "DISCOVERED", actor, "CANDIDATE_REGISTERED",
+                        {"name": name, "family": family, "source_uri": source_uri, "source_license": license_text}, now)
+            db.commit()
+        return self.get(cid)
+
+    def record_implementation(self, candidate_id: str, *, code_sha256: str, implementer_id: str,
+                              implemented_at: datetime) -> AlgorithmCandidate:
+        cid, code = _text(candidate_id, "candidate_id", 128), _hash(code_sha256, "code_sha256")
+        actor, now = _text(implementer_id, "implementer_id", 128), _time(implemented_at, "implemented_at")
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self._require(db, cid, {"DISCOVERED"})
+            if row["source_license"] not in _IMPLEMENTATION_LICENSES:
+                db.rollback()
+                raise PermissionError(
+                    "来源许可未明确允许自动衍生实现；UNKNOWN、research-only、CC类及专有许可必须先完成独立许可审查"
+                )
+            db.execute("UPDATE algorithm_candidates SET state='IMPLEMENTED',code_sha256=?,updated_at=? WHERE candidate_id=?", (code, now, cid))
+            self._event(db, cid, row["state"], "IMPLEMENTED", actor, "IMPLEMENTATION_RECORDED", {
+                "code_sha256": code, "source_license": row["source_license"],
+                "license_gate": "EXPLICIT_DERIVATIVE_IMPLEMENTATION_ALLOWED"}, now)
+            db.commit()
+        return self.get(cid)
+
+    def record_experiment(self, candidate_id: str, *, experiment_id: str,
+                          dataset_sha256: str, dataset_cutoff: datetime,
+                          config_sha256: str, result: Mapping,
+                          created_by: str, created_at: datetime) -> AlgorithmCandidate:
+        cid, eid = _text(candidate_id, "candidate_id", 128), _text(experiment_id, "experiment_id", 128)
+        ds, cfg = _hash(dataset_sha256, "dataset_sha256"), _hash(config_sha256, "config_sha256")
+        cutoff, now = _time(dataset_cutoff, "dataset_cutoff"), _time(created_at, "created_at")
+        actor = _text(created_by, "created_by", 128)
+        if not isinstance(result, Mapping):
+            raise ValueError("result必须为映射")
+        encoded = _canonical(dict(result))
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self._require(db, cid, {"IMPLEMENTED", "EXPERIMENTED"})
+            if cutoff > now:
+                db.rollback(); raise ValueError("实验数据截止时间不得晚于实验创建时间")
+            prior = db.execute("SELECT * FROM algorithm_experiments WHERE experiment_id=?", (eid,)).fetchone()
+            if prior:
+                same = (prior["candidate_id"], prior["dataset_sha256"], prior["dataset_cutoff"], prior["config_sha256"], prior["result_json"], prior["created_by"]) == (cid, ds, cutoff, cfg, encoded, actor)
+                if not same:
+                    db.rollback(); raise ValueError("experiment_id幂等冲突")
+                db.commit(); return self.get(cid)
+            db.execute("INSERT INTO algorithm_experiments(experiment_id,candidate_id,dataset_sha256,dataset_cutoff,config_sha256,result_json,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                       (eid, cid, ds, cutoff, cfg, encoded, actor, now))
+            db.execute("UPDATE algorithm_candidates SET state='EXPERIMENTED',latest_experiment_id=?,updated_at=? WHERE candidate_id=?", (eid, now, cid))
+            self._event(db, cid, row["state"], "EXPERIMENTED", actor, "EXPERIMENT_RECORDED",
+                        {"experiment_id": eid, "dataset_sha256": ds, "dataset_cutoff": cutoff, "config_sha256": cfg}, now)
+            db.commit()
+        return self.get(cid)
+
+    def record_validation(self, candidate_id: str, *, validation_id: str,
+                          report_sha256: str, checks: Mapping[str, bool],
+                          validated_by: str, validated_at: datetime) -> AlgorithmCandidate:
+        cid, vid = _text(candidate_id, "candidate_id", 128), _text(validation_id, "validation_id", 128)
+        report = _hash(report_sha256, "report_sha256")
+        actor, now = _text(validated_by, "validated_by", 128), _time(validated_at, "validated_at")
+        required = {"out_of_sample", "walk_forward", "cost_stress", "drawdown_stress",
+                    "no_lookahead", "no_survivorship_bias", "no_data_leakage",
+                    "multiple_testing_control", "reproducible"}
+        if not isinstance(checks, Mapping) or set(checks) != required or any(type(v) is not bool for v in checks.values()):
+            raise ValueError("checks必须完整覆盖所有研究验证门槛，且值为布尔值")
+        if not all(checks.values()):
+            raise ValueError("至少一项研究验证门槛未通过，禁止标记VALIDATED")
+        encoded = _canonical(dict(checks))
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self._require(db, cid, {"EXPERIMENTED"})
+            vid_prior = db.execute("SELECT * FROM algorithm_validations WHERE validation_id=?", (vid,)).fetchone()
+            if vid_prior:
+                if (vid_prior["candidate_id"], vid_prior["report_sha256"], vid_prior["checks_json"], vid_prior["validated_by"]) != (cid, report, encoded, actor):
+                    db.rollback(); raise ValueError("validation_id幂等冲突")
+                db.commit(); return self.get(cid)
+            db.execute("INSERT INTO algorithm_validations(validation_id,candidate_id,report_sha256,checks_json,validated_by,created_at) VALUES(?,?,?,?,?,?)",
+                       (vid, cid, report, encoded, actor, now))
+            db.execute("UPDATE algorithm_candidates SET state='VALIDATED',validation_sha256=?,updated_at=? WHERE candidate_id=?", (report, now, cid))
+            self._event(db, cid, row["state"], "VALIDATED", actor, "VALIDATION_PASSED", {"validation_id": vid, "report_sha256": report, "checks": dict(checks)}, now)
+            db.commit()
+        return self.get(cid)
+
+    def approve(self, candidate_id: str, *, approver_id: str, rationale: str,
+                approved_at: datetime) -> AlgorithmCandidate:
+        cid = _text(candidate_id, "candidate_id", 128)
+        actor, why, now = _text(approver_id, "approver_id", 128), _text(rationale, "rationale", 2048), _time(approved_at, "approved_at")
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self._require(db, cid, {"VALIDATED"})
+            if actor in {row["discovered_by"]}:
+                db.rollback(); raise PermissionError("发现者不能单独批准自己的算法候选")
+            if actor == db.execute("SELECT validated_by FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()[0]:
+                db.rollback(); raise PermissionError("验证者不能单独批准自己验证的算法候选")
+            evidence = sha256(f"{cid}|{row['code_sha256']}|{row['validation_sha256']}|{actor}|{why}".encode()).hexdigest()
+            db.execute("INSERT INTO algorithm_approvals(candidate_id,approver_id,decision,rationale,evidence_sha256,created_at) VALUES(?,?,?,?,?,?)",
+                       (cid, actor, "APPROVE", why, evidence, now))
+            db.execute("UPDATE algorithm_candidates SET state='APPROVED',approver_id=?,updated_at=? WHERE candidate_id=?", (actor, now, cid))
+            self._event(db, cid, row["state"], "APPROVED", actor, "HUMAN_APPROVAL_RECORDED", {"rationale": why, "evidence_sha256": evidence}, now)
+            db.commit()
+        return self.get(cid)
+
+    def mark_release_candidate(self, candidate_id: str, *, release_id: str,
+                               artifact_sha256: str, actor_id: str,
+                               created_at: datetime) -> AlgorithmCandidate:
+        cid, rid = _text(candidate_id, "candidate_id", 128), _text(release_id, "release_id", 128)
+        artifact = _hash(artifact_sha256, "artifact_sha256")
+        actor, now = _text(actor_id, "actor_id", 128), _time(created_at, "created_at")
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = self._require(db, cid, {"APPROVED"})
+            self._event(db, cid, row["state"], "RELEASE_CANDIDATE", actor, "RESEARCH_ARTIFACT_PACKAGED",
+                        {"release_id": rid, "artifact_sha256": artifact, "production_deployed": False}, now)
+            db.execute("UPDATE algorithm_candidates SET state='RELEASE_CANDIDATE',updated_at=? WHERE candidate_id=?", (now, cid))
+            db.commit()
+        return self.get(cid)
+
+    def suspend(self, candidate_id: str, *, actor_id: str, reason: str, at: datetime) -> AlgorithmCandidate:
+        return self._change_terminalish(candidate_id, actor_id, reason, at, "SUSPENDED")
+
+    def retire(self, candidate_id: str, *, actor_id: str, reason: str, at: datetime) -> AlgorithmCandidate:
+        return self._change_terminalish(candidate_id, actor_id, reason, at, "RETIRED")
+
+    def _change_terminalish(self, candidate_id, actor_id, reason, at, target):
+        cid, actor, why = _text(candidate_id, "candidate_id", 128), _text(actor_id, "actor_id", 128), _text(reason, "reason", 2048)
+        now = _time(at, "at")
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM algorithm_candidates WHERE candidate_id=?", (cid,)).fetchone()
+            if row is None: db.rollback(); raise KeyError("算法候选不存在")
+            if row["state"] in {"RETIRED"}:
+                db.commit(); return self._record(row)
+            db.execute("UPDATE algorithm_candidates SET state=?,updated_at=? WHERE candidate_id=?", (target, now, cid))
+            self._event(db, cid, row["state"], target, actor, f"CANDIDATE_{target}", {"reason": why}, now)
+            db.commit()
+        return self.get(cid)
+
+    @staticmethod
+    def _require(db, cid, states):
+        row = db.execute("SELECT * FROM algorithm_candidates WHERE candidate_id=?", (cid,)).fetchone()
+        if row is None: raise KeyError("算法候选不存在")
+        if row["state"] not in states: raise ValueError(f"候选状态{row['state']}不允许该操作")
+        return row
+
+    def get(self, candidate_id: str) -> AlgorithmCandidate:
+        cid = _text(candidate_id, "candidate_id", 128)
+        with self._session() as db:
+            row = db.execute("SELECT * FROM algorithm_candidates WHERE candidate_id=?", (cid,)).fetchone()
+        if row is None: raise KeyError("算法候选不存在")
+        return self._record(row)
+
+    def list_events(self, candidate_id: str) -> tuple[dict, ...]:
+        cid = _text(candidate_id, "candidate_id", 128)
+        with self._session() as db:
+            rows = db.execute("SELECT * FROM algorithm_events WHERE candidate_id=? ORDER BY event_id", (cid,)).fetchall()
+        return tuple({**dict(row), "payload": json.loads(row["payload"])} for row in rows)
+
+
+class _DBSession:
+    def __init__(self, db): self.db = db
+    def __enter__(self): return self.db
+    def __exit__(self, exc_type, exc, tb): self.db.close()

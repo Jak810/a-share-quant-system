@@ -1,0 +1,165 @@
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import tempfile
+import unittest
+import multiprocessing
+from qiyun.global_research import (AlgorithmDiscovery, DatasetManifest, GlobalAlgorithmDiscoveryInbox,
+    ResearchExperimentQueue)
+from qiyun.public_research_sources import CrossrefDiscoveryConnector, ArxivDiscoveryConnector, GitHubRepositoryDiscoveryConnector
+
+NOW = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+H = 'a' * 64
+
+
+def _competing_research_worker(database, worker_id, output):
+    queue = ResearchExperimentQueue(database)
+    def runner(**kw):
+        import hashlib
+        return {'dataset_sha256': kw['dataset'].content_sha256,
+                'config_sha256': hashlib.sha256(b'{"x":1}').hexdigest(),
+                'dataset_cutoff': kw['dataset'].cutoff.isoformat(), 'seed': kw['seed'],
+                'metrics': {'observations': 120, 'fold_count': 3, 'oos_sharpe': 0.3,
+                    'max_drawdown': 0.08, 'total_return': 0.04, 'turnover': 0.1, 'cost_bps': 5.0}}
+    result = queue.run_one(worker_id=worker_id, runner=runner, now=NOW)
+    output.put(None if result is None else result.job_id)
+
+class GlobalResearchTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / 'global.sqlite3'
+        self.inbox = GlobalAlgorithmDiscoveryInbox(self.db)
+        self.queue = ResearchExperimentQueue(self.db)
+    def tearDown(self): self.tmp.cleanup()
+
+    def test_discovery_deduplicates_and_unknown_license_blocked(self):
+        item = AlgorithmDiscovery('Transformer alpha', 'deep_learning', 'https://example.org/paper',
+            'PAPER', 'UNKNOWN', NOW, H, 'crawler', ('time-series',))
+        self.assertEqual(self.inbox.ingest(item), item.discovery_id)
+        self.assertEqual(self.inbox.ingest(item), item.discovery_id)
+        rows = self.inbox.list()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['license_status'], 'BLOCKED')
+        self.assertFalse(rows[0]['implementation_allowed'])
+        self.assertEqual(self.inbox.list(include_blocked=False), ())
+
+
+    def test_crossref_connector_does_not_infer_missing_license(self):
+        payload = b'{"message":{"items":[{"DOI":"10.1000/example","title":["Momentum strategy"],"abstract":"A momentum study"}]}}'
+        found = CrossrefDiscoveryConnector(fetcher=lambda url, timeout: payload).search('momentum', limit=3)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].license_id, 'UNKNOWN')
+        self.assertFalse(found[0].implementation_allowed)
+
+    def test_arxiv_connector_parses_atom_metadata(self):
+        payload = b'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Transformer for time series</title><summary>Deep learning model</summary><link href="https://arxiv.org/abs/1234.5678" rel="alternate"/><category term="q-fin.ST"/></entry></feed>'
+        found = ArxivDiscoveryConnector(fetcher=lambda url, timeout: payload).search('transformer')
+        self.assertEqual(found[0].family, 'deep_learning')
+        self.assertEqual(found[0].license_id, 'UNKNOWN')
+
+    def test_github_connector_requires_spdx_license_for_automation(self):
+        payload = b'{"items":[{"html_url":"https://github.com/example/repo","full_name":"example/repo","description":"XGBoost factor model","license":{"spdx_id":"MIT"},"topics":["quant"]}]}'
+        found = GitHubRepositoryDiscoveryConnector(fetcher=lambda url, timeout: payload).search('quant')
+        self.assertEqual(found[0].family, 'machine_learning')
+        self.assertTrue(found[0].implementation_allowed)
+
+    def test_public_connector_rejects_invalid_limits(self):
+        with self.assertRaises(ValueError):
+            CrossrefDiscoveryConnector(fetcher=lambda *_: b'{}').search('x', limit=0)
+
+
+    def test_arxiv_connector_rejects_xml_entity_declarations(self):
+        payload = b'<!DOCTYPE feed [<!ENTITY x "boom">]><feed xmlns="http://www.w3.org/2005/Atom" />'
+        with self.assertRaises(ValueError):
+            ArxivDiscoveryConnector(fetcher=lambda *_: payload).search('x')
+
+    def test_invalid_source_and_family_rejected(self):
+        with self.assertRaises(ValueError):
+            AlgorithmDiscovery('x', 'not-a-family', 'http://bad', 'PAPER', 'MIT', NOW, H, 'x')
+
+    def manifest(self, **changes):
+        fields = dict(dataset_id='cn-a-share-daily-v1', content_sha256=H, cutoff=NOW-timedelta(days=1),
+            license_id='licensed-internal', point_in_time=True, survivorship_free=True,
+            includes_delisted=True, timezone_name='Asia/Shanghai', frequency='daily')
+        fields.update(changes)
+        return DatasetManifest(**fields)
+
+    def test_queue_requires_point_in_time_and_survivorship_free_dataset(self):
+        with self.assertRaises(PermissionError):
+            self.queue.enqueue(job_id='bad', candidate_id='alg', dataset=self.manifest(point_in_time=False),
+                config={'x': 1}, seed=1, created_at=NOW)
+        with self.assertRaises(PermissionError):
+            self.queue.enqueue(job_id='bad2', candidate_id='alg', dataset=self.manifest(includes_delisted=False),
+                config={'x': 1}, seed=1, created_at=NOW)
+
+    def test_queue_is_idempotent_and_runner_must_echo_provenance(self):
+        job = self.queue.enqueue(job_id='job-1', candidate_id='alg-1', dataset=self.manifest(),
+            config={'window': 20}, seed=42, created_at=NOW)
+        self.assertEqual(job.status, 'QUEUED')
+        same = self.queue.enqueue(job_id='job-1', candidate_id='alg-1', dataset=self.manifest(),
+            config={'window': 20}, seed=42, created_at=NOW)
+        self.assertEqual(same.status, 'QUEUED')
+        def runner(**kwargs):
+            return {'dataset_sha256': kwargs['dataset'].content_sha256,
+                    'config_sha256': __import__('hashlib').sha256(b'{"window":20}').hexdigest(),
+                    'dataset_cutoff': kwargs['dataset'].cutoff.isoformat(), 'seed': kwargs['seed'],
+                    'metrics': {'observations': 250, 'fold_count': 5, 'oos_sharpe': 0.7, 'max_drawdown': 0.12, 'total_return': 0.15, 'turnover': 0.4, 'cost_bps': 8.0}}
+        done = self.queue.run_one(worker_id='worker-a', runner=runner, now=NOW)
+        self.assertEqual(done.status, 'SUCCEEDED')
+        self.assertFalse(done.executable)
+        self.assertEqual([x['action'] for x in self.queue.events('job-1')], ['ENQUEUED', 'CLAIMED', 'SUCCEEDED'])
+
+    def test_runner_provenance_mismatch_fails_closed(self):
+        self.queue.enqueue(job_id='job-2', candidate_id='alg-2', dataset=self.manifest(),
+            config={'x': 2}, seed=7, created_at=NOW)
+        done = self.queue.run_one(worker_id='worker-b', runner=lambda **_: {'dataset_sha256': 'bad', 'config_sha256': 'bad'}, now=NOW)
+        self.assertEqual(done.status, 'FAILED')
+        self.assertEqual(done.error_code, 'ValueError')
+        self.assertIsNone(done.result)
+
+
+    def test_multiprocess_workers_claim_one_job_exactly_once(self):
+        self.queue.enqueue(job_id='job-race', candidate_id='alg-race', dataset=self.manifest(),
+            config={'x': 1}, seed=11, created_at=NOW)
+        ctx = multiprocessing.get_context('fork')
+        output = ctx.Queue()
+        workers = [ctx.Process(target=_competing_research_worker, args=(str(self.db), f'w{i}', output)) for i in range(2)]
+        for worker in workers: worker.start()
+        for worker in workers: worker.join(10)
+        self.assertTrue(all(worker.exitcode == 0 for worker in workers))
+        claims = [output.get(timeout=2), output.get(timeout=2)]
+        self.assertEqual(claims.count('job-race'), 1)
+        self.assertEqual(claims.count(None), 1)
+        self.assertEqual(self.queue.get('job-race').status, 'SUCCEEDED')
+
+    def test_empty_queue_returns_none(self):
+        self.assertIsNone(self.queue.run_one(worker_id='worker', runner=lambda **_: {}, now=NOW))
+
+    def test_running_job_lease_can_be_reclaimed_after_worker_crash(self):
+        self.queue.enqueue(job_id='job-lease', candidate_id='alg-lease', dataset=self.manifest(),
+            config={'x': 3}, seed=9, created_at=NOW)
+        first = self.queue.run_one(worker_id='worker-crashed', runner=lambda **_: (_ for _ in ()).throw(RuntimeError('crash')),
+            now=NOW, lease_seconds=5)
+        self.assertEqual(first.status, 'FAILED')
+        # A failed task is terminal; a separate queued task models a worker dying after claim.
+        self.queue.enqueue(job_id='job-reclaim', candidate_id='alg-r', dataset=self.manifest(),
+            config={'x': 4}, seed=10, created_at=NOW)
+        # Claim directly to model process loss before completion.
+        with self.queue._db() as db:
+            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id='dead',lease_until=? WHERE job_id='job-reclaim'",
+                ((NOW + timedelta(seconds=1)).isoformat(),))
+        result = self.queue.run_one(worker_id='worker-recovered', runner=lambda **kw: {
+            'dataset_sha256': kw['dataset'].content_sha256,
+            'config_sha256': __import__('hashlib').sha256(b'{"x":4}').hexdigest(),
+            'dataset_cutoff': kw['dataset'].cutoff.isoformat(), 'seed': kw['seed'],
+            'metrics': {'observations': 200, 'fold_count': 4, 'oos_sharpe': 0.4, 'max_drawdown': 0.1, 'total_return': 0.08, 'turnover': 0.2, 'cost_bps': 6.0}},
+            now=NOW + timedelta(seconds=2))
+        self.assertEqual(result.job_id, 'job-reclaim')
+        self.assertEqual(result.status, 'SUCCEEDED')
+        self.assertIn('LEASE_RECLAIMED', [x['action'] for x in self.queue.events('job-reclaim')])
+
+    def test_unknown_dataset_license_is_blocked(self):
+        with self.assertRaises(PermissionError):
+            self.queue.enqueue(job_id='bad-license', candidate_id='alg', dataset=self.manifest(license_id='UNKNOWN'),
+                config={'x': 1}, seed=1, created_at=NOW)
+
+if __name__ == '__main__': unittest.main()

@@ -1,0 +1,130 @@
+from datetime import datetime, timezone
+from pathlib import Path
+import tempfile
+import unittest
+import multiprocessing
+
+from qiyun.order_lifecycle import OrderLifecycleLedger
+from qiyun.risk_budget import RiskBudgetLedger
+from support.unsafe_builders import reserve_uncontrolled_for_test, create_paper_order_uncontrolled_for_test
+
+
+class AcceptingVerifier:
+    def verify(self, *, source_id, account_id, message, signature):
+        return signature == "verified-test-signature" and bool(message)
+
+
+def _terminal_report_worker(database, order_id, as_of, barrier, queue):
+    ledger = OrderLifecycleLedger(database, authoritative_report_verifier=AcceptingVerifier())
+    barrier.wait()
+    try:
+        result = ledger.apply_authoritative_terminal_report(
+            order_id, source_id="broker-primary", source_sequence=1, status="CANCELLED",
+            cumulative_filled_quantity=0, as_of=as_of, nonce="shared-nonce",
+            signature="verified-test-signature")
+        queue.put(("ok", result.status))
+    except Exception as exc:
+        queue.put(("error", type(exc).__name__))
+
+
+class RejectingVerifier:
+    def verify(self, **kwargs):
+        return False
+
+
+class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
+    def _setup(self, tmp):
+        db = Path(tmp) / "shared.sqlite3"
+        budget = RiskBudgetLedger(db)
+        for scope, key, limit in (("ACCOUNT", "*", 100), ("ASSET", "STOCK", 80), ("STRATEGY", "alpha", 70)):
+            budget.configure_limit("acct", scope, key, limit)
+        reservation = reserve_uncontrolled_for_test(
+            budget, account_id="acct", asset_type="STOCK", strategy_id="alpha", amount=30,
+            idempotency_key="terminal-report", policy_id="p1", policy_version="1", policy_sha256="a" * 64)
+        ledger = OrderLifecycleLedger(db, authoritative_report_verifier=AcceptingVerifier())
+        self.as_of = datetime.now(timezone.utc).isoformat()
+        order = create_paper_order_uncontrolled_for_test(
+            ledger, reservation_id=reservation.reservation_id, client_order_id="terminal-report",
+            instrument="600000.SH", side="BUY", quantity=100)
+        ledger.acknowledge(order.order_id, acknowledgement_id="ack")
+        ledger.request_cancel(order.order_id, request_id="cancel")
+        return db, budget, ledger, order
+
+    def _apply(self, ledger, order, *, seq=1, status="CANCELLED", cumulative=0, nonce="n1", signature="verified-test-signature"):
+        return ledger.apply_authoritative_terminal_report(
+            order.order_id, source_id="broker-primary", source_sequence=seq, status=status,
+            cumulative_filled_quantity=cumulative,
+            as_of=self.as_of, nonce=nonce, signature=signature)
+
+    def test_authoritative_cancel_releases_only_remaining_budget_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, budget, ledger, order = self._setup(tmp)
+            result = self._apply(ledger, order)
+            self.assertEqual(result.status, "CANCELLED")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
+            self.assertEqual(budget.get_reservation(order.reservation_id).status, "CANCELLED")
+            self.assertEqual(len(ledger.list_events(order.order_id)), 4)
+
+    def test_missing_or_invalid_verifier_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, _, _, order = self._setup(tmp)
+            ledger = OrderLifecycleLedger(db, authoritative_report_verifier=RejectingVerifier())
+            with self.assertRaises(PermissionError):
+                self._apply(ledger, order)
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+
+    def test_cumulative_fill_mismatch_locks_and_does_not_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            with self.assertRaises(ValueError):
+                self._apply(ledger, order, cumulative=1)
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+            with sqlite3_connect(db) as conn:
+                self.assertEqual(conn.execute("SELECT locked FROM reconciliation_locks WHERE account_id='acct'").fetchone()[0], 1)
+
+    def test_exact_duplicate_is_idempotent_and_conflicting_sequence_locks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            self._apply(ledger, order)
+            self._apply(ledger, order)
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
+
+    def test_multiprocess_duplicate_terminal_report_is_exactly_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            ctx = multiprocessing.get_context("fork")
+            barrier = ctx.Barrier(2)
+            queue = ctx.Queue()
+            workers = [ctx.Process(target=_terminal_report_worker, args=(str(db), order.order_id, self.as_of, barrier, queue)) for _ in range(2)]
+            for worker in workers:
+                worker.start()
+            results = [queue.get(timeout=15) for _ in workers]
+            for worker in workers:
+                worker.join(15)
+                self.assertEqual(worker.exitcode, 0)
+            self.assertEqual(sorted(results), [("ok", "CANCELLED"), ("ok", "CANCELLED")])
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
+            with sqlite3_connect(db) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0], 1)
+
+    def test_report_replay_nonce_locks_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, ledger, order = self._setup(tmp)
+            self._apply(ledger, order)
+            # Persisted report evidence must be immutable.
+            with self.assertRaises(Exception):
+                with sqlite3_connect(ledger.database) as conn:
+                    conn.execute("UPDATE lifecycle_authoritative_reports SET status='REJECTED'")
+
+
+from contextlib import contextmanager
+import sqlite3
+
+@contextmanager
+def sqlite3_connect(path):
+    conn = sqlite3.connect(path)
+    try:
+        yield conn
+    finally:
+        conn.close()

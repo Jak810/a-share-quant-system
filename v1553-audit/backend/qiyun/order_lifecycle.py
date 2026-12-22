@@ -1,0 +1,380 @@
+"""Paper-only order lifecycle atomically bound to the central risk budget ledger.
+
+No broker connectivity or order submission is implemented here.  The order,
+fill, reservation and hierarchical budget mutations share one SQLite database
+and one IMMEDIATE transaction.  This is a single-host reference adapter.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
+from time import time
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+
+_TERMINAL = {"CANCELLED", "REJECTED", "FILLED"}
+_ALLOWED = {"CREATED", "ACKNOWLEDGED", "PARTIALLY_FILLED", "CANCEL_PENDING", "CANCELLED", "REJECTED", "FILLED", "UNKNOWN", "RECONCILED"}
+
+
+def _id(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 128:
+        raise ValueError(f"{name}不能为空且长度不得超过128")
+    return value.strip()
+
+
+def _positive(value: object, name: str) -> Decimal:
+    if isinstance(value, bool):
+        raise ValueError(f"{name}必须为有限正数")
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError(f"{name}必须为有限正数") from None
+    if not result.is_finite() or result <= 0:
+        raise ValueError(f"{name}必须为有限正数")
+    return result.normalize()
+
+
+@dataclass(frozen=True)
+class OrderRecord:
+    order_id: str
+    account_id: str
+    reservation_id: str
+    client_order_id: str
+    instrument: str
+    side: str
+    quantity: int
+    filled_quantity: int
+    status: str
+    policy_id: str
+    policy_version: str
+    policy_sha256: str
+
+
+class OrderLifecycleLedger:
+    """Atomic paper order/fill state machine sharing RiskBudgetLedger's DB."""
+
+    def __init__(self, database: str | Path, *, timeout: float = 10.0,
+                 authoritative_report_verifier=None, max_report_age_seconds: int = 30,
+                 clock=time):
+        self.database = str(database)
+        self.authoritative_report_verifier = authoritative_report_verifier
+        if isinstance(max_report_age_seconds, bool) or not isinstance(max_report_age_seconds, int) or max_report_age_seconds <= 0:
+            raise ValueError("max_report_age_seconds必须为正整数")
+        if not callable(clock):
+            raise ValueError("clock必须可调用")
+        self.max_report_age_seconds = max_report_age_seconds
+        self.clock = clock
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise ValueError("timeout必须为正数")
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with self._session() as conn:
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS lifecycle_orders (
+                    order_id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    reservation_id TEXT NOT NULL UNIQUE REFERENCES reservations(reservation_id),
+                    client_order_id TEXT NOT NULL,
+                    request_sha256 TEXT NOT NULL,
+                    instrument TEXT NOT NULL,
+                    side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    filled_quantity INTEGER NOT NULL DEFAULT 0 CHECK(filled_quantity >= 0),
+                    status TEXT NOT NULL CHECK(status IN ('CREATED','ACKNOWLEDGED','PARTIALLY_FILLED','CANCEL_PENDING','CANCELLED','REJECTED','FILLED','UNKNOWN','RECONCILED')),
+                    policy_id TEXT NOT NULL,
+                    policy_version TEXT NOT NULL,
+                    policy_sha256 TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(account_id, client_order_id)
+                );
+                CREATE TABLE IF NOT EXISTS lifecycle_fills (
+                    fill_id TEXT PRIMARY KEY,
+                    order_id TEXT NOT NULL REFERENCES lifecycle_orders(order_id),
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    risk_amount TEXT NOT NULL,
+                    payload_sha256 TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS lifecycle_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    event_key TEXT,
+                    payload TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TRIGGER IF NOT EXISTS lifecycle_events_no_update BEFORE UPDATE ON lifecycle_events
+                BEGIN SELECT RAISE(ABORT, 'lifecycle events are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS lifecycle_events_no_delete BEFORE DELETE ON lifecycle_events
+                BEGIN SELECT RAISE(ABORT, 'lifecycle events are append-only'); END;
+                CREATE TABLE IF NOT EXISTS lifecycle_authoritative_reports (
+                    report_id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES lifecycle_orders(order_id),
+                    account_id TEXT NOT NULL, source_id TEXT NOT NULL, source_sequence INTEGER NOT NULL CHECK(source_sequence >= 0),
+                    status TEXT NOT NULL CHECK(status IN ('CANCELLED','REJECTED')),
+                    cumulative_filled_quantity INTEGER NOT NULL CHECK(cumulative_filled_quantity >= 0),
+                    as_of TEXT NOT NULL, nonce TEXT NOT NULL, payload_sha256 TEXT NOT NULL, signature TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(source_id, account_id, source_sequence), UNIQUE(source_id, account_id, nonce)
+                );
+                CREATE TRIGGER IF NOT EXISTS lifecycle_authoritative_reports_no_update BEFORE UPDATE ON lifecycle_authoritative_reports
+                BEGIN SELECT RAISE(ABORT, 'authoritative reports are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS lifecycle_authoritative_reports_no_delete BEFORE DELETE ON lifecycle_authoritative_reports
+                BEGIN SELECT RAISE(ABORT, 'authoritative reports are immutable'); END;
+                CREATE TABLE IF NOT EXISTS reconciliation_locks (
+                    account_id TEXT PRIMARY KEY, locked INTEGER NOT NULL CHECK(locked IN (0,1)),
+                    reason TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+
+    @contextmanager
+    def _session(self):
+        conn = sqlite3.connect(self.database, timeout=10.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("PRAGMA busy_timeout=10000")
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _event(conn, order_id, account_id, event_type, event_key, payload):
+        conn.execute("INSERT INTO lifecycle_events(order_id,account_id,event_type,event_key,payload) VALUES(?,?,?,?,?)",
+                     (order_id, account_id, event_type, event_key,
+                      json.dumps(payload, sort_keys=True, separators=(",", ":"))))
+
+    @staticmethod
+    def _record(row):
+        return OrderRecord(row["order_id"], row["account_id"], row["reservation_id"],
+                           row["client_order_id"], row["instrument"], row["side"],
+                           row["quantity"], row["filled_quantity"], row["status"],
+                           row["policy_id"], row["policy_version"], row["policy_sha256"])
+
+    def get_order(self, order_id: str) -> OrderRecord:
+        with self._session() as conn:
+            row = conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (_id(order_id, "order_id"),)).fetchone()
+        if row is None:
+            raise KeyError("订单不存在")
+        return self._record(row)
+
+
+    def create_paper_order(self, *, reservation_id: str, client_order_id: str,
+                           instrument: str, side: str, quantity: int) -> OrderRecord:
+        """Closed legacy entry: orders must be created by the risk-controlled coordinator."""
+        raise PermissionError(
+            "独立订单创建入口已封闭；必须通过RiskControlledOrderCoordinator.create_order"
+        )
+
+    def acknowledge(self, order_id: str, *, acknowledgement_id: str) -> OrderRecord:
+        return self._transition(order_id, {"CREATED"}, "ACKNOWLEDGED", "ACKNOWLEDGED", _id(acknowledgement_id, "acknowledgement_id"))
+
+    def request_cancel(self, order_id: str, *, request_id: str) -> OrderRecord:
+        return self._transition(order_id, {"ACKNOWLEDGED", "PARTIALLY_FILLED"}, "CANCEL_PENDING", "CANCEL_REQUESTED", _id(request_id, "request_id"))
+
+    def mark_unknown(self, order_id: str, *, reason: str) -> OrderRecord:
+        return self._transition(order_id, {"CREATED", "ACKNOWLEDGED", "PARTIALLY_FILLED", "CANCEL_PENDING"}, "UNKNOWN", "ORDER_UNKNOWN_BUDGET_FROZEN", _id(reason, "reason"))
+
+    def _transition(self, order_id, allowed, new_status, event_type, event_key):
+        oid = _id(order_id, "order_id")
+        with self._session() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone()
+            if row is None:
+                conn.rollback(); raise KeyError("订单不存在")
+            if row["status"] == new_status:
+                conn.commit(); return self.get_order(oid)
+            if row["status"] not in allowed:
+                conn.rollback(); raise ValueError(f"订单状态{row['status']}不允许该操作")
+            conn.execute("UPDATE lifecycle_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=?", (new_status, oid))
+            if new_status == "UNKNOWN":
+                conn.execute("UPDATE reservations SET status='UNKNOWN' WHERE reservation_id=?", (row["reservation_id"],))
+                payload = {"from": row["status"], "to": new_status, "reason": event_key,
+                           "budget_action": "FREEZE_REMAINING_RESERVATION"}
+                conn.execute("INSERT INTO budget_events(event_type,account_id,reservation_id,idempotency_key,payload) VALUES(?,?,?,?,?)",
+                             ("ORDER_UNKNOWN_BUDGET_FROZEN", row["account_id"], row["reservation_id"], event_key,
+                              json.dumps(payload, sort_keys=True, separators=(",", ":"))))
+            else:
+                payload = {"from": row["status"], "to": new_status}
+            self._event(conn, oid, row["account_id"], event_type, event_key, payload)
+            conn.commit()
+        return self.get_order(oid)
+
+    def record_fill(self, *, order_id: str, fill_id: str, quantity: int, risk_amount: object) -> OrderRecord:
+        """Blocked legacy write API;订单成交只能由统一事务协调器登记。"""
+        raise PermissionError("独立订单成交写入已封闭；必须通过UnifiedFillCoordinator.post_fill")
+
+    def reject_order(self, order_id: str, *, rejection_id: str, reason: str) -> OrderRecord:
+        """Disabled legacy API: caller-asserted rejection is not authoritative evidence."""
+        _id(order_id, "order_id")
+        _id(rejection_id, "rejection_id")
+        _id(reason, "reason")
+        raise PermissionError(
+            "拒单确认入口已封闭：调用方自报rejection_id不能释放预算；"
+            "必须由独立来源认证的拒单报告在统一对账事务中确认"
+        )
+
+    def confirm_cancel(self, order_id: str, *, confirmation_id: str) -> OrderRecord:
+        """Disabled legacy API: an identifier supplied by the caller is not cancel evidence.
+
+        Releasing a live reservation requires a future reconciliation coordinator
+        to verify an authenticated broker/exchange report and atomically bind its
+        source sequence, cumulative executed quantity, order state and budget
+        release. This paper-only ledger has no production trust root, so it fails
+        closed instead of treating an arbitrary string as proof.
+        """
+        _id(order_id, "order_id")
+        _id(confirmation_id, "confirmation_id")
+        raise PermissionError(
+            "撤单确认入口已封闭：调用方提供的confirmation_id不是权威撤单证据；"
+            "必须由独立来源认证的订单/成交报告在统一对账事务中确认并释放剩余预算"
+        )
+
+    def reconcile_unknown_cancel(self, order_id: str, *, authoritative_confirmation_id: str) -> OrderRecord:
+        """Disabled: a caller-supplied identifier is not proof of an authoritative terminal state.
+
+        UNKNOWN can only be resolved by a future reconciliation coordinator that
+        verifies signed source evidence and commits report, order, reservation,
+        hierarchical budgets, and audit events in one transaction.
+        """
+        _id(order_id, "order_id")
+        _id(authoritative_confirmation_id, "authoritative_confirmation_id")
+        raise PermissionError("UNKNOWN恢复已封闭：必须经独立来源认证、报告校验及统一对账事务，不接受调用方自报确认编号")
+
+
+    @staticmethod
+    def _canonical_report(payload: dict) -> bytes:
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+    def apply_authoritative_terminal_report(self, order_id: str, *, source_id: str,
+                                            source_sequence: int, status: str,
+                                            cumulative_filled_quantity: int, as_of: str,
+                                            nonce: str, signature: str) -> OrderRecord:
+        """Apply a signed broker terminal report and release only its unfilled reserve.
+
+        The injected verifier is the trust root. This adapter never supplies one;
+        absent a production verifier the operation remains fail-closed. Reports are
+        persisted with the order and hierarchical budget release in one SQLite
+        IMMEDIATE transaction. This is a single-host reference implementation.
+        """
+        oid = _id(order_id, "order_id")
+        source_id = _id(source_id, "source_id")
+        nonce = _id(nonce, "nonce")
+        signature = _id(signature, "signature")
+        if status not in {"CANCELLED", "REJECTED"}:
+            raise ValueError("仅支持权威CANCELLED/REJECTED终态报告")
+        if isinstance(source_sequence, bool) or not isinstance(source_sequence, int) or source_sequence < 0:
+            raise ValueError("source_sequence必须为非负整数")
+        if isinstance(cumulative_filled_quantity, bool) or not isinstance(cumulative_filled_quantity, int) or cumulative_filled_quantity < 0:
+            raise ValueError("cumulative_filled_quantity必须为非负整数")
+        try:
+            parsed = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        except (ValueError, AttributeError):
+            raise ValueError("as_of必须为ISO-8601时间") from None
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("as_of必须包含时区")
+        age = self.clock() - parsed.astimezone(timezone.utc).timestamp()
+        if age < -1 or age > self.max_report_age_seconds:
+            raise ValueError("权威订单报告超出有效时间窗口")
+        if self.authoritative_report_verifier is None:
+            raise PermissionError("未配置独立权威来源验证器，拒绝订单终态确认")
+        with self._session() as conn:
+            order = conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone()
+            if order is None:
+                raise KeyError("订单不存在")
+            payload = {"order_id": oid, "account_id": order["account_id"],
+                       "source_id": source_id, "source_sequence": source_sequence,
+                       "status": status, "cumulative_filled_quantity": cumulative_filled_quantity,
+                       "order_quantity": order["quantity"], "instrument": order["instrument"],
+                       "side": order["side"], "as_of": parsed.astimezone(timezone.utc).isoformat(),
+                       "nonce": nonce}
+            message = self._canonical_report(payload)
+            verifier = self.authoritative_report_verifier
+            try:
+                verified = verifier.verify(source_id=source_id, account_id=order["account_id"],
+                                            message=message, signature=signature)
+            except Exception as exc:
+                raise PermissionError("权威来源验证器异常，拒绝订单终态确认") from exc
+            if verified is not True:
+                raise PermissionError("权威来源签名验证失败，拒绝订单终态确认")
+            digest = sha256(message).hexdigest()
+            report_id = sha256((source_id + "|" + order["account_id"] + "|" + oid + "|" + str(source_sequence) + "|" + digest).encode()).hexdigest()
+            conn.execute("BEGIN IMMEDIATE")
+            prior = conn.execute("SELECT * FROM lifecycle_authoritative_reports WHERE source_id=? AND account_id=? AND order_id=? AND source_sequence=?",
+                                 (source_id, order["account_id"], oid, source_sequence)).fetchone()
+            if prior:
+                if prior["payload_sha256"] == digest and prior["signature"] == signature:
+                    conn.commit()
+                    return self._record(conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone())
+                conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                             (order["account_id"], "同一来源序号权威订单报告冲突"))
+                self._event(conn, oid, order["account_id"], "AUTHORITATIVE_REPORT_CONFLICT", report_id, {"source_id": source_id, "source_sequence": source_sequence})
+                conn.commit()
+                raise ValueError("同一来源序号报告内容冲突，账户已锁定")
+            nonce_prior = conn.execute("SELECT report_id FROM lifecycle_authoritative_reports WHERE source_id=? AND account_id=? AND nonce=?",
+                                       (source_id, order["account_id"], nonce)).fetchone()
+            if nonce_prior:
+                conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                             (order["account_id"], "权威订单报告nonce重复使用"))
+                self._event(conn, oid, order["account_id"], "AUTHORITATIVE_REPORT_NONCE_REPLAY", report_id, {"source_id": source_id, "nonce": nonce})
+                conn.commit()
+                raise ValueError("权威报告nonce重复，账户已锁定")
+            latest = conn.execute("SELECT MAX(source_sequence) AS n FROM lifecycle_authoritative_reports WHERE source_id=? AND account_id=?",
+                                  (source_id, order["account_id"])).fetchone()["n"]
+            if latest is not None and source_sequence <= latest:
+                conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                             (order["account_id"], "权威订单报告序号倒退"))
+                self._event(conn, oid, order["account_id"], "AUTHORITATIVE_REPORT_OUT_OF_ORDER", report_id, {"source_id": source_id, "source_sequence": source_sequence, "latest_sequence": latest})
+                conn.commit()
+                raise ValueError("权威订单报告序号倒退，账户已锁定")
+            current = conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone()
+            if current["status"] not in {"CANCEL_PENDING", "UNKNOWN", "ACKNOWLEDGED", "PARTIALLY_FILLED"}:
+                conn.rollback()
+                raise ValueError("当前订单状态不允许权威终态报告")
+            if cumulative_filled_quantity != current["filled_quantity"]:
+                conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                             (order["account_id"], "权威累计成交量与本地已入账成交不一致"))
+                self._event(conn, oid, order["account_id"], "AUTHORITATIVE_FILL_MISMATCH", report_id,
+                            {"reported_cumulative": cumulative_filled_quantity, "ledger_cumulative": current["filled_quantity"]})
+                conn.commit()
+                raise ValueError("权威报告含本地尚未入账成交；必须先经成交报告协调器入账，账户已锁定")
+            reservation = conn.execute("SELECT * FROM reservations WHERE reservation_id=?", (current["reservation_id"],)).fetchone()
+            if reservation is None or reservation["status"] in {"CANCELLED", "REJECTED", "COMPLETED"}:
+                conn.rollback()
+                raise ValueError("预算预留状态不允许终态释放")
+            remaining = Decimal(reservation["remaining"])
+            for scope, key in (("ACCOUNT", "*"), ("ASSET", reservation["asset_type"]), ("STRATEGY", reservation["strategy_id"])):
+                budget = conn.execute("SELECT reserved_amount FROM budget_limits WHERE account_id=? AND scope=? AND scope_key=?",
+                                      (order["account_id"], scope, key)).fetchone()
+                if budget is None or Decimal(budget["reserved_amount"]) < remaining:
+                    conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                                 (order["account_id"], "权威终态释放时预算账本不一致"))
+                    conn.commit()
+                    raise RuntimeError("预算账本不足以安全释放，账户已锁定")
+                conn.execute("UPDATE budget_limits SET reserved_amount=? WHERE account_id=? AND scope=? AND scope_key=?",
+                             (str(Decimal(budget["reserved_amount"]) - remaining), order["account_id"], scope, key))
+            conn.execute("UPDATE reservations SET remaining='0',status=? WHERE reservation_id=?", (status, current["reservation_id"]))
+            conn.execute("INSERT INTO budget_events(event_type,account_id,reservation_id,idempotency_key,payload) VALUES(?,?,?,?,?)",
+                         ("AUTHORITATIVE_TERMINAL_RESERVATION_RELEASED", order["account_id"], current["reservation_id"], report_id,
+                          json.dumps({"status": status, "released_remaining": str(remaining), "report_sha256": digest}, sort_keys=True, separators=(",", ":"))))
+            conn.execute("INSERT INTO lifecycle_authoritative_reports(report_id,order_id,account_id,source_id,source_sequence,status,cumulative_filled_quantity,as_of,nonce,payload_sha256,signature) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                         (report_id, oid, order["account_id"], source_id, source_sequence, status, cumulative_filled_quantity,
+                          parsed.astimezone(timezone.utc).isoformat(), nonce, digest, signature))
+            conn.execute("UPDATE lifecycle_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=?", (status, oid))
+            self._event(conn, oid, order["account_id"], "AUTHORITATIVE_TERMINAL_CONFIRMED", report_id,
+                        {"status": status, "source_id": source_id, "source_sequence": source_sequence,
+                         "cumulative_filled_quantity": cumulative_filled_quantity, "report_sha256": digest,
+                         "released_remaining": str(remaining)})
+            conn.commit()
+            return self._record(conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone())
+
+    def list_events(self, order_id: str) -> tuple[dict, ...]:
+        oid = _id(order_id, "order_id")
+        with self._session() as conn:
+            rows = conn.execute("SELECT * FROM lifecycle_events WHERE order_id=? ORDER BY event_id", (oid,)).fetchall()
+        return tuple({**dict(r), "payload": json.loads(r["payload"])} for r in rows)

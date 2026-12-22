@@ -1,0 +1,303 @@
+from support.unsafe_builders import reserve_uncontrolled_for_test, create_paper_order_uncontrolled_for_test
+from datetime import datetime, timezone
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from qiyun.risk_budget import RiskBudgetLedger
+from qiyun.order_lifecycle import OrderLifecycleLedger
+from qiyun.reconciliation import ReconciliationEngine
+from support.unsafe_builders import HMACFixtureVerifier, HMACFixtureApprovalVerifier
+
+
+class ReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "shared.sqlite3"
+        self.budget = RiskBudgetLedger(self.db)
+        self.budget.configure_limit("acct", "ACCOUNT", "*", 100)
+        self.budget.configure_limit("acct", "ASSET", "STOCK", 80)
+        self.budget.configure_limit("acct", "STRATEGY", "alpha", 70)
+        self.orders = OrderLifecycleLedger(self.db)
+        self.verifier = HMACFixtureVerifier({"fixture-broker": b"test-only-fixture-secret"})
+        self.approval_verifier = HMACFixtureApprovalVerifier({"risk-a": b"fixture-a", "risk-b": b"fixture-b"})
+        self.engine = ReconciliationEngine(self.db, self.verifier, approval_verifier=self.approval_verifier)
+        self.as_of = datetime.now(timezone.utc).isoformat()
+
+    def tearDown(self): self.tmp.cleanup()
+
+    def report(self, kind, payload, sequence=1, source="fixture-broker"):
+        sig = self.verifier.sign(source_id=source, account_id="acct", report_type=kind,
+                                 as_of=self.as_of, sequence=sequence, payload=payload)
+        return self.engine.import_report(source_id=source, account_id="acct", report_type=kind,
+                                          as_of=self.as_of, sequence=sequence, payload=payload, signature=sig)
+
+    def complete_reports(self):
+        self.report("ORDERS", {"orders": []})
+        self.report("FILLS", {"fills": []})
+        self.report("POSITIONS", {"positions": {"600000.SH": 100}})
+        self.report("CASH", {"cash": "90000.00"})
+
+    def test_verified_complete_snapshot_passes_and_is_unlocked(self):
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        self.assertEqual(result.status, "PASS")
+        self.assertFalse(result.locked)
+        self.assertEqual(len(result.report_hashes), 4)
+
+    def test_complete_broker_reports_without_local_cash_position_snapshot_cannot_pass(self):
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(result.locked)
+        self.assertIn("缺少独立本地持仓与现金账本快照，禁止判定PASS", result.differences)
+
+    def test_missing_report_fails_closed_and_locks_account(self):
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(result.locked)
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_bad_signature_locks_account_and_rejects_report(self):
+        with self.assertRaisesRegex(ValueError, "签名/来源认证失败"):
+            self.engine.import_report(source_id="fixture-broker", account_id="acct", report_type="ORDERS",
+                                      as_of=self.as_of, sequence=1, payload={"orders": []}, signature="bad")
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_duplicate_report_is_idempotent(self):
+        first = self.report("ORDERS", {"orders": []})
+        second = self.report("ORDERS", {"orders": []})
+        self.assertEqual(first, second)
+        db = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reconciliation_reports").fetchone()[0], 1)
+        finally:
+            db.close()
+
+    def test_same_sequence_different_payload_locks_account(self):
+        self.report("ORDERS", {"orders": []})
+        with self.assertRaisesRegex(ValueError, "内容冲突"):
+            self.report("ORDERS", {"orders": [{"order_id": "fake"}]})
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_out_of_order_report_locks_account(self):
+        self.report("ORDERS", {"orders": []}, sequence=3)
+        with self.assertRaisesRegex(ValueError, "序号倒退"):
+            self.report("ORDERS", {"orders": []}, sequence=2)
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_position_cash_difference_locks_account(self):
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {}, "cash": "90000"})
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(result.locked)
+        self.assertTrue(any("positions" in x or "cash" in x for x in result.differences))
+
+    def test_order_difference_detected(self):
+        # Independent source claims an order that does not exist in the local lifecycle.
+        self.report("ORDERS", {"orders": [{"order_id": "external-only"}]})
+        self.report("FILLS", {"fills": []})
+        self.report("POSITIONS", {"positions": {"600000.SH": 100}})
+        self.report("CASH", {"cash": "90000.00"})
+        result = self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(any("订单状态" in x for x in result.differences))
+
+    def test_locked_account_cannot_create_paper_order(self):
+        reservation = reserve_uncontrolled_for_test(self.budget, account_id="acct", asset_type="STOCK", strategy_id="alpha",
+                                          amount=10, idempotency_key="r-lock", policy_id="p1",
+                                          policy_version="1", policy_sha256="a" * 64)
+        self.engine.lock_account("acct", "test mismatch")
+        with self.assertRaisesRegex(ValueError, "账户因对账异常"):
+            create_paper_order_uncontrolled_for_test(self.orders, reservation_id=reservation.reservation_id,
+                                           client_order_id="locked-order", instrument="600000.SH",
+                                           side="BUY", quantity=100)
+
+    def test_raw_reports_are_immutable(self):
+        self.report("ORDERS", {"orders": []})
+        db = sqlite3.connect(self.db)
+        try:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE reconciliation_reports SET payload='{}'")
+        finally:
+            db.close()
+
+    def test_future_timestamp_rejected(self):
+        future = "2999-01-01T00:00:00+00:00"
+        payload = {"orders": []}
+        sig = self.verifier.sign(source_id="fixture-broker", account_id="acct", report_type="ORDERS",
+                                 as_of=future, sequence=1, payload=payload)
+        with self.assertRaisesRegex(ValueError, "未来时间戳"):
+            self.engine.import_report(source_id="fixture-broker", account_id="acct", report_type="ORDERS",
+                                      as_of=future, sequence=1, payload=payload, signature=sig)
+
+
+
+    def test_reconcile_rejects_stale_report_and_locks(self):
+        old = "2020-01-01T00:00:00+00:00"
+        payload = {"orders": []}
+        signature = self.verifier.sign(source_id="fixture-broker", account_id="acct", report_type="ORDERS",
+                                       as_of=old, sequence=1, payload=payload)
+        self.engine.import_report(source_id="fixture-broker", account_id="acct", report_type="ORDERS",
+                                  as_of=old, sequence=1, payload=payload, signature=signature)
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(any("有效时间窗口" in item for item in result.differences))
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_reconcile_rejects_report_time_skew(self):
+        from datetime import timedelta
+        self.report("ORDERS", {"orders": []})
+        base = datetime.now(timezone.utc) - timedelta(seconds=90)
+        for kind, payload in (("FILLS", {"fills": []}),
+                              ("POSITIONS", {"positions": {}}),
+                              ("CASH", {"cash": "100"})):
+            stamp = base.isoformat()
+            signature = self.verifier.sign(source_id="fixture-broker", account_id="acct", report_type=kind,
+                                           as_of=stamp, sequence=1, payload=payload)
+            self.engine.import_report(source_id="fixture-broker", account_id="acct", report_type=kind,
+                                      as_of=stamp, sequence=1, payload=payload, signature=signature)
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(any("时间跨度" in item for item in result.differences))
+
+    def test_invalid_cash_payload_fails_closed(self):
+        self.complete_reports()
+        # A correctly signed report can still contain semantically invalid data.
+        stamp = datetime.now(timezone.utc).isoformat()
+        payload = {"cash": "NaN"}
+        signature = self.verifier.sign(source_id="fixture-broker", account_id="acct", report_type="CASH",
+                                       as_of=stamp, sequence=2, payload=payload)
+        self.engine.import_report(source_id="fixture-broker", account_id="acct", report_type="CASH",
+                                  as_of=stamp, sequence=2, payload=payload, signature=signature)
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(any("数据结构或数值无效" in item for item in result.differences))
+
+    def test_configured_report_source_policy_is_enforced(self):
+        self.complete_reports()
+        strict = ReconciliationEngine(self.db, self.verifier, approval_verifier=self.approval_verifier,
+                                       required_sources={"ORDERS": "fixture-broker", "FILLS": "fixture-broker",
+                                                         "POSITIONS": "other-source", "CASH": "fixture-broker"})
+        result = strict.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(any("来源不符合" in item for item in result.differences))
+
+    def test_unlock_hashes_bind_signature_source_and_sequence(self):
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        self.assertEqual(result.status, "PASS")
+        # The approval evidence digest is an envelope digest, not the payload digest.
+        db = sqlite3.connect(self.db)
+        try:
+            payload_digest = db.execute("SELECT payload_sha256 FROM reconciliation_reports WHERE report_type='ORDERS'").fetchone()[0]
+        finally:
+            db.close()
+        self.assertNotIn(payload_digest, result.report_hashes)
+
+    def test_unlock_requires_pass_reconciliation_and_two_distinct_approvers(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        self.assertEqual(result.status, "PASS")
+        self.assertTrue(result.locked, "PASS对账不得自行解锁")
+        request_id = self.engine.request_unlock(account_id="acct")
+        # A duplicate identity cannot count as a second person.
+        message = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                               report_hashes=self._request_hashes(request_id), approver_id="risk-a")
+        sig = self.approval_verifier.sign(approver_id="risk-a", message=message)
+        self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=sig))
+        with self.assertRaisesRegex(ValueError, "不能重复计票"):
+            self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=sig)
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def _request_hashes(self, request_id):
+        db = sqlite3.connect(self.db)
+        try:
+            return db.execute("SELECT report_hashes FROM unlock_requests WHERE request_id=?", (request_id,)).fetchone()[0]
+        finally:
+            db.close()
+
+    def test_two_distinct_signed_approvals_unlock_atomically(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        request_id = self.engine.request_unlock(account_id="acct")
+        report_hashes = self._request_hashes(request_id)
+        for approver in ("risk-a", "risk-b"):
+            message = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                                   report_hashes=report_hashes, approver_id=approver)
+            signature = self.approval_verifier.sign(approver_id=approver, message=message)
+            unlocked = self.engine.approve_unlock(request_id=request_id, approver_id=approver, signature=signature)
+        self.assertTrue(unlocked)
+        self.assertFalse(self.engine.is_locked("acct"))
+        db = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(db.execute("SELECT status FROM unlock_requests WHERE request_id=?", (request_id,)).fetchone()[0], "APPROVED")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reconciliation_audit_events WHERE request_id=?", (request_id,)).fetchone()[0], 4)
+        finally:
+            db.close()
+
+    def test_unlock_rejected_when_reports_expire_between_approvals(self):
+        from datetime import timedelta
+        now = [datetime.now(timezone.utc)]
+        self.engine = ReconciliationEngine(self.db, self.verifier,
+                                           approval_verifier=self.approval_verifier,
+                                           max_report_age_seconds=300,
+                                           clock=lambda: now[0])
+        self.as_of = now[0].isoformat()
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        self.assertEqual(result.status, "PASS")
+        request_id = self.engine.request_unlock(account_id="acct")
+        report_hashes = self._request_hashes(request_id)
+        message = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                               report_hashes=report_hashes, approver_id="risk-a")
+        signature = self.approval_verifier.sign(approver_id="risk-a", message=message)
+        self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=signature))
+        now[0] += timedelta(seconds=301)
+        message = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                               report_hashes=report_hashes, approver_id="risk-b")
+        signature = self.approval_verifier.sign(approver_id="risk-b", message=message)
+        self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=signature))
+        self.assertTrue(self.engine.is_locked("acct"))
+        db = sqlite3.connect(self.db)
+        try:
+            self.assertEqual(db.execute("SELECT status FROM unlock_requests WHERE request_id=?", (request_id,)).fetchone()[0], "REJECTED")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reconciliation_audit_events WHERE request_id=? AND event_type='UNLOCK_REJECTED_STALE_EVIDENCE'", (request_id,)).fetchone()[0], 1)
+        finally:
+            db.close()
+
+    def test_unlock_rejected_without_approval_verifier(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        request_id = self.engine.request_unlock(account_id="acct")
+        no_verifier = ReconciliationEngine(self.db, self.verifier)
+        with self.assertRaises(PermissionError):
+            no_verifier.approve_unlock(request_id=request_id, approver_id="risk-a", signature="anything")
+        self.assertTrue(self.engine.is_locked("acct"))
+
+
+
+    def test_new_report_invalidates_pending_unlock_request(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        request_id = self.engine.request_unlock(account_id="acct")
+        # A newer signed report changes the evidence set after the unlock request.
+        self.as_of = datetime.now(timezone.utc).isoformat()
+        self.report("ORDERS", {"orders": [{"order_id": "new-evidence"}]}, sequence=2)
+        hashes = self._request_hashes(request_id)
+        message = self.engine.approval_message(request_id=request_id, account_id="acct", report_hashes=hashes, approver_id="risk-a")
+        signature = self.approval_verifier.sign(approver_id="risk-a", message=message)
+        self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=signature))
+        message = self.engine.approval_message(request_id=request_id, account_id="acct", report_hashes=hashes, approver_id="risk-b")
+        signature = self.approval_verifier.sign(approver_id="risk-b", message=message)
+        with self.assertRaisesRegex(ValueError, "证据已变化"):
+            self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=signature)
+        self.assertTrue(self.engine.is_locked("acct"))
+
+if __name__ == "__main__": unittest.main()

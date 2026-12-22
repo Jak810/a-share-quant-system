@@ -1,0 +1,2 @@
+SHA256SUMS for V1.55.1 release artifacts
+21ea3c26890d168070c97ce2a25f036cfe357c846efdab160e2e791f2e6f3562  release/qiyun_a_share_quant-1.55.1-py3-none-any.whl
