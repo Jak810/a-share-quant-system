@@ -137,3 +137,11 @@ These are conservative input/governance limits, not calibrated probability estim
 - Malformed timestamp objects and non-numeric cost sequences fail with controlled ValueError instead of leaking incidental TypeError.
 
 The existing walk-forward evaluator provides chronological train/validation/test partitions, configurable embargo and cost-stress scenarios. It does **not** yet implement a complete multiple-testing correction, nested model-selection protocol, purged event-label overlap handling, or independent statistical calibration. These remain open research validation gates.
+
+## Additional G-017 review — research lifecycle timestamp ordering
+
+The algorithm research registry now enforces chronological ordering across the persisted experiment → validation → human approval → release-candidate packaging stages. Validation cannot predate the latest experiment; approval cannot predate the validation record; release-candidate packaging cannot predate the approval record. Each check is performed inside the same SQLite write transaction as the corresponding state transition.
+
+Regression tests verify each reversed-time transition is rejected and that the candidate remains in its prior state.
+
+Limitations: timestamps are caller-supplied timezone-aware values normalized to UTC. This is an internal consistency check, not a trusted timestamp authority, signed identity, immutable external audit log, or proof that a human actually performed the action. Production approval still requires authenticated identities, role-bound authorization, independent evidence verification, artifact/policy hash binding, and external tamper-evident audit.
