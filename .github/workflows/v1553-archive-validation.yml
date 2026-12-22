@@ -14,15 +14,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  validate-archive:
+  unpack-and-validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch == '' && github.ref || github.ref }}
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -48,25 +51,44 @@ jobs:
               if bad:
                   raise SystemExit(f"Corrupt ZIP member: {bad}")
               names = package.namelist()
-          if not any(name.startswith("v1553-audit/backend/tests/") for name in names):
-              raise SystemExit("Archive does not contain the expected backend test suite")
+              if not any(name.startswith("v1553-audit/backend/tests/") for name in names):
+                  raise SystemExit("Archive does not contain the expected backend test suite")
           print(f"Archive verified: {len(names)} entries; SHA-256 {actual}")
           PY
 
-      - name: Extract isolated V1.55.3 source tree
+      - name: Extract isolated V1.55.3 source tree safely
         run: |
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
+
           archive = Path("a-share-quant-system-v1.55.3-final-engineering.zip")
-          target = Path("v1553-audit")
+          root = Path.cwd().resolve()
           with ZipFile(archive) as package:
-              package.extractall(".")
+              for info in package.infolist():
+                  target = (root / info.filename).resolve()
+                  if target != root and root not in target.parents:
+                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+              package.extractall(root)
+          target = root / "v1553-audit"
           required = [target / "pyproject.toml", target / "backend/tests", target / "backend/qiyun"]
-          missing = [str(path) for path in required if not path.exists()]
+          missing = [str(path.relative_to(root)) for path in required if not path.exists()]
           if missing:
               raise SystemExit("Missing expected project paths: " + ", ".join(missing))
           PY
+
+      - name: Commit extracted source tree to release branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.55.3'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add v1553-audit
+          if ! git diff --cached --quiet; then
+            git commit -m "build: unpack V1.55.3 engineering source tree"
+            git push origin HEAD:release/v1.55.3
+          else
+            echo "Extracted source tree already matches the branch."
+          fi
 
       - name: Run complete backend test suite
         working-directory: v1553-audit
