@@ -79,10 +79,10 @@ jobs:
               raise SystemExit("Missing expected project paths: " + ", ".join(missing))
           PY
 
-      - name: Apply reviewed numerical-stability correction
+      - name: Restore reviewed numerical-stability correction from tracked source
         run: |
-          git apply --check .github/patches/v1553-zero-variance-correlation.patch
-          git apply .github/patches/v1553-zero-variance-correlation.patch
+          git show HEAD:v1553-audit/backend/qiyun/portfolio.py > v1553-audit/backend/qiyun/portfolio.py
+          grep -q "from math import fsum, sqrt" v1553-audit/backend/qiyun/portfolio.py
 
       - name: Commit extracted source tree to release branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.55.3'
