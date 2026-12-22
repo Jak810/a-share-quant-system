@@ -21,6 +21,42 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
 
     def tearDown(self): self.tmp.cleanup()
 
+    def _prepare_validation(self):
+        self.registry.record_implementation('alg-1', code_sha256=H,
+            implementer_id='engineer', implemented_at=NOW)
+        self.registry.record_experiment('alg-1', experiment_id='exp-time', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64,
+            result={}, created_by='runner', created_at=NOW)
+        self.registry.record_validation('alg-1', validation_id='val-time', report_sha256='d'*64,
+            checks=CHECKS, validated_by='validator', validated_at=NOW)
+
+    def test_validation_cannot_precede_latest_experiment(self):
+        self.registry.record_implementation('alg-1', code_sha256=H,
+            implementer_id='engineer', implemented_at=NOW)
+        self.registry.record_experiment('alg-1', experiment_id='exp-time', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64,
+            result={}, created_by='runner', created_at=NOW)
+        with self.assertRaisesRegex(ValueError, "验证时间不得早于"):
+            self.registry.record_validation('alg-1', validation_id='val-time', report_sha256='d'*64,
+                checks=CHECKS, validated_by='validator', validated_at=NOW-timedelta(seconds=1))
+        self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
+
+    def test_approval_cannot_precede_validation(self):
+        self._prepare_validation()
+        with self.assertRaisesRegex(ValueError, "批准时间不得早于"):
+            self.registry.approve('alg-1', approver_id='owner', rationale='reviewed',
+                approved_at=NOW-timedelta(seconds=1))
+        self.assertEqual(self.registry.get('alg-1').state, 'VALIDATED')
+
+    def test_release_candidate_cannot_precede_approval(self):
+        self._prepare_validation()
+        self.registry.approve('alg-1', approver_id='owner', rationale='reviewed', approved_at=NOW)
+        with self.assertRaisesRegex(ValueError, "打包时间不得早于"):
+            self.registry.mark_release_candidate('alg-1', release_id='rc-time',
+                artifact_sha256='e'*64, actor_id='release-manager',
+                created_at=NOW-timedelta(seconds=1))
+        self.assertEqual(self.registry.get('alg-1').state, 'APPROVED')
+
     def test_full_lifecycle_requires_independent_human_approval_and_never_executable(self):
         r = self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
         self.assertEqual(r.state, 'IMPLEMENTED')
