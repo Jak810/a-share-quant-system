@@ -77,6 +77,11 @@ jobs:
               raise SystemExit("Missing expected project paths: " + ", ".join(missing))
           PY
 
+      - name: Apply reviewed numerical-stability correction
+        run: |
+          git apply --check .github/patches/v1553-zero-variance-correlation.patch
+          git apply .github/patches/v1553-zero-variance-correlation.patch
+
       - name: Commit extracted source tree to release branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.55.3'
         run: |
