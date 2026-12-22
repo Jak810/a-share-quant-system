@@ -12,6 +12,27 @@ class WalkForwardTests(unittest.TestCase):
         self.assertLess(windows[0].train_end, windows[0].validation_start)
         self.assertLess(windows[0].validation_end, windows[0].test_start)
 
+    def test_window_sizes_reject_booleans(self):
+        with self.assertRaises(ValueError):
+            make_windows(True, 5, 3, 3)
+        with self.assertRaises(ValueError):
+            make_windows(30, 5, 3, 3, step=True)
+        with self.assertRaises(ValueError):
+            make_windows(30, 5, 3, 3, embargo=True)
+
+    def test_evaluator_rejects_boolean_and_non_numeric_inputs(self):
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(20)]
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [True] + [0.01]*19, [0.1]*20, 8, 4, 4)
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [0.01]*20, [False] + [0.1]*19, 8, 4, 4)
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [0.01]*20, [0.1]*20, 8, 4, 4, cost_scenarios_bps=(0, True))
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward(ts, [0.01]*20, [0.1]*20, 8, 4, 4, max_test_drawdown=True)
+        with self.assertRaises(ValueError):
+            evaluate_walk_forward([None]*20, [0.01]*20, [0.1]*20, 8, 4, 4)
+
     def test_insufficient_data_rejected(self):
         with self.assertRaises(ValueError):
             make_windows(10, 5, 3, 3, embargo=1)
