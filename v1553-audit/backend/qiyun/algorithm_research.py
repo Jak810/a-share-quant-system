@@ -315,26 +315,33 @@ class AlgorithmResearchRegistry:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"VALIDATED"})
             latest_validation = db.execute(
-                "SELECT created_at FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1",
+                "SELECT validation_id,report_sha256,created_at FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC,validation_id DESC LIMIT 1",
                 (cid,)
             ).fetchone()
             if latest_validation and datetime.fromisoformat(now) < datetime.fromisoformat(latest_validation["created_at"]):
                 db.rollback(); raise ValueError("批准时间不得早于验证记录时间")
             evidence_record = db.execute(
-                "SELECT e.manifest_json,e.manifest_sha256,e.verifier_result,v.report_sha256 "
-                "FROM algorithm_validation_evidence e JOIN algorithm_validations v "
-                "ON v.validation_id=e.validation_id WHERE v.candidate_id=? "
-                "ORDER BY v.created_at DESC LIMIT 1", (cid,)
-            ).fetchone()
+                "SELECT manifest_json,manifest_sha256,verifier_result FROM algorithm_validation_evidence "
+                "WHERE validation_id=?", (latest_validation["validation_id"],)
+            ).fetchone() if latest_validation else None
             if evidence_record is None or evidence_record["verifier_result"] != "VERIFIED":
-                db.rollback(); raise PermissionError("缺少独立验证的不可变证据清单，禁止人工批准")
+                db.rollback(); raise PermissionError("缺少最新验证对应的独立不可变证据清单，禁止人工批准")
             if sha256(evidence_record["manifest_json"].encode("utf-8")).hexdigest() != evidence_record["manifest_sha256"]:
                 db.rollback(); raise PermissionError("验证证据清单摘要不匹配，禁止人工批准")
             manifest = json.loads(evidence_record["manifest_json"])
-            if (manifest.get("candidate_id") != cid
-                    or manifest.get("code_sha256") != row["code_sha256"]
-                    or manifest.get("report_sha256") != evidence_record["report_sha256"]):
-                db.rollback(); raise PermissionError("验证证据与当前候选或报告不一致，禁止人工批准")
+            latest_experiment = db.execute(
+                "SELECT experiment_id,dataset_sha256,config_sha256 FROM algorithm_experiments "
+                "WHERE candidate_id=? ORDER BY created_at DESC,experiment_id DESC LIMIT 1", (cid,)
+            ).fetchone()
+            expected_manifest = {
+                "candidate_id": cid, "experiment_id": latest_experiment["experiment_id"] if latest_experiment else None,
+                "code_sha256": row["code_sha256"],
+                "dataset_sha256": latest_experiment["dataset_sha256"] if latest_experiment else None,
+                "config_sha256": latest_experiment["config_sha256"] if latest_experiment else None,
+                "report_sha256": latest_validation["report_sha256"] if latest_validation else None,
+            }
+            if manifest != expected_manifest or row["validation_sha256"] != latest_validation["report_sha256"]:
+                db.rollback(); raise PermissionError("验证证据与当前候选、最新实验或最新报告不一致，禁止人工批准")
             if actor in {row["discovered_by"]}:
                 db.rollback(); raise PermissionError("发现者不能单独批准自己的算法候选")
             if actor == db.execute("SELECT validated_by FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()[0]:
