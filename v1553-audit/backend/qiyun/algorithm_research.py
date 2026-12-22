@@ -201,14 +201,14 @@ class AlgorithmResearchRegistry:
         with self._session() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"IMPLEMENTED", "EXPERIMENTED"})
-            if datetime.fromisoformat(now) < datetime.fromisoformat(row["updated_at"]):
-                db.rollback(); raise ValueError("实验时间不得早于候选最近一次生命周期变更时间")
             latest_experiment = db.execute(
                 "SELECT created_at FROM algorithm_experiments WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1",
                 (cid,)
             ).fetchone()
             if latest_experiment and datetime.fromisoformat(now) < datetime.fromisoformat(latest_experiment["created_at"]):
                 db.rollback(); raise ValueError("新实验时间不得早于既有实验记录时间")
+            if datetime.fromisoformat(now) < datetime.fromisoformat(row["updated_at"]):
+                db.rollback(); raise ValueError("实验时间不得早于候选最近一次生命周期变更时间")
             if cutoff > now:
                 db.rollback(); raise ValueError("实验数据截止时间不得晚于实验创建时间")
             prior = db.execute("SELECT * FROM algorithm_experiments WHERE experiment_id=?", (eid,)).fetchone()
