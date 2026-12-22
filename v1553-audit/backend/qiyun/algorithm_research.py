@@ -12,7 +12,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
-from typing import Mapping
+from typing import Callable, Mapping
 
 _STATES = {
     "DISCOVERED", "IMPLEMENTED", "EXPERIMENTED", "VALIDATED",
@@ -68,11 +68,15 @@ class AlgorithmCandidate:
 class AlgorithmResearchRegistry:
     """Append-only research governance registry; never grants trading authority."""
 
-    def __init__(self, database: str | Path, *, timeout: float = 10.0):
+    def __init__(self, database: str | Path, *, timeout: float = 10.0,
+                 evidence_verifier: Callable[[str, str], bool] | None = None):
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError("timeout必须为正数")
         self.database = str(database)
         self.timeout = float(timeout)
+        if evidence_verifier is not None and not callable(evidence_verifier):
+            raise ValueError("evidence_verifier必须为可调用的独立验证器")
+        self.evidence_verifier = evidence_verifier
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as db:
             db.executescript("""
@@ -94,6 +98,10 @@ class AlgorithmResearchRegistry:
                     validation_id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL REFERENCES algorithm_candidates(candidate_id),
                     report_sha256 TEXT NOT NULL, checks_json TEXT NOT NULL,
                     validated_by TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS algorithm_validation_evidence(
+                    validation_id TEXT PRIMARY KEY REFERENCES algorithm_validations(validation_id),
+                    manifest_json TEXT NOT NULL, manifest_sha256 TEXT NOT NULL, verifier_result TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS algorithm_approvals(
                     candidate_id TEXT PRIMARY KEY REFERENCES algorithm_candidates(candidate_id),
@@ -227,6 +235,7 @@ class AlgorithmResearchRegistry:
 
     def record_validation(self, candidate_id: str, *, validation_id: str,
                           report_sha256: str, checks: Mapping[str, bool],
+                          evidence_manifest: Mapping[str, str],
                           validated_by: str, validated_at: datetime) -> AlgorithmCandidate:
         cid, vid = _text(candidate_id, "candidate_id", 128), _text(validation_id, "validation_id", 128)
         report = _hash(report_sha256, "report_sha256")
@@ -238,14 +247,46 @@ class AlgorithmResearchRegistry:
             raise ValueError("checks必须完整覆盖所有研究验证门槛，且值为布尔值")
         if not all(checks.values()):
             raise ValueError("至少一项研究验证门槛未通过，禁止标记VALIDATED")
+        if self.evidence_verifier is None:
+            raise PermissionError("未配置可信的独立证据验证器，禁止进入VALIDATED")
+        required_manifest = {"candidate_id", "experiment_id", "code_sha256",
+                             "dataset_sha256", "config_sha256", "report_sha256"}
+        if not isinstance(evidence_manifest, Mapping) or set(evidence_manifest) != required_manifest:
+            raise ValueError("evidence_manifest字段必须完整且精确")
+        manifest = {
+            "candidate_id": _text(evidence_manifest["candidate_id"], "manifest.candidate_id", 128),
+            "experiment_id": _text(evidence_manifest["experiment_id"], "manifest.experiment_id", 128),
+            "code_sha256": _hash(evidence_manifest["code_sha256"], "manifest.code_sha256"),
+            "dataset_sha256": _hash(evidence_manifest["dataset_sha256"], "manifest.dataset_sha256"),
+            "config_sha256": _hash(evidence_manifest["config_sha256"], "manifest.config_sha256"),
+            "report_sha256": _hash(evidence_manifest["report_sha256"], "manifest.report_sha256"),
+        }
+        if manifest["candidate_id"] != cid or manifest["report_sha256"] != report:
+            raise ValueError("证据清单与候选或验证报告摘要不匹配")
+        manifest_json = _canonical(manifest)
+        manifest_digest = sha256(manifest_json.encode("utf-8")).hexdigest()
         encoded = _canonical(dict(checks))
         with self._session() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"EXPERIMENTED"})
             latest_experiment = db.execute(
-                "SELECT created_at FROM algorithm_experiments WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1",
+                "SELECT experiment_id,dataset_sha256,config_sha256,created_at FROM algorithm_experiments WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1",
                 (cid,)
             ).fetchone()
+            if latest_experiment is None:
+                db.rollback(); raise ValueError("缺少可绑定的实验记录")
+            expected = (latest_experiment["experiment_id"], row["code_sha256"],
+                        latest_experiment["dataset_sha256"], latest_experiment["config_sha256"])
+            supplied = (manifest["experiment_id"], manifest["code_sha256"],
+                        manifest["dataset_sha256"], manifest["config_sha256"])
+            if supplied != expected:
+                db.rollback(); raise ValueError("证据清单与候选代码、最新实验、数据集或配置摘要不一致")
+            try:
+                verified = self.evidence_verifier(manifest_json, manifest_digest)
+            except Exception as exc:
+                db.rollback(); raise PermissionError("独立证据验证器异常，验证失败关闭") from exc
+            if verified is not True:
+                db.rollback(); raise PermissionError("独立证据验证未通过，禁止进入VALIDATED")
             if latest_experiment and datetime.fromisoformat(now) < datetime.fromisoformat(latest_experiment["created_at"]):
                 db.rollback(); raise ValueError("验证时间不得早于最新实验记录时间")
             vid_prior = db.execute("SELECT * FROM algorithm_validations WHERE validation_id=?", (vid,)).fetchone()
@@ -255,6 +296,8 @@ class AlgorithmResearchRegistry:
                 db.commit(); return self.get(cid)
             db.execute("INSERT INTO algorithm_validations(validation_id,candidate_id,report_sha256,checks_json,validated_by,created_at) VALUES(?,?,?,?,?,?)",
                        (vid, cid, report, encoded, actor, now))
+            db.execute("INSERT INTO algorithm_validation_evidence(validation_id,manifest_json,manifest_sha256,verifier_result) VALUES(?,?,?,?)",
+                       (vid, manifest_json, manifest_digest, "VERIFIED"))
             db.execute("UPDATE algorithm_candidates SET state='VALIDATED',validation_sha256=?,updated_at=? WHERE candidate_id=?", (report, now, cid))
             self._event(db, cid, row["state"], "VALIDATED", actor, "VALIDATION_PASSED", {"validation_id": vid, "report_sha256": report, "checks": dict(checks)}, now)
             db.commit()
