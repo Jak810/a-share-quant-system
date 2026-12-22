@@ -253,8 +253,9 @@ class AlgorithmResearchRegistry:
             raise ValueError("至少一项研究验证门槛未通过，禁止标记VALIDATED")
         if self.evidence_verifier is None:
             raise PermissionError("未配置可信的独立证据验证器，禁止进入VALIDATED")
+        checks_digest = sha256(_canonical(dict(checks)).encode("utf-8")).hexdigest()
         required_manifest = {"candidate_id", "experiment_id", "code_sha256",
-                             "dataset_sha256", "config_sha256", "report_sha256"}
+                             "dataset_sha256", "config_sha256", "report_sha256", "checks_sha256"}
         if not isinstance(evidence_manifest, Mapping) or set(evidence_manifest) != required_manifest:
             raise ValueError("evidence_manifest字段必须完整且精确")
         manifest = {
@@ -264,7 +265,10 @@ class AlgorithmResearchRegistry:
             "dataset_sha256": _hash(evidence_manifest["dataset_sha256"], "manifest.dataset_sha256"),
             "config_sha256": _hash(evidence_manifest["config_sha256"], "manifest.config_sha256"),
             "report_sha256": _hash(evidence_manifest["report_sha256"], "manifest.report_sha256"),
+            "checks_sha256": _hash(evidence_manifest["checks_sha256"], "manifest.checks_sha256"),
         }
+        if manifest["checks_sha256"] != checks_digest:
+            raise ValueError("证据清单未绑定本次完整验证门槛结果")
         if manifest["candidate_id"] != cid or manifest["report_sha256"] != report:
             raise ValueError("证据清单与候选或验证报告摘要不匹配")
         manifest_json = _canonical(manifest)
@@ -315,7 +319,7 @@ class AlgorithmResearchRegistry:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"VALIDATED"})
             latest_validation = db.execute(
-                "SELECT validation_id,report_sha256,created_at FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC,validation_id DESC LIMIT 1",
+                "SELECT validation_id,report_sha256,checks_json,created_at FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC,validation_id DESC LIMIT 1",
                 (cid,)
             ).fetchone()
             if latest_validation and datetime.fromisoformat(now) < datetime.fromisoformat(latest_validation["created_at"]):
@@ -339,6 +343,7 @@ class AlgorithmResearchRegistry:
                 "dataset_sha256": latest_experiment["dataset_sha256"] if latest_experiment else None,
                 "config_sha256": latest_experiment["config_sha256"] if latest_experiment else None,
                 "report_sha256": latest_validation["report_sha256"] if latest_validation else None,
+                "checks_sha256": sha256(latest_validation["checks_json"].encode("utf-8")).hexdigest() if latest_validation else None,
             }
             if manifest != expected_manifest or row["validation_sha256"] != latest_validation["report_sha256"]:
                 db.rollback(); raise PermissionError("验证证据与当前候选、最新实验或最新报告不一致，禁止人工批准")
