@@ -108,3 +108,7 @@ This is a single-host SQLite fencing improvement. It does not provide multi-host
 ### G-010 dataset license gate correction
 
 The dataset eligibility allowlist previously admitted `CC-BY-SA-4.0` and `CC-BY-NC-4.0` even though the project's own license policy classifies these as requiring review or research-only restrictions. For a potentially commercial A-share research platform, neither should be automatically eligible for experiment execution. The allowlist now fails closed for both; only `CC-BY-4.0` and explicitly permissive/internal dataset licenses remain automatically eligible. A regression test covers both blocked licenses. This is a conservative engineering gate, not a substitute for counsel reviewing each dataset provider's actual terms.
+
+## Additional G-011 review — news instrument alias input validation
+
+The deterministic news classifier accepted `aliases` values typed as sequences but did not reject a bare string. Since strings are iterable, a caller could accidentally configure a security's alias as individual characters; short or empty aliases could then spuriously map unrelated news to that instrument. The classifier now requires a mapping whose values are non-empty sequences of non-empty strings and rejects string/bytes values. Regression tests cover bare strings, empty aliases and empty sequences. This prevents malformed alias configuration from silently generating false instrument links; it does not validate the correctness or freshness of the alias master data itself.
