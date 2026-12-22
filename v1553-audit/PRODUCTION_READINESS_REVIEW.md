@@ -112,3 +112,11 @@ The dataset eligibility allowlist previously admitted `CC-BY-SA-4.0` and `CC-BY-
 ## Additional G-011 review — news instrument alias input validation
 
 The deterministic news classifier accepted `aliases` values typed as sequences but did not reject a bare string. Since strings are iterable, a caller could accidentally configure a security's alias as individual characters; short or empty aliases could then spuriously map unrelated news to that instrument. The classifier now requires a mapping whose values are non-empty sequences of non-empty strings and rejects string/bytes values. Regression tests cover bare strings, empty aliases and empty sequences. This prevents malformed alias configuration from silently generating false instrument links; it does not validate the correctness or freshness of the alias master data itself.
+
+## Additional G-011 review — event metric integrity and source-trust ceiling
+
+Event metric validation now rejects booleans, NaN and positive/negative infinity; every confidence/impact/novelty/uncertainty/relevance value must be a finite numeric value in [0, 1]. This prevents Python's bool-as-int behavior and non-finite values from entering the event ledger.
+
+The registry also joins each cited article to its registered source trust tier and enforces a conservative maximum confidence ceiling for the strongest cited source tier: OFFICIAL 0.95, VERIFIED_MEDIA 0.80, AGGREGATOR 0.55, UNVERIFIED 0.20. A caller cannot record confidence above that ceiling. Regression tests cover boolean/non-finite metrics and a VERIFIED_MEDIA confidence overrun.
+
+Important limitation: source trust tiers are registry metadata, not cryptographic source authentication or independent editorial verification. The ceilings are conservative governance caps, not statistically calibrated probabilities. Production use still requires authenticated source identities, independent confidence calibration, cross-source dependence handling, and point-in-time validation.
