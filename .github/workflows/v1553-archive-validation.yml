@@ -79,10 +79,17 @@ jobs:
               raise SystemExit("Missing expected project paths: " + ", ".join(missing))
           PY
 
-      - name: Restore reviewed numerical-stability correction from tracked source
+      - name: Restore complete reviewed source tree from tracked Git
         run: |
-          git show HEAD:v1553-audit/backend/qiyun/portfolio.py > v1553-audit/backend/qiyun/portfolio.py
+          # The ZIP is validated as an immutable release artifact above. Its
+          # baseline files must not overwrite reviewed fixes already committed
+          # to the branch. Remove archive-only/untracked files, then restore
+          # every tracked project file before tests, packaging, or auto-commit.
+          git clean -fd -- v1553-audit/
+          git checkout HEAD -- v1553-audit/
           grep -q "from math import fsum, sqrt" v1553-audit/backend/qiyun/portfolio.py
+          test -f v1553-audit/PRODUCTION_READINESS_REVIEW.md
+          git diff --exit-code HEAD -- v1553-audit/
 
       - name: Commit extracted source tree to release branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.55.3'
