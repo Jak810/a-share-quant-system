@@ -127,7 +127,7 @@ class DatasetManifest:
 
     @property
     def research_eligible(self) -> bool:
-        licensed = self.license_id in {"licensed-internal", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-NC-4.0"}
+        licensed = self.license_id in {"licensed-internal", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "CC-BY-4.0"}
         return self.point_in_time and self.survivorship_free and self.includes_delisted and licensed
 
 
