@@ -45,6 +45,15 @@ def analyze_news(*, title: str, summary: str, aliases: Mapping[str, Sequence[str
         raise ValueError("新闻标题不能为空，摘要必须为字符串")
     if source_trust not in {"OFFICIAL", "VERIFIED_MEDIA", "AGGREGATOR", "UNVERIFIED"}:
         raise ValueError("来源可信等级无效")
+    if not isinstance(aliases, Mapping):
+        raise ValueError("aliases必须为证券代码到别名序列的映射")
+    for instrument, names in aliases.items():
+        if not isinstance(instrument, str) or not instrument.strip():
+            raise ValueError("证券代码不能为空")
+        if isinstance(names, (str, bytes)) or not isinstance(names, Sequence) or not names:
+            raise ValueError("每个证券代码必须对应非空别名序列，不能直接传字符串")
+        if any(not isinstance(alias, str) or not alias.strip() for alias in names):
+            raise ValueError("证券别名必须为非空字符串")
     text = f"{title} {summary}".casefold()
     digest = sha256(text.encode("utf-8")).hexdigest()
     hits = {kind: tuple(term for term in terms if term.casefold() in text) for kind, terms in EVENT_TERMS.items()}
