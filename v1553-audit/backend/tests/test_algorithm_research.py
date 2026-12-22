@@ -15,11 +15,16 @@ CHECKS = {
 class AlgorithmResearchRegistryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.registry = AlgorithmResearchRegistry(Path(self.tmp.name) / 'research.sqlite3')
+        self.registry = AlgorithmResearchRegistry(Path(self.tmp.name) / 'research.sqlite3', evidence_verifier=lambda manifest_json, manifest_sha256: True)
         self.registry.register(candidate_id='alg-1', name='Cross-sectional momentum', family='momentum',
             source_uri='https://example.org/paper', source_license='MIT', discovered_by='researcher', discovered_at=NOW)
 
     def tearDown(self): self.tmp.cleanup()
+
+    def _manifest(self, report, experiment_id='exp-time'):
+        return {'candidate_id': 'alg-1', 'experiment_id': experiment_id,
+            'code_sha256': H, 'dataset_sha256': 'b'*64,
+            'config_sha256': 'c'*64, 'report_sha256': report}
 
     def _prepare_validation(self):
         self.registry.record_implementation('alg-1', code_sha256=H,
@@ -28,7 +33,7 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
             dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64,
             result={}, created_by='runner', created_at=NOW)
         self.registry.record_validation('alg-1', validation_id='val-time', report_sha256='d'*64,
-            checks=CHECKS, validated_by='validator', validated_at=NOW)
+            checks=CHECKS, evidence_manifest=self._manifest('d'*64), validated_by='validator', validated_at=NOW)
 
     def test_implementation_cannot_precede_candidate_discovery(self):
         with self.assertRaisesRegex(ValueError, "实现时间不得早于"):
@@ -65,7 +70,7 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
             result={}, created_by='runner', created_at=NOW)
         with self.assertRaisesRegex(ValueError, "验证时间不得早于"):
             self.registry.record_validation('alg-1', validation_id='val-time', report_sha256='d'*64,
-                checks=CHECKS, validated_by='validator', validated_at=NOW-timedelta(seconds=1))
+                checks=CHECKS, evidence_manifest=self._manifest('d'*64), validated_by='validator', validated_at=NOW-timedelta(seconds=1))
         self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
 
     def test_approval_cannot_precede_validation(self):
@@ -92,7 +97,7 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
             result={'oos_sharpe': 0.8, 'benchmark': 'equal_weight'}, created_by='runner', created_at=NOW)
         self.assertEqual(r.state, 'EXPERIMENTED')
         r = self.registry.record_validation('alg-1', validation_id='val-1', report_sha256='d'*64,
-            checks=CHECKS, validated_by='validator', validated_at=NOW)
+            checks=CHECKS, evidence_manifest=self._manifest('d'*64, 'exp-1'), validated_by='validator', validated_at=NOW)
         self.assertEqual(r.state, 'VALIDATED')
         with self.assertRaises(PermissionError):
             self.registry.approve('alg-1', approver_id='validator', rationale='self approval', approved_at=NOW)
@@ -129,7 +134,7 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
         bad = dict(CHECKS); bad['no_data_leakage'] = False
         with self.assertRaises(ValueError):
             self.registry.record_validation('alg-1', validation_id='val-1', report_sha256='d'*64,
-                checks=bad, validated_by='validator', validated_at=NOW)
+                checks=bad, evidence_manifest=self._manifest('d'*64), validated_by='validator', validated_at=NOW)
         self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
 
     def test_experiment_rejects_future_data_cutoff(self):
@@ -149,6 +154,31 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
                 source_license='unknown', discovered_by='r', discovered_at=NOW)
         with self.assertRaises(ValueError):
             self.registry.record_implementation('alg-1', code_sha256='not-a-hash', implementer_id='e', implemented_at=NOW)
+
+
+    def test_validation_fails_closed_without_independent_verifier(self):
+        registry = AlgorithmResearchRegistry(Path(self.tmp.name) / 'no-verifier.sqlite3')
+        registry.register(candidate_id='no-verifier', name='No verifier', family='factor',
+            source_uri='https://example.org/paper', source_license='MIT', discovered_by='researcher', discovered_at=NOW)
+        registry.record_implementation('no-verifier', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+        registry.record_experiment('no-verifier', experiment_id='exp-no-verifier', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64, result={}, created_by='runner', created_at=NOW)
+        manifest = {'candidate_id': 'no-verifier', 'experiment_id': 'exp-no-verifier', 'code_sha256': H,
+            'dataset_sha256': 'b'*64, 'config_sha256': 'c'*64, 'report_sha256': 'd'*64}
+        with self.assertRaisesRegex(PermissionError, '独立证据验证器'):
+            registry.record_validation('no-verifier', validation_id='val-no-verifier', report_sha256='d'*64,
+                checks=CHECKS, evidence_manifest=manifest, validated_by='validator', validated_at=NOW)
+        self.assertEqual(registry.get('no-verifier').state, 'EXPERIMENTED')
+
+    def test_validation_rejects_manifest_not_bound_to_latest_experiment(self):
+        self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+        self.registry.record_experiment('alg-1', experiment_id='exp-time', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64, result={}, created_by='runner', created_at=NOW)
+        manifest = self._manifest('d'*64, 'different-experiment')
+        with self.assertRaisesRegex(ValueError, '证据清单与候选代码'):
+            self.registry.record_validation('alg-1', validation_id='val-mismatch', report_sha256='d'*64,
+                checks=CHECKS, evidence_manifest=manifest, validated_by='validator', validated_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
 
     def test_retired_candidate_cannot_be_approved(self):
         self.registry.retire('alg-1', actor_id='owner', reason='license incompatible', at=NOW)
