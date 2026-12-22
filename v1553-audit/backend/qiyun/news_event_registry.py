@@ -236,9 +236,18 @@ class GlobalNewsEventRegistry:
         with self._session() as db:
             db.execute("BEGIN IMMEDIATE")
             marks = ",".join("?" for _ in article_ids)
-            rows = db.execute(f"SELECT * FROM news_articles WHERE article_id IN ({marks})", article_ids).fetchall()
+            rows = db.execute(
+                f"SELECT a.*,s.trust_tier FROM news_articles a "
+                f"JOIN news_sources s ON s.source_id=a.source_id "
+                f"WHERE a.article_id IN ({marks})", article_ids
+            ).fetchall()
             if len(rows) != len(article_ids):
                 db.rollback(); raise ValueError("事件引用了不存在的文章证据")
+            trust_ceiling = {"OFFICIAL": 0.95, "VERIFIED_MEDIA": 0.80,
+                             "AGGREGATOR": 0.55, "UNVERIFIED": 0.20}
+            max_evidence_confidence = max(trust_ceiling[row["trust_tier"]] for row in rows)
+            if float(metrics["confidence"]) > max_evidence_confidence:
+                db.rollback(); raise ValueError("事件置信度超过所引用来源的最高可信等级上限")
             available = max(row["retrieved_at"] for row in rows)
             if analyzed < available:
                 db.rollback(); raise ValueError("事件分析时间早于证据采集时间，存在点时泄漏")
