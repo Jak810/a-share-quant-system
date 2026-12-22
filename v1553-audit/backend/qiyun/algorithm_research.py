@@ -232,6 +232,12 @@ class AlgorithmResearchRegistry:
         with self._session() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"EXPERIMENTED"})
+            latest_experiment = db.execute(
+                "SELECT created_at FROM algorithm_experiments WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1",
+                (cid,)
+            ).fetchone()
+            if latest_experiment and datetime.fromisoformat(now) < datetime.fromisoformat(latest_experiment["created_at"]):
+                db.rollback(); raise ValueError("验证时间不得早于最新实验记录时间")
             vid_prior = db.execute("SELECT * FROM algorithm_validations WHERE validation_id=?", (vid,)).fetchone()
             if vid_prior:
                 if (vid_prior["candidate_id"], vid_prior["report_sha256"], vid_prior["checks_json"], vid_prior["validated_by"]) != (cid, report, encoded, actor):
@@ -251,6 +257,12 @@ class AlgorithmResearchRegistry:
         with self._session() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"VALIDATED"})
+            latest_validation = db.execute(
+                "SELECT created_at FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1",
+                (cid,)
+            ).fetchone()
+            if latest_validation and datetime.fromisoformat(now) < datetime.fromisoformat(latest_validation["created_at"]):
+                db.rollback(); raise ValueError("批准时间不得早于验证记录时间")
             if actor in {row["discovered_by"]}:
                 db.rollback(); raise PermissionError("发现者不能单独批准自己的算法候选")
             if actor == db.execute("SELECT validated_by FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()[0]:
@@ -272,6 +284,11 @@ class AlgorithmResearchRegistry:
         with self._session() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self._require(db, cid, {"APPROVED"})
+            approval = db.execute(
+                "SELECT created_at FROM algorithm_approvals WHERE candidate_id=?", (cid,)
+            ).fetchone()
+            if approval and datetime.fromisoformat(now) < datetime.fromisoformat(approval["created_at"]):
+                db.rollback(); raise ValueError("发布候选打包时间不得早于人工批准时间")
             self._event(db, cid, row["state"], "RELEASE_CANDIDATE", actor, "RESEARCH_ARTIFACT_PACKAGED",
                         {"release_id": rid, "artifact_sha256": artifact, "production_deployed": False}, now)
             db.execute("UPDATE algorithm_candidates SET state='RELEASE_CANDIDATE',updated_at=? WHERE candidate_id=?", (now, cid))
