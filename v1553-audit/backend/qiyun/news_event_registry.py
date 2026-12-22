@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import sqlite3
 from typing import Mapping, Sequence
+from math import isfinite
 
 
 def _text(value: object, field: str, limit: int = 512) -> str:
@@ -223,8 +224,9 @@ class GlobalNewsEventRegistry:
         metrics = {"impact_strength": impact_strength, "confidence": confidence, "novelty": novelty,
                    "uncertainty": uncertainty, "a_share_relevance": a_share_relevance}
         for key, value in metrics.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
-                raise ValueError(f"{key}必须在0到1之间")
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not isfinite(value) or not 0 <= value <= 1):
+                raise ValueError(f"{key}必须是有限数值且在0到1之间")
         if not isinstance(evidence_article_ids, Sequence) or isinstance(evidence_article_ids, (str, bytes)) or not evidence_article_ids:
             raise ValueError("事件必须引用至少一篇来源文章")
         if not isinstance(affected_instruments, Sequence) or isinstance(affected_instruments, (str, bytes)):
