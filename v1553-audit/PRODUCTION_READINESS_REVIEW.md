@@ -1,0 +1,89 @@
+# V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
+
+Review date: 2026-12-22  
+Reviewed branch head: `8439d349bf9783f559b3392e8a931e0e466b8849`  
+Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
+
+## Executive result
+
+The repository contains meaningful fail-closed paper-trading controls and atomic single-host SQLite transactions. It is **not production-ready for broker connectivity or live orders**. The main remaining blocker is not simply missing test coverage: the production trust root, broker adapter, durable distributed coordination, and independently authenticated reconciliation inputs do not exist in this package.
+
+The GitHub-hosted validation run #11 passed all 538 backend tests, compileall, wheel build, and wheel-content checks. Those results validate the tested package, not external identity, broker truth, high availability, or production deployment.
+
+## Verified implementation facts
+
+### G-001 — Cancel/terminal-state evidence
+
+- `OrderLifecycleLedger.confirm_cancel()` and `reject_order()` are deliberately disabled. A caller-supplied identifier cannot release reserved risk.
+- `reconcile_unknown_cancel()` is deliberately disabled. UNKNOWN is not cleared by a caller assertion.
+- `apply_authoritative_terminal_report()` accepts only CANCELLED/REJECTED, checks timestamp freshness, calls an injected verifier, checks source sequence/nonce replay, checks cumulative filled quantity against the local ledger, and releases only remaining reservation within one SQLite `BEGIN IMMEDIATE` transaction.
+- The ledger class does not construct or provide a production verifier. Tests use an accepting fixture verifier. The implementation docstring explicitly describes this as a single-host reference adapter.
+
+**Remaining gate:** implement and independently review a broker/exchange adapter and production-grade source identity/signature verifier; bind account, environment, instrument, order, source sequence, nonce, terminal state and cumulative fills to the signed canonical message; exercise reconnect, delayed fills, duplicate/reordered reports and process-crash recovery against a broker sandbox. Until then, retain fail-closed behavior.
+
+### G-002 — UNKNOWN recovery and reconciliation
+
+- UNKNOWN transitions freeze the remaining reservation.
+- The legacy UNKNOWN recovery method is closed.
+- `ReconciliationEngine` verifies imported report signatures through an injected verifier, rejects stale/future reports and sequence rollback, checks ORDERS/FILLS, and locks on mismatches.
+- A reconciliation PASS requires a supplied `paper_snapshot`; the current engine does not independently load cash/positions from a durable production ledger in the same reconciliation transaction.
+- `required_sources` is optional. Production configuration must pin the expected source for all four report types (ORDERS, FILLS, POSITIONS, CASH), rather than relying on permissive defaults.
+
+**Remaining gate:** make reconciliation consume immutable snapshots from the actual local order/fill/cash/position books; pin source identities and account/environment scope; reconcile all four books plus budgets atomically or under a versioned snapshot protocol; prove that stale, missing, mixed-source, replayed and contradictory evidence always leaves the account locked.
+
+### G-003 — Concurrency and failure recovery
+
+- Order terminal reports and unified fills use SQLite `BEGIN IMMEDIATE` and have multi-process regression tests for selected duplicate/race cases.
+- `UnifiedFillCoordinator` explicitly requires all component ledgers to share one SQLite database and documents itself as a single-host reference implementation.
+
+**Remaining gate:** the current tests do not establish correctness across multiple hosts, independent database writers, network partitions, failover, or a production broker callback stream. A production design needs a single authoritative writer/consensus or equivalent fencing and idempotency protocol, crash-recovery tests at every commit boundary, and operational recovery drills. Do not treat SQLite's local transaction as a distributed transaction.
+
+### G-013 — Production identity and key management
+
+- No production identity/KMS/vault/key-rotation implementation is present in the reviewed `backend/qiyun/` package.
+- Test verifiers and fixture secrets are test-only; an injected Python verifier object is an interface boundary, not itself a trust root.
+
+**Remaining gate:** select a managed/HSM-backed key service appropriate to the China-hosted production environment; define source certificates, key ownership, least privilege, rotation, revocation, environment separation, audit logs, clock policy and incident response. Private keys must not be stored in source, ZIP archives, workflow logs, or ordinary application configuration.
+
+### G-023 — Central risk authorization
+
+- The legacy `CentralRiskService.verify_result()` always returns false because a caller-constructed result is not independent evidence.
+- The legacy `assess_and_reserve()` path raises PermissionError and directs callers to the risk-controlled order coordinator.
+
+**Remaining gate:** demonstrate that every production order path obtains a coordinator-issued immutable authorization bound to the exact account, policy version/hash, market snapshot, holdings/ETF look-through, budget reservation and order payload; prove no alternate API, process or credential can bypass the authorization boundary.
+
+### G-024 — Execution-report authenticity and accounting
+
+- `verify_execution_report()` binds the signed report fields to account/order/instrument/side/quantity/price/fees/time and checks cumulative quantity and content hash.
+- `UnifiedFillCoordinator` records execution evidence and posts order, budget and accounting changes in one local SQLite transaction; its internal audit cross-checks the ledgers.
+- The verifier is injected. Tests use a fixture verifier. No production broker source identity or live broker integration is included.
+
+**Remaining gate:** obtain independently authenticated broker execution reports from a supported sandbox/production adapter; validate source sequence and execution IDs across reconnects; reconcile late fills after cancel/UNKNOWN; verify accounting and budget postings against authoritative broker reports; prove duplicate and conflicting reports are safely handled.
+
+## Release gates — must remain closed
+
+1. No live broker credentials or real-order submission until G-001/G-002/G-013/G-024 pass independent review and broker-sandbox testing.
+2. No production order permission until G-023 is proven to gate every order path and all policy hard limits are enforced centrally.
+3. No multi-node deployment claim until G-003 is solved with a documented consistency/fencing model and failure drills.
+4. No reconciliation unlock based only on caller-supplied snapshots, fixture keys, or two signatures that are not rooted in independently managed identities.
+5. Keep research, backtest, CI, paper, staging and production credentials and networks separated. Research/LLM workers must never possess production order credentials.
+
+## Next engineering work
+
+1. Specify the production trust-root and broker adapter contracts before implementing vendor-specific code.
+2. Define a canonical account snapshot envelope covering ORDERS/FILLS/POSITIONS/CASH, source identity, sequence, as-of time, nonce and schema version.
+3. Add contract tests for mixed-source reports, source rotation/revocation, duplicate and reordered sequences, delayed fills after terminal reports, and crash recovery.
+4. Define a multi-process/multi-host authority and fencing design; do not extend the single-host SQLite pattern by assumption.
+5. Keep all live-trading entry points fail-closed until the above gates are independently verified.
+
+## Evidence reviewed
+
+- `backend/qiyun/order_lifecycle.py`
+- `backend/qiyun/reconciliation.py`
+- `backend/qiyun/execution_evidence.py`
+- `backend/qiyun/unified_fill.py`
+- `backend/qiyun/central_risk_service.py`
+- `backend/tests/test_authoritative_order_terminal_reports.py`
+- `backend/tests/test_reconciliation.py`
+- `backend/tests/test_unified_fill.py`
+
