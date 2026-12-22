@@ -145,3 +145,12 @@ The algorithm research registry now enforces chronological ordering across the p
 Regression tests verify each reversed-time transition is rejected and that the candidate remains in its prior state.
 
 Limitations: timestamps are caller-supplied timezone-aware values normalized to UTC. This is an internal consistency check, not a trusted timestamp authority, signed identity, immutable external audit log, or proof that a human actually performed the action. Production approval still requires authenticated identities, role-bound authorization, independent evidence verification, artifact/policy hash binding, and external tamper-evident audit.
+
+
+## Additional G-010/G-017 review — validation evidence binding
+
+The research lifecycle now requires a configured independent evidence-verifier interface before a candidate can enter VALIDATED. The validation manifest is canonicalized and SHA-256 hashed, and must bind the candidate ID, current algorithm code digest, latest experiment ID, dataset digest, experiment configuration digest, and validation report digest. The registry checks these values against its immutable experiment and candidate records before invoking the verifier. The manifest and verifier result are persisted in a separate immutable evidence table. Human approval re-checks the persisted manifest digest and its binding to the current candidate and validation report; missing or inconsistent evidence fails closed.
+
+Regression coverage includes missing verifier rejection and rejection of a manifest that points to a different experiment. The test suite's accepting verifier is a test fixture only.
+
+**Important trust boundary:** the injected verifier interface is not itself a production trust root. A production deployment must configure a separately administered verifier that fetches the exact code/data/config/report artifacts from controlled immutable storage, recomputes their hashes, verifies signed provenance/attestation and signer authorization, and rejects revoked or untrusted identities. A caller-supplied verifier or a verifier that simply returns true defeats the intended trust boundary. No KMS/HSM, signed CI attestation, artifact-store integration, or production verifier is included here. Therefore this change hardens the registry's fail-closed contract but does not certify validation evidence as authentic or make the system production-ready.
