@@ -5,12 +5,14 @@ on:
     paths:
       - "a-share-quant-system-v1.55.3-final-engineering.zip"
       - ".github/workflows/v1553-archive-validation.yml"
+      - "v1553-audit/**"
   push:
     branches:
       - "release/v1.55.3"
     paths:
       - "a-share-quant-system-v1.55.3-final-engineering.zip"
       - ".github/workflows/v1553-archive-validation.yml"
+      - "v1553-audit/**"
   workflow_dispatch:
 
 permissions:
