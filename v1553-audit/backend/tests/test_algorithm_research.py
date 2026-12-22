@@ -1,4 +1,6 @@
 from datetime import datetime, timezone, timedelta
+from hashlib import sha256
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -21,10 +23,12 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
 
     def tearDown(self): self.tmp.cleanup()
 
-    def _manifest(self, report, experiment_id='exp-time'):
+    def _manifest(self, report, experiment_id='exp-time', checks=CHECKS):
+        checks_json = json.dumps(dict(checks), sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
         return {'candidate_id': 'alg-1', 'experiment_id': experiment_id,
             'code_sha256': H, 'dataset_sha256': 'b'*64,
-            'config_sha256': 'c'*64, 'report_sha256': report}
+            'config_sha256': 'c'*64, 'report_sha256': report,
+            'checks_sha256': sha256(checks_json.encode('utf-8')).hexdigest()}
 
     def _prepare_validation(self):
         self.registry.record_implementation('alg-1', code_sha256=H,
@@ -163,8 +167,10 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
         registry.record_implementation('no-verifier', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
         registry.record_experiment('no-verifier', experiment_id='exp-no-verifier', dataset_sha256='b'*64,
             dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64, result={}, created_by='runner', created_at=NOW)
+        checks_json = json.dumps(CHECKS, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
         manifest = {'candidate_id': 'no-verifier', 'experiment_id': 'exp-no-verifier', 'code_sha256': H,
-            'dataset_sha256': 'b'*64, 'config_sha256': 'c'*64, 'report_sha256': 'd'*64}
+            'dataset_sha256': 'b'*64, 'config_sha256': 'c'*64, 'report_sha256': 'd'*64,
+            'checks_sha256': sha256(checks_json.encode('utf-8')).hexdigest()}
         with self.assertRaisesRegex(PermissionError, '独立证据验证器'):
             registry.record_validation('no-verifier', validation_id='val-no-verifier', report_sha256='d'*64,
                 checks=CHECKS, evidence_manifest=manifest, validated_by='validator', validated_at=NOW)
