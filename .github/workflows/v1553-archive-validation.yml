@@ -1,0 +1,102 @@
+name: V1.55.3 archive validation
+
+on:
+  pull_request:
+    paths:
+      - "a-share-quant-system-v1.55.3-final-engineering.zip"
+      - ".github/workflows/v1553-archive-validation.yml"
+  push:
+    branches:
+      - "release/v1.55.3"
+    paths:
+      - "a-share-quant-system-v1.55.3-final-engineering.zip"
+      - ".github/workflows/v1553-archive-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify archive checksum and integrity
+        run: |
+          python - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          archive = Path("a-share-quant-system-v1.55.3-final-engineering.zip")
+          expected = "3ccc40476209b9c6c376ba6043bb738abf9180dc2d71aa3a3fb6433999736857"
+          if not archive.is_file():
+              raise SystemExit(f"Missing archive: {archive}")
+          actual = sha256(archive.read_bytes()).hexdigest()
+          if actual != expected:
+              raise SystemExit(f"SHA-256 mismatch: expected {expected}, got {actual}")
+          with ZipFile(archive) as package:
+              bad = package.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP member: {bad}")
+              names = package.namelist()
+          if not any(name.startswith("v1553-audit/backend/tests/") for name in names):
+              raise SystemExit("Archive does not contain the expected backend test suite")
+          print(f"Archive verified: {len(names)} entries; SHA-256 {actual}")
+          PY
+
+      - name: Extract isolated V1.55.3 source tree
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          archive = Path("a-share-quant-system-v1.55.3-final-engineering.zip")
+          target = Path("v1553-audit")
+          with ZipFile(archive) as package:
+              package.extractall(".")
+          required = [target / "pyproject.toml", target / "backend/tests", target / "backend/qiyun"]
+          missing = [str(path) for path in required if not path.exists()]
+          if missing:
+              raise SystemExit("Missing expected project paths: " + ", ".join(missing))
+          PY
+
+      - name: Run complete backend test suite
+        working-directory: v1553-audit
+        run: PYTHONPATH=backend:backend/tests python -W error::ResourceWarning -m unittest discover -s backend/tests -v
+
+      - name: Compile Python sources
+        working-directory: v1553-audit
+        run: python -m compileall -q backend
+
+      - name: Build production wheel
+        working-directory: v1553-audit
+        run: |
+          python -m pip install --upgrade pip build
+          python -m pip wheel . --no-deps --wheel-dir dist
+
+      - name: Verify wheel excludes test-only helpers
+        working-directory: v1553-audit
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheels = list(Path("dist").glob("*.whl"))
+          if len(wheels) != 1:
+              raise SystemExit(f"Expected exactly one wheel, found {len(wheels)}")
+          with ZipFile(wheels[0]) as wheel:
+              names = wheel.namelist()
+          forbidden = [name for name in names if name.startswith("tests/") or "/tests/" in name or "unsafe_builders" in name]
+          if forbidden:
+              raise SystemExit("Test-only files leaked into production wheel: " + ", ".join(forbidden))
+          if not any(name.startswith("qiyun/") for name in names):
+              raise SystemExit("Production wheel contains no qiyun runtime package")
+          print(f"Verified {wheels[0].name}: {len(names)} entries")
+          PY
