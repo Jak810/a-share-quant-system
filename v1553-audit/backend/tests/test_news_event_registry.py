@@ -36,6 +36,14 @@ class NewsEventRegistryTests(unittest.TestCase):
         self.assertEqual(self.r.events_as_of(NOW-timedelta(minutes=5)), ())
         self.assertEqual(len(self.r.events_as_of(NOW)), 1)
 
+    def test_event_confidence_cannot_exceed_evidence_source_trust_ceiling(self):
+        article = self.article(source='media-1', ext='trust-cap')
+        with self.assertRaisesRegex(ValueError, "置信度超过"):
+            self.r.record_event(event_id='overconfident', event_type='REGULATION', direction=1,
+                impact_strength=0.7, confidence=0.81, novelty=0.7, uncertainty=0.2,
+                a_share_relevance=0.8, evidence_article_ids=[article.article_id],
+                affected_instruments=[], analyst_id='analyst', analyzed_at=NOW)
+
     def test_rejects_future_publication_timestamp(self):
         with self.assertRaises(ValueError):
             self.article(pub=NOW+timedelta(minutes=1), got=NOW)
