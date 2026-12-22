@@ -30,6 +30,33 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
         self.registry.record_validation('alg-1', validation_id='val-time', report_sha256='d'*64,
             checks=CHECKS, validated_by='validator', validated_at=NOW)
 
+    def test_implementation_cannot_precede_candidate_discovery(self):
+        with self.assertRaisesRegex(ValueError, "实现时间不得早于"):
+            self.registry.record_implementation('alg-1', code_sha256=H,
+                implementer_id='engineer', implemented_at=NOW-timedelta(seconds=1))
+        self.assertEqual(self.registry.get('alg-1').state, 'DISCOVERED')
+
+    def test_experiment_cannot_precede_implementation(self):
+        self.registry.record_implementation('alg-1', code_sha256=H,
+            implementer_id='engineer', implemented_at=NOW)
+        with self.assertRaisesRegex(ValueError, "实验时间不得早于"):
+            self.registry.record_experiment('alg-1', experiment_id='exp-early', dataset_sha256='b'*64,
+                dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64,
+                result={}, created_by='runner', created_at=NOW-timedelta(seconds=1))
+        self.assertEqual(self.registry.get('alg-1').state, 'IMPLEMENTED')
+
+    def test_new_experiment_cannot_precede_existing_experiment(self):
+        self.registry.record_implementation('alg-1', code_sha256=H,
+            implementer_id='engineer', implemented_at=NOW)
+        self.registry.record_experiment('alg-1', experiment_id='exp-first', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64,
+            result={}, created_by='runner', created_at=NOW)
+        with self.assertRaisesRegex(ValueError, "新实验时间不得早于既有实验"):
+            self.registry.record_experiment('alg-1', experiment_id='exp-backdated', dataset_sha256='b'*64,
+                dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64,
+                result={}, created_by='runner', created_at=NOW-timedelta(seconds=1))
+        self.assertEqual(self.registry.get('alg-1').latest_experiment_id, 'exp-first')
+
     def test_validation_cannot_precede_latest_experiment(self):
         self.registry.record_implementation('alg-1', code_sha256=H,
             implementer_id='engineer', implemented_at=NOW)
