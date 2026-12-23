@@ -122,6 +122,12 @@ class BrokerTrustTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(envelope=make_envelope(expires_at="2026-12-23T11:59:59Z"))
 
+    def test_signed_envelope_lifetime_is_bounded(self):
+        with self.assertRaisesRegex(ValueError, "validity interval exceeds"):
+            self.verify(envelope=make_envelope(expires_at="2026-12-23T12:20:00Z"))
+        with self.assertRaisesRegex(ValueError, "lifetime policy"):
+            self.verify(max_envelope_lifetime_seconds=True)
+
     def test_revoked_expired_or_wrong_scope_key_rejected(self):
         cases = [
             {"status": "REVOKED"},
