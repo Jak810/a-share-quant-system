@@ -67,4 +67,21 @@ class ProviderFailoverTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "至少需要"):
             sync_with_failover([], self.request, self.store)
 
+    def test_transport_error_details_are_redacted(self):
+        with self.assertRaises(RuntimeError) as caught:
+            sync_with_failover(
+                [Provider("primary", error=RuntimeError("api_token=secret-value"))],
+                self.request, self.store,
+            )
+        self.assertNotIn("secret-value", str(caught.exception))
+        self.assertIn("RuntimeError", str(caught.exception))
+
+    def test_partial_provider_contract_error_does_not_fallback(self):
+        partial = Provider("primary", [bar()])
+        backup = Provider("backup", [bar("backup")])
+        request = BarRequest(("000001.SZ","000002.SZ"),date(2026,1,1),date(2026,1,31))
+        with self.assertRaisesRegex(ValueError,"未覆盖全部请求证券"):
+            sync_with_failover([partial,backup],request,self.store)
+        self.assertEqual(self.store.load_bars(["000001.SZ","000002.SZ"],date(2026,1,1),date(2026,1,31)),())
+
 if __name__ == "__main__": unittest.main()
