@@ -18,7 +18,7 @@ class GlobalResearchInputHardeningTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.db = Path(self.temp.name) / "research.sqlite3"
-        self.queue = ResearchExperimentQueue(self.db)
+        self.queue = ResearchExperimentQueue(self.db, require_experiment_recorder=False)
         self.dataset = DatasetManifest(
             dataset_id="cn-a-share-daily",
             content_sha256=DIGEST,
