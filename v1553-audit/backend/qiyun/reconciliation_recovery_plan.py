@@ -62,6 +62,7 @@ class RecoveryPlan:
     broker_snapshot_digest: str | None
     authorization_digest: str | None
     authorization_scope_digest: str
+    authorization_nonce_state: str
     ledger_fingerprint: str
     ledger_impact_preview: object
     evidence_refs: tuple[str, ...]
@@ -202,6 +203,7 @@ def prepare_recovery_plan(
     signed_digest = None
     preview = {}
     row_data = None
+    nonce_state = "NOT_PROVIDED"
 
     with closing(_read_only_connection(database)) as db:
         row = db.execute(
@@ -216,6 +218,19 @@ def prepare_recovery_plan(
             raise KeyError("指定隔离成交记录不存在")
         row_data = dict(row)
         fingerprint, counts = _ledger_fingerprint(db, scope.account_id)
+        if authorization_envelope is not None:
+            table_exists = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reconciliation_consumed_nonces'"
+            ).fetchone()
+            if table_exists is None:
+                nonce_state = "LEDGER_MISSING"
+            else:
+                namespace = f"{scope.environment}:{scope.broker_source_id}:{scope.account_id}"
+                consumed = db.execute(
+                    "SELECT 1 FROM reconciliation_consumed_nonces WHERE namespace=? AND nonce=?",
+                    (namespace, authorization_envelope.nonce),
+                ).fetchone()
+                nonce_state = "CONSUMED" if consumed is not None else "UNUSED"
         preview["ledger_counts"] = counts
         preview["current_ledger_fingerprint"] = fingerprint
         preview["would_add_fill_quantity"] = None
@@ -224,6 +239,7 @@ def prepare_recovery_plan(
         preview["would_release_reservation"] = False
         preview["would_unlock_account"] = False
         preview["ledger_writes_performed"] = False
+        preview["authorization_nonce_state"] = nonce_state
 
     if row_data["account_id"] != scope.account_id or row_data["order_id"] != scope.order_id:
         blockers.append("隔离记录与请求账户/订单不匹配")
@@ -413,6 +429,8 @@ def prepare_recovery_plan(
         "ledger_impact_preview": preview,
     }
     authorization_scope_digest = _sha256(_canonical_json(authorization_scope_material))
+    if authorization_envelope is not None and nonce_state != "UNUSED":
+        blockers.append("授权nonce状态不可用或已消费:" + nonce_state)
     if authorization_envelope is None or authorization_verifier is None:
         blockers.append("缺少绑定本恢复计划摘要的独立双人签名授权验证")
     elif report is not None:
@@ -431,6 +449,7 @@ def prepare_recovery_plan(
 
     plan_material = {
         "authorization_scope_digest": authorization_scope_digest,
+        "authorization_nonce_state": nonce_state,
         "quarantine_id": quarantine_id,
         "account_id": scope.account_id,
         "order_id": scope.order_id,
@@ -455,6 +474,7 @@ def prepare_recovery_plan(
         authorization_digest=auth_digest,
         ledger_fingerprint=preview["current_ledger_fingerprint"],
         authorization_scope_digest=authorization_scope_digest,
+        authorization_nonce_state=nonce_state,
         ledger_impact_preview=MappingProxyType(dict(preview)),
         evidence_refs=tuple(evidence_refs),
         blockers=tuple(sorted(set(blockers))),
