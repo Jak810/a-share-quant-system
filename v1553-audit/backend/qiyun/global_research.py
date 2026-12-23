@@ -264,7 +264,7 @@ class ResearchExperimentQueue:
           row["error_code"], False)
 
     def run_one(self, *, worker_id: str, runner: TrustedExperimentRunner, now: datetime,
-                lease_seconds: int = 300) -> ExperimentJob | None:
+                lease_seconds: int = 300, experiment_recorder: object | None = None) -> ExperimentJob | None:
         worker = _text(worker_id, "worker_id", 128); stamp = _aware(now, "now")
         if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 1:
             raise ValueError("lease_seconds必须为正整数")
@@ -298,36 +298,69 @@ class ResearchExperimentQueue:
               (row["job_id"], "LEASE_RECLAIMED" if reclaimed else "CLAIMED",
                worker, _json(attempt_evidence), stamp))
             db.commit()
+        research_experiment_id = None
         try:
             dataset_raw = json.loads(row["dataset_json"])
             ds = DatasetManifest(dataset_raw["dataset_id"], dataset_raw["content_sha256"], datetime.fromisoformat(dataset_raw["cutoff"]),
               dataset_raw["license_id"], dataset_raw["point_in_time"], dataset_raw["survivorship_free"], dataset_raw["includes_delisted"], dataset_raw["timezone_name"], dataset_raw["frequency"])
-            result = runner(candidate_id=row["candidate_id"], dataset=ds, config=json.loads(row["config_json"]), seed=row["seed"])
-            if not isinstance(result, Mapping): raise ValueError("runner result must be a mapping")
+            config = json.loads(row["config_json"])
+
+            def execute_validated():
+                result = runner(candidate_id=row["candidate_id"], dataset=ds, config=config, seed=row["seed"])
+                if not isinstance(result, Mapping):
+                    raise ValueError("runner result must be a mapping")
+                # Require the runner to echo provenance; prevents detached result attachment.
+                if (result.get("dataset_sha256") != ds.content_sha256
+                        or result.get("config_sha256") != row["config_sha256"]
+                        or result.get("dataset_cutoff") != _aware(ds.cutoff, "dataset_cutoff")
+                        or result.get("seed") != row["seed"]):
+                    raise ValueError("runner provenance mismatch")
+                metrics = result.get("metrics")
+                required_metrics = {"observations", "fold_count", "oos_sharpe", "max_drawdown", "total_return", "turnover", "cost_bps"}
+                if not isinstance(metrics, Mapping) or set(metrics) != required_metrics:
+                    raise ValueError("runner metrics schema mismatch")
+                for key in ("observations", "fold_count"):
+                    if isinstance(metrics[key], bool) or not isinstance(metrics[key], int) or metrics[key] <= 0:
+                        raise ValueError(f"invalid metric: {key}")
+                if metrics["fold_count"] > metrics["observations"]:
+                    raise ValueError("fold_count不得超过observations")
+                for key in ("oos_sharpe", "max_drawdown", "total_return", "turnover", "cost_bps"):
+                    value = metrics[key]
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
+                        raise ValueError(f"invalid metric: {key}")
+                    from math import isfinite
+                    if not isfinite(value):
+                        raise ValueError(f"non-finite metric: {key}")
+                if not 0 <= metrics["max_drawdown"] <= 1 or metrics["total_return"] <= -1 or metrics["turnover"] < 0 or metrics["cost_bps"] < 0:
+                    raise ValueError("runner metrics out of range")
+                bound_result = dict(result)
+                bound_result["queue_job_id"] = row["job_id"]
+                bound_result["queue_lease_token_sha256"] = sha256(lease_token.encode()).hexdigest()
+                return bound_result
+
+            if experiment_recorder is not None:
+                run_method = getattr(experiment_recorder, "run_experiment", None)
+                algorithm_registry = getattr(experiment_recorder, "algorithm_registry", None)
+                if not callable(run_method) or algorithm_registry is None:
+                    raise TypeError("experiment_recorder必须为ResearchExperimentRecorder兼容实例")
+                candidate = algorithm_registry.get(row["candidate_id"])
+                if not isinstance(candidate.code_sha256, str) or not candidate.code_sha256:
+                    raise ValueError("研究候选缺少已登记代码摘要，禁止登记实验")
+                # Each lease attempt is a distinct statistical trial. This ensures
+                # a reclaimed attempt is not silently overwritten by its successor.
+                research_experiment_id = sha256(
+                    f"{row['job_id']}|{lease_token}".encode("utf-8")
+                ).hexdigest()
+                result = run_method(
+                    row["candidate_id"], execute=execute_validated,
+                    family_id=candidate.family, experiment_id=research_experiment_id,
+                    dataset_sha256=ds.content_sha256, dataset_cutoff=ds.cutoff,
+                    config_sha256=row["config_sha256"],
+                    artifact_sha256=candidate.code_sha256, created_by=worker,
+                )
+            else:
+                result = execute_validated()
             encoded = _json(dict(result))
-            # Require the runner to echo provenance; prevents detached result attachment.
-            if (result.get("dataset_sha256") != ds.content_sha256
-                    or result.get("config_sha256") != row["config_sha256"]
-                    or result.get("dataset_cutoff") != _aware(ds.cutoff, "dataset_cutoff")
-                    or result.get("seed") != row["seed"]):
-                raise ValueError("runner provenance mismatch")
-            metrics = result.get("metrics")
-            required_metrics = {"observations", "fold_count", "oos_sharpe", "max_drawdown", "total_return", "turnover", "cost_bps"}
-            if not isinstance(metrics, Mapping) or set(metrics) != required_metrics:
-                raise ValueError("runner metrics schema mismatch")
-            for key in ("observations", "fold_count"):
-                if isinstance(metrics[key], bool) or not isinstance(metrics[key], int) or metrics[key] <= 0:
-                    raise ValueError(f"invalid metric: {key}")
-            if metrics["fold_count"] > metrics["observations"]:
-                raise ValueError("fold_count不得超过observations")
-            for key in ("oos_sharpe", "max_drawdown", "total_return", "turnover", "cost_bps"):
-                value = metrics[key]
-                if isinstance(value, bool) or not isinstance(value, (int, float)):
-                    raise ValueError(f"invalid metric: {key}")
-                from math import isfinite
-                if not isfinite(value): raise ValueError(f"non-finite metric: {key}")
-            if not 0 <= metrics["max_drawdown"] <= 1 or metrics["total_return"] <= -1 or metrics["turnover"] < 0 or metrics["cost_bps"] < 0:
-                raise ValueError("runner metrics out of range")
             final_status, error = "SUCCEEDED", None
         except Exception as exc:  # persist a safe code, never arbitrary exception text
             encoded, final_status, error = None, "FAILED", type(exc).__name__
@@ -340,7 +373,11 @@ class ResearchExperimentQueue:
             db.execute("UPDATE research_jobs SET status=?,result_json=?,error_code=?,updated_at=?,lease_until=NULL,lease_token=NULL WHERE job_id=?",
               (final_status, encoded, error, stamp, row["job_id"]))
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
-              (row["job_id"], final_status, worker, _json({"error_code": error, "lease_token_sha256": sha256(lease_token.encode()).hexdigest()}), stamp))
+              (row["job_id"], final_status, worker, _json({
+                  "error_code": error,
+                  "lease_token_sha256": sha256(lease_token.encode()).hexdigest(),
+                  "research_experiment_id": research_experiment_id,
+              }), stamp))
             db.commit()
         return self.get(row["job_id"])
 
