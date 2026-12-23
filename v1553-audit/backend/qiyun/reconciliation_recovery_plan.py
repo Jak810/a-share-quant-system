@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from hashlib import sha256
 import json
+import math
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -83,9 +84,13 @@ def _sha256(data: bytes) -> str:
 def _json_safe(value: object):
     if isinstance(value, bytes):
         return {"binary_sha256": _sha256(value), "binary_length": len(value)}
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("ledger contains a non-finite floating-point value")
         return value
-    return str(value)
+    if isinstance(value, (str, int, bool)) or value is None:
+        return value
+    raise TypeError("ledger contains an unsupported SQLite value type")
 
 
 def _aware(value: object, field: str) -> datetime:
@@ -113,7 +118,7 @@ def _read_only_connection(database: str | Path) -> sqlite3.Connection:
     return db
 
 
-def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, dict]:
+def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, dict, tuple[str, ...]]:
     tables = (
         ("accounting_accounts", "account_id"),
         ("accounting_lots", "account_id"),
@@ -142,15 +147,18 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
     )}
     material = {}
     counts = {}
+    schema_blockers = []
     for table, key in tables:
         if table not in present:
             material[table] = {"missing": True}
             counts[table] = 0
+            schema_blockers.append("账本指纹缺少必要表:" + table)
             continue
         columns = {r[1] for r in db.execute(f'PRAGMA table_info("{table}")')}
         if key not in columns:
             material[table] = {"missing_key": key}
             counts[table] = 0
+            schema_blockers.append("账本指纹表缺少账户关联键:" + table + "." + key)
             continue
         if table == "lifecycle_fills":
             rows = db.execute(
@@ -175,12 +183,12 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
                 f'SELECT * FROM "{table}" WHERE "{key}"=? ORDER BY rowid',
                 (account_id,),
             ).fetchall()
-        material[table] = [
-            {key: _json_safe(value) for key, value in dict(row).items()}
-            for row in rows
-        ]
+        material[table] = sorted(
+            ({key: _json_safe(value) for key, value in dict(row).items()} for row in rows),
+            key=_canonical_json,
+        )
         counts[table] = len(rows)
-    return _sha256(_canonical_json(material)), counts
+    return _sha256(_canonical_json(material)), counts, tuple(schema_blockers)
 
 
 def prepare_recovery_plan(
@@ -217,6 +225,9 @@ def prepare_recovery_plan(
     nonce_state = "NOT_PROVIDED"
 
     with closing(_read_only_connection(database)) as db:
+        # Pin all subsequent reads to one SQLite snapshot; avoid mixing ledger
+        # states if another process commits between the quarantine and ledger scans.
+        db.execute("BEGIN")
         row = db.execute(
             """SELECT quarantine_id,fill_id,account_id,order_id,source_id,
                       broker_execution_id,source_sequence,cumulative_filled_quantity,
@@ -228,7 +239,8 @@ def prepare_recovery_plan(
         if row is None:
             raise KeyError("指定隔离成交记录不存在")
         row_data = dict(row)
-        fingerprint, counts = _ledger_fingerprint(db, scope.account_id)
+        fingerprint, counts, schema_blockers = _ledger_fingerprint(db, scope.account_id)
+        blockers.extend(schema_blockers)
         if authorization_envelope is not None:
             table_exists = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reconciliation_consumed_nonces'"
