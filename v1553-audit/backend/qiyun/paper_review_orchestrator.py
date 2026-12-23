@@ -168,6 +168,8 @@ class PaperReviewOrderOrchestrator:
             "risk_policy_sha256": policy_hash,
             "account_id": req.get("account_id"),
             "strategy_id": req.get("strategy_id"),
+            "reservation_idempotency_key": req.get("reservation_idempotency_key"),
+            "client_order_id": req.get("client_order_id"),
             "asset_type": req.get("asset_type"),
             "instrument": req.get("instrument"),
             "side": req.get("side"),
