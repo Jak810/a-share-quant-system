@@ -15,6 +15,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 from typing import Protocol
+from types import MappingProxyType
 from urllib.parse import quote
 
 from .reconciliation_importer import (
@@ -58,8 +59,9 @@ class RecoveryPlan:
     signed_envelope_digest: str | None
     broker_snapshot_digest: str | None
     authorization_digest: str | None
+    authorization_scope_digest: str
     ledger_fingerprint: str
-    ledger_impact_preview: dict
+    ledger_impact_preview: object
     evidence_refs: tuple[str, ...]
     blockers: tuple[str, ...]
     executable: bool = False
@@ -279,20 +281,6 @@ def prepare_recovery_plan(
         signed_digest = envelope_digest
         evidence_refs.append("quarantine:" + str(quarantine_id) + ":signed-envelope:" + signed_digest)
 
-    if authorization_envelope is None or authorization_verifier is None:
-        blockers.append("缺少绑定本恢复计划摘要的独立双人签名授权验证")
-    elif report is not None:
-        try:
-            authorization_envelope.validate_scope(
-                scope, requested_quantity=preview["would_add_fill_quantity"], now=now
-            )
-            auth_digest = verify_authorization_signature(
-                envelope=authorization_envelope, verifier=authorization_verifier
-            )
-            evidence_refs.append("authorization:" + auth_digest)
-        except Exception:
-            blockers.append("双人授权签名、身份、范围或有效期验证失败")
-
     snapshot_payload = None
     if not isinstance(broker_snapshot, bytes) or not broker_snapshot:
         blockers.append("缺少券商签名的完整账户快照")
@@ -361,7 +349,40 @@ def prepare_recovery_plan(
         except Exception as exc:
             blockers.append("券商账户快照不完整、过期或与订单不匹配:" + str(exc))
 
+    authorization_scope_material = {
+        "quarantine_id": quarantine_id,
+        "environment": scope.environment,
+        "broker_source_id": scope.broker_source_id,
+        "account_id": scope.account_id,
+        "order_id": scope.order_id,
+        "stream_namespace": scope.stream_namespace,
+        "stream_id": scope.stream_id,
+        "stream_epoch": scope.stream_epoch,
+        "evidence_digest": raw_digest,
+        "signed_envelope_digest": signed_digest,
+        "broker_snapshot_digest": snapshot_digest,
+        "ledger_fingerprint": preview["current_ledger_fingerprint"],
+        "ledger_impact_preview": preview,
+    }
+    authorization_scope_digest = _sha256(_canonical_json(authorization_scope_material))
+    if authorization_envelope is None or authorization_verifier is None:
+        blockers.append("缺少绑定本恢复计划摘要的独立双人签名授权验证")
+    elif report is not None:
+        try:
+            authorization_envelope.validate_scope(
+                scope, requested_quantity=preview["would_add_fill_quantity"], now=now
+            )
+            if authorization_envelope.recovery_plan_digest != authorization_scope_digest:
+                raise PermissionError("双人授权未绑定当前恢复计划摘要")
+            auth_digest = verify_authorization_signature(
+                envelope=authorization_envelope, verifier=authorization_verifier
+            )
+            evidence_refs.append("authorization:" + auth_digest)
+        except Exception:
+            blockers.append("双人授权签名、身份、范围、计划摘要或有效期验证失败")
+
     plan_material = {
+        "authorization_scope_digest": authorization_scope_digest,
         "quarantine_id": quarantine_id,
         "account_id": scope.account_id,
         "order_id": scope.order_id,
@@ -385,7 +406,8 @@ def prepare_recovery_plan(
         broker_snapshot_digest=snapshot_digest,
         authorization_digest=auth_digest,
         ledger_fingerprint=preview["current_ledger_fingerprint"],
-        ledger_impact_preview=preview,
+        authorization_scope_digest=authorization_scope_digest,
+        ledger_impact_preview=MappingProxyType(dict(preview)),
         evidence_refs=tuple(evidence_refs),
         blockers=tuple(sorted(set(blockers))),
         executable=False,
