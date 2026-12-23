@@ -189,3 +189,8 @@ Quarantined FILLS reports participate in the source-sequence monotonicity fence.
 ### Recovery implementation gate
 
 The current `ReconciliationOnlyImporter` is an intentionally disabled contract scaffold. It rejects all write attempts and is not an operational late-fill recovery path. A broker-reported late fill that remains quarantined must cause the full-account reconciliation result to remain MISMATCH until an independently reviewed coordinator can safely apply the evidence to orders, fills, cash, positions, lots, fees and every hierarchical budget tier in one fenced transaction. The separate two-person unlock is permitted only after the reconciliation engine records a fresh PASS bound to the unchanged local-ledger fingerprint and revalidates all four report sources and current trust at final approval. Do not unlock around an unresolved quarantine or UNKNOWN reservation.
+
+
+### Reconciliation PASS and unlock prohibition for unresolved evidence
+
+A reconciliation run MUST return MISMATCH while the account has any unresolved execution-report quarantine row or any reservation in UNKNOWN state. This is an explicit hard gate in addition to ordinary ORDERS/FILLS/POSITIONS/CASH equality checks. A latest four-report snapshot that matches the currently booked ledger cannot override unresolved broker execution evidence, and no two-person unlock request may be based on such a state. Only a reviewed recovery coordinator may resolve the quarantine by verifying broker-native evidence, atomically applying the missing execution to every affected ledger and risk budget, and then obtaining a fresh independent full-account PASS. The existing disabled importer is not authorized to perform this operation.
