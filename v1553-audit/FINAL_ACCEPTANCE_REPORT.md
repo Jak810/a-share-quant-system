@@ -262,3 +262,15 @@ Exact source head: `5e36742086f5ded2f24a4cbb09d79165d64daf1c`.
 - Exact-head push and PR security/acceptance both passed **921 backend tests**. Push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel-content verification passed.
 
 This closes the default bypass at the research queue boundary, not universal integration of every possible custom runner. The recorder remains a separate opt-in dependency for any custom execution path; independent inventory completeness, external liveness authority, signer/key governance and cross-database atomicity remain open.
+
+
+## 2026-12-24 — Queue lease reclaim now preserves prior trial identity
+
+Exact source head: `e15b42fb859857c0835224ec49142959686e1644`.
+
+- A `LEASE_RECLAIMED` event now includes the deterministic experiment ID derived from the previous lease token, in addition to the previous token digest and fencing metadata.
+- This lets an external liveness/recovery authority correlate a reclaimed queue attempt with its durable STARTED record and decide whether it is still running or can safely be marked ABANDONED. The event stores no raw lease token.
+- A regression test verifies the previous attempt ID resolves to its exact durable start context, while preserving the existing stale-worker fencing and family inventory parity checks.
+- Exact-head push and PR security/acceptance both passed **921 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+This improves audit/recovery correlation but does not itself decide process liveness or automatically abandon the prior attempt. The injected external liveness authority remains required.

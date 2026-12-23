@@ -193,3 +193,12 @@ The global research queue now fails closed by default: `run_one` requires a conc
 Exact source head `5e36742086f5ded2f24a4cbb09d79165d64daf1c`: push and PR security/acceptance passed **921 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel-content verification passed.
 
 This enforcement covers the built-in queue entrypoint. It does not prove all custom runner/search paths in the repository or future integrations use the recorder. External process liveness, independently audited trial completeness, signer/key governance and cross-database atomicity remain production blockers.
+
+
+## Queue lease-reclaim audit correlation — 2026-12-24
+
+The queue's append-only `LEASE_RECLAIMED` event now carries the deterministic prior research experiment ID derived from the previous lease token, alongside the previous lease-token digest and fencing evidence. It stores no raw lease token. An external liveness/recovery authority can use this ID to locate the matching durable STARTED event and decide whether the old attempt is still running or may be recorded as ABANDONED.
+
+Exact source head `e15b42fb859857c0835224ec49142959686e1644`: push and PR security/acceptance passed **921 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
+
+The event correlation is not a process-liveness oracle and does not automatically recover an attempt. External liveness confirmation and operator/governance controls remain necessary.
