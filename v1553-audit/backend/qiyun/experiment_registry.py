@@ -262,6 +262,7 @@ class AppendOnlyExperimentRegistry:
         digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         finished_at = _timestamp(entry.finished_at, "finished_at")
         with closing(self._connect()) as db:
+            db.row_factory = sqlite3.Row
             db.execute("BEGIN IMMEDIATE")
             db.execute(
                 "INSERT OR IGNORE INTO experiment_families(family_id,state) VALUES(?, 'OPEN')",
@@ -277,11 +278,11 @@ class AppendOnlyExperimentRegistry:
                 "SELECT family_id,started_at,context_json,active FROM experiment_active_runs WHERE experiment_id=?",
                 (eid,),
             ).fetchone()
-            if active is not None and active[0] != family:
+            if active is not None and active["family_id"] != family:
                 raise PermissionError("活动实验租约与结果实验族不匹配")
-            if active is not None and active[1] != _timestamp(entry.started_at, "started_at"):
+            if active is not None and active["started_at"] != _timestamp(entry.started_at, "started_at"):
                 raise PermissionError("实验结果开始时间与活动租约不匹配")
-            if active is not None and active[3] != 1 and db.execute(
+            if active is not None and active["active"] != 1 and db.execute(
                     "SELECT 1 FROM experiment_inventory WHERE family_id=? AND experiment_id=?",
                     (family, eid),
             ).fetchone() is None:
@@ -294,10 +295,10 @@ class AppendOnlyExperimentRegistry:
                 if existing[0] != payload:
                     raise PermissionError("实验ID已登记且内容不一致")
                 if active is not None:
-                    if active[3] == 1:
+                    if active["active"] == 1:
                         db.execute(
                             "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
-                            (eid, family, active[2], finished_at),
+                            (eid, family, active["context_json"], finished_at),
                         )
                         db.execute("UPDATE experiment_active_runs SET active=0 WHERE experiment_id=?", (eid,))
                 db.commit()
@@ -306,7 +307,7 @@ class AppendOnlyExperimentRegistry:
                 "INSERT INTO experiment_inventory VALUES(?,?,?)",
                 (family, eid, payload),
             )
-            if active is not None and active[3] == 1:
+            if active is not None and active["active"] == 1:
                 db.execute(
                     "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
                     (eid, family, active[2], finished_at),
