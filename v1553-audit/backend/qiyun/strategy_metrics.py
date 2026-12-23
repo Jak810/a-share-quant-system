@@ -29,7 +29,7 @@ class StrategyScorecard:
 
     def __post_init__(self) -> None:
         if (not isinstance(self.strategy_id, str) or not self.strategy_id.strip()
-                or len(self.strategy_id.strip()) > 128
+                or self.strategy_id != self.strategy_id.strip() or len(self.strategy_id) > 128
                 or any(ord(char) < 32 or ord(char) == 127 for char in self.strategy_id)):
             raise ValueError("strategy_id必须为规范的非空字符串")
         if (isinstance(self.trades, bool) or not isinstance(self.trades, int)
@@ -53,7 +53,8 @@ class StrategyScorecard:
         # for an unbounded profit factor or an automatic research weight increase.
         if self.gross_loss == 0:
             return None
-        return self.gross_profit / self.gross_loss
+        ratio = self.gross_profit / self.gross_loss
+        return ratio if isfinite(ratio) else None
 
 
 @dataclass(frozen=True)
