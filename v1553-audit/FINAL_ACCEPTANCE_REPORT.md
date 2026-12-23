@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `860533d16848fe8952b3ec666d3b3f75480dddcf`  
+**Acceptance-tested source head:** `db4483135c7c6ff805577157a0704047eef90a6d`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -28,10 +28,10 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 
 ## 3. Verified CI evidence
 
-- Push security/acceptance: [#51359734984](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982353) — SUCCESS.
-- Push archive validation: [#51359735003](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982430) — SUCCESS.
-- Pull-request security/acceptance: [#51359755936](https://github.com/Jak810/a-share-quant-system/actions/runs/51358003208) — SUCCESS.
-- Pull-request archive validation: [#51359756390](https://github.com/Jak810/a-share-quant-system/actions/runs/51357997733) — SUCCESS.
+- Push security/acceptance: [#51360267216](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982353) — SUCCESS.
+- Push archive validation: [#51360267310](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982430) — SUCCESS.
+- Pull-request security/acceptance: [#51360289292](https://github.com/Jak810/a-share-quant-system/actions/runs/51358003208) — SUCCESS.
+- Pull-request archive validation: [#51360289128](https://github.com/Jak810/a-share-quant-system/actions/runs/51357997733) — SUCCESS.
 - Backend tests: **854 passed** in both security/acceptance runs.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
@@ -226,6 +226,6 @@ At source head `860533d16848fe8952b3ec666d3b3f75480dddcf`, a new pure, immutable
 
 The manifest states the required transaction invariants: one `BEGIN IMMEDIATE` transaction, in-transaction ledger-fingerprint comparison, commit-time revalidation of evidence/snapshot/authorization/stream epoch, same-transaction nonce consumption, unique idempotency keys, all-or-nothing rollback, and a separate independent full-account review before unlock. It is deterministic and non-executable; it has no database connection, SQL write path, nonce store, or unlock API. Attempts to commit are rejected. Production trust, multi-host fencing/HA and independent identity/WORM controls remain hard blockers.
 
-Two tests cover deterministic proposal generation, write-set/invariant completeness, explicit fail-closed blockers, rejection of commit attempts, and rejection of malformed or executable plans.
+Two tests cover deterministic proposal generation, write-set/invariant completeness, explicit fail-closed blockers, rejection of commit attempts, and rejection of malformed or executable plans. The nonce-consumption entry is bound to the existing `reconciliation_consumed_nonces` table; `recovery_commit_receipts` remains a proposed target table, not an existing production store.
 
 All four workflows passed on this exact source head: push security/acceptance #51359734984, push archive validation #51359735003, PR security/acceptance #51359755936 and PR archive validation #51359756390. Both security/acceptance runs passed **854 backend tests**. Compileall, `pip check`, `pip-audit` (no known vulnerabilities), production wheel build and 69-entry wheel verification passed; archive validation passed.
