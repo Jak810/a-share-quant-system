@@ -14,6 +14,7 @@ A broker snapshot is evidence, not a command. Recovery is permitted only after s
 A future adapter must canonicalize and authenticate at least:
 
 - broker/source identity and independently provisioned key identity/version;
+- a stable sequence namespace identifier (the current adapter contract maps this to `source_id`);
 - account identity, local order ID, client order ID, broker order ID, instrument, side and original order quantity;
 - broker-reported state and broker-reported cumulative filled quantity and remaining quantity;
 - broker status stream namespace/stream ID and sequence number;
@@ -43,7 +44,7 @@ Sequence numbers are meaningful only inside their documented namespace. The adap
 - Reject stale sequence numbers, conflicting reuse of a sequence, nonce replay, changed payload under a reused event identity, and snapshots older than the configured freshness window.
 - A missing sequence guarantee is a fail-closed condition, not permission to assume a shared counter.
 
-The current V1.55.3 terminal-report implementation compares fill and terminal sequences as if the adapter supplied a common namespace. That assumption must be verified against a real broker protocol or replaced by explicit stream-scoped fences before production use.
+The V1.55.3 reference implementation compares fill and terminal sequences only when their `source_id` values are equal. Adapters must therefore make `source_id` stream-specific when the broker has independent counters. This is now covered by a regression test. Production still requires a first-class stream registry, reset/epoch semantics and protocol verification.
 
 ## 5. Permitted state reconciliation
 
