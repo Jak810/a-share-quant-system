@@ -358,35 +358,50 @@ def _cross_ledger_audit(
     ).fetchall()
     event_counts: dict[str, int] = {}
     event_payloads: dict[str, dict] = {}
+    opened_events = 0
     for event in event_rows:
-        if event["event_type"] != "UNIFIED_FILL_POSTED" or not event["fill_id"]:
-            issues.append("会计事件包含未知或无效事件类型")
-            continue
-        event_counts[event["fill_id"]] = event_counts.get(event["fill_id"], 0) + 1
         try:
             payload = json.loads(event["payload"])
             if not isinstance(payload, dict):
                 raise ValueError
-            event_payloads[event["fill_id"]] = payload
         except Exception:
-            issues.append("会计成交事件载荷不可解析:" + str(event["fill_id"]))
+            issues.append("会计事件载荷不可解析:" + str(event["event_id"]))
+            continue
+        if event["event_type"] == "ACCOUNT_OPENED":
+            opened_events += 1
+            try:
+                if (event["fill_id"] is not None
+                        or Decimal(payload["initial_cash"]) != Decimal(account["initial_cash"])):
+                    raise ValueError
+            except Exception:
+                issues.append("会计开户事件与初始资金不一致")
+            continue
+        if event["event_type"] != "UNIFIED_FILL_POSTED" or not event["fill_id"]:
+            issues.append("会计事件包含未知或无效事件类型")
+            continue
+        event_counts[event["fill_id"]] = event_counts.get(event["fill_id"], 0) + 1
+        event_payloads[event["fill_id"]] = payload
+    if opened_events != 1:
+        issues.append("会计账户缺少唯一开户事件")
     for fill_id in expected_ids:
         if event_counts.get(fill_id) != 1:
             issues.append("会计成交缺少唯一不可变入账事件:" + fill_id)
     if set(event_counts) - expected_ids:
         issues.append("会计事件存在无对应成交的入账记录")
-    event_cash = None
     try:
         event_cash = Decimal(account["initial_cash"])
-        for fill_id, event in zip(
-            [row["fill_id"] for row in event_rows if row["event_type"] == "UNIFIED_FILL_POSTED"],
-            [row for row in event_rows if row["event_type"] == "UNIFIED_FILL_POSTED"],
-        ):
-            if fill_id not in accounting or fill_id not in event_payloads:
+        for event in event_rows:
+            if event["event_type"] == "ACCOUNT_OPENED":
+                continue
+            if event["event_type"] != "UNIFIED_FILL_POSTED" or not event["fill_id"]:
+                continue
+            fill_id = event["fill_id"]
+            if fill_id not in accounting:
                 continue
             detail = accounting[fill_id]
-            payload = event_payloads[fill_id]
-            commit = commits.get(fill_id)
+            payload = event_payloads.get(fill_id)
+            if payload is None:
+                continue
             expected_fields = {
                 "fill_id": fill_id, "quantity": detail["quantity"],
                 "price": detail["price"], "fees": detail["fees"],
@@ -395,6 +410,7 @@ def _cross_ledger_audit(
             for field, expected in expected_fields.items():
                 if payload.get(field) != expected:
                     issues.append("会计事件与成交明细字段不一致:" + fill_id + ":" + field)
+            commit = commits.get(fill_id)
             if commit is not None:
                 try:
                     commit_payload = json.loads(commit["result_json"])
