@@ -6,10 +6,19 @@ activation requires independently governed broker trust roots, signed and
 scope-bound dual-control authorization, immutable evidence storage, stream/epoch
 fencing, and an atomic multi-ledger transaction coordinator. None are supplied
 here. This is not a production recovery mechanism.
+
+The envelope checks below are structural validation only. They do not verify a
+signature, authenticate an approver, establish authorization, or prevent replay.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
+
+
+def _required_text(value: object, field: str, *, max_length: int = 256) -> None:
+    if not isinstance(value, str) or not value.strip() or len(value) > max_length:
+        raise ValueError(f"{field}必须为非空字符串且长度不超过{max_length}")
 
 
 @dataclass(frozen=True)
@@ -22,6 +31,73 @@ class ReconciliationImportScope:
     stream_namespace: str
     stream_id: str
     stream_epoch: str
+
+    def __post_init__(self) -> None:
+        for field in ("environment", "broker_source_id", "account_id", "order_id",
+                      "stream_namespace", "stream_id", "stream_epoch"):
+            _required_text(getattr(self, field), field)
+        if (not isinstance(self.evidence_digest, str)
+                or len(self.evidence_digest) != 64
+                or any(c not in "0123456789abcdef" for c in self.evidence_digest)):
+            raise ValueError("evidence_digest必须为64位小写SHA-256十六进制摘要")
+
+
+@dataclass(frozen=True)
+class ReconciliationAuthorizationEnvelope:
+    """Typed envelope; its presence is never proof of authorization."""
+
+    environment: str
+    broker_source_id: str
+    account_id: str
+    order_id: str
+    evidence_digest: str
+    operation: str
+    quantity_limit: int
+    stream_namespace: str
+    stream_id: str
+    stream_epoch: int
+    not_before: str
+    expires_at: str
+    nonce: str
+    approver_ids: tuple[str, ...]
+    signature: bytes
+
+    def __post_init__(self) -> None:
+        for field in ("environment", "broker_source_id", "account_id", "order_id",
+                      "stream_namespace", "stream_id", "nonce"):
+            _required_text(getattr(self, field), field)
+        if (not isinstance(self.evidence_digest, str)
+                or len(self.evidence_digest) != 64
+                or any(c not in "0123456789abcdef" for c in self.evidence_digest)):
+            raise ValueError("evidence_digest必须为64位小写SHA-256十六进制摘要")
+        if self.operation != "IMPORT_VERIFIED_MISSING_FILL":
+            raise ValueError("授权operation不在允许范围")
+        if (isinstance(self.quantity_limit, bool)
+                or not isinstance(self.quantity_limit, int) or self.quantity_limit <= 0):
+            raise ValueError("quantity_limit必须为正整数")
+        if (isinstance(self.stream_epoch, bool)
+                or not isinstance(self.stream_epoch, int) or self.stream_epoch < 0):
+            raise ValueError("stream_epoch必须为非负整数")
+        parsed = []
+        for field in ("not_before", "expires_at"):
+            value = getattr(self, field)
+            if not isinstance(value, str):
+                raise ValueError(f"{field}必须为带时区的ISO-8601时间")
+            try:
+                instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                raise ValueError(f"{field}必须为带时区的ISO-8601时间") from None
+            if instant.tzinfo is None or instant.utcoffset() is None:
+                raise ValueError(f"{field}必须为带时区的ISO-8601时间")
+            parsed.append(instant)
+        if parsed[1] <= parsed[0]:
+            raise ValueError("expires_at必须晚于not_before")
+        if (not isinstance(self.approver_ids, tuple) or len(self.approver_ids) < 2
+                or any(not isinstance(x, str) or not x.strip() for x in self.approver_ids)
+                or len(set(self.approver_ids)) != len(self.approver_ids)):
+            raise ValueError("approver_ids必须是至少两个互不相同的身份标识")
+        if not isinstance(self.signature, bytes) or not 1 <= len(self.signature) <= 8192:
+            raise ValueError("signature必须为1至8192字节")
 
 
 class ReconciliationOnlyImporter:
