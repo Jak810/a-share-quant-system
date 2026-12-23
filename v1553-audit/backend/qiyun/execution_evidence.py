@@ -35,8 +35,11 @@ class ExecutionReport:
 
 
 class ExecutionReportVerifier(Protocol):
+    def is_source_authorized(self, account_id: str, source_id: str) -> bool:
+        """Resolve the source against an independently governed account trust registry."""
+
     def verify(self, report: ExecutionReport) -> bool:
-        """Verify broker/source identity, signature and canonical report body."""
+        """Verify broker identity/key, signature and canonical report body."""
 
 
 def _decimal(value: str, name: str, *, nonnegative: bool = False) -> Decimal:
@@ -127,6 +130,15 @@ def verify_execution_report(*, report: ExecutionReport, verifier: ExecutionRepor
     digest = execution_report_sha256(report)
     if report.content_sha256 != digest:
         raise ValueError("成交执行报告内容哈希不匹配")
+    source_authorizer = getattr(verifier, "is_source_authorized", None)
+    if not callable(source_authorizer):
+        raise PermissionError("缺少独立账户-成交来源信任注册表")
+    try:
+        source_accepted = source_authorizer(account_id, report.source_id)
+    except Exception as exc:
+        raise PermissionError("成交来源身份注册表查询异常") from exc
+    if source_accepted is not True:
+        raise PermissionError("成交报告来源未获该账户授权")
     try:
         accepted = verifier.verify(report)
     except Exception as exc:
