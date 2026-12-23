@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import json
+import sqlite3
 import tempfile
 import unittest
 
@@ -112,6 +114,49 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "artifact_sha256"):
             self.record(artifact_sha256="d" * 64)
         self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
+
+    def test_runner_wrapper_records_success_before_returning_result(self):
+        moments = iter((NOW - timedelta(minutes=1), NOW))
+        result = self.recorder.run_experiment(
+            "candidate-1", execute=lambda: {"sharpe": 1.1},
+            clock=lambda: next(moments), family_id="momentum",
+            experiment_id="runner-success", dataset_sha256=B,
+            dataset_cutoff=NOW - timedelta(hours=1), config_sha256=C,
+            artifact_sha256=H, created_by="runner-a",
+        )
+        self.assertEqual(result, {"sharpe": 1.1})
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+
+    def test_runner_wrapper_records_failure_then_reraises_original_exception(self):
+        moments = iter((NOW - timedelta(minutes=1), NOW))
+        def fail():
+            raise RuntimeError("synthetic runner failure")
+        with self.assertRaisesRegex(RuntimeError, "synthetic runner failure"):
+            self.recorder.run_experiment(
+                "candidate-1", execute=fail, clock=lambda: next(moments),
+                family_id="momentum", experiment_id="runner-failure",
+                dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+                config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            )
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        with sqlite3.connect(self.inventory.database) as db:
+            row = db.execute(
+                "SELECT canonical_json FROM experiment_inventory WHERE family_id=? AND experiment_id=?",
+                ("momentum", "runner-failure"),
+            ).fetchone()
+        self.assertEqual(json.loads(row[0])["outcome"], "FAILED")
+
+    def test_runner_wrapper_records_non_mapping_result_as_failed(self):
+        moments = iter((NOW - timedelta(minutes=1), NOW))
+        with self.assertRaisesRegex(TypeError, "失败结果已登记"):
+            self.recorder.run_experiment(
+                "candidate-1", execute=lambda: [1, 2, 3],
+                clock=lambda: next(moments), family_id="momentum",
+                experiment_id="runner-invalid-result", dataset_sha256=B,
+                dataset_cutoff=NOW - timedelta(hours=1), config_sha256=C,
+                artifact_sha256=H, created_by="runner-a",
+            )
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
 
     def test_invalid_time_or_outcome_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "outcome"):
