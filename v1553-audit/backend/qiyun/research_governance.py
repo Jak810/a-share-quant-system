@@ -244,12 +244,20 @@ class ResearchAdmissionLedger:
               *, now: datetime, ranking: RankedCandidate) -> str:
         if not isinstance(candidate, ResearchCandidate) or not isinstance(ranking, RankedCandidate):
             raise PermissionError("候选或排名证据类型无效")
-        if ranking.candidate_id != candidate.candidate_id or not ranking.eligible or ranking.executable:
+        if (ranking.candidate_id != candidate.candidate_id
+                or type(ranking.eligible) is not bool or ranking.eligible is not True
+                or type(ranking.executable) is not bool or ranking.executable is not False
+                or not isinstance(ranking.blockers, tuple)
+                or any(not isinstance(item, str) or not item for item in ranking.blockers)):
             raise PermissionError("候选未通过完整研究准入门槛")
         # A ranking object must not be reusable for a different revision of the
         # same candidate. Re-evaluate every candidate-local gate independently;
         # only the family-wide FDR adjustment is accepted from the family ranking.
-        if (ranking.pbo != candidate.pbo or ranking.oos_sharpe != candidate.oos_sharpe
+        if (isinstance(ranking.pbo, bool) or not isinstance(ranking.pbo, Real)
+                or isinstance(ranking.oos_sharpe, bool) or not isinstance(ranking.oos_sharpe, Real)
+                or not math.isfinite(float(ranking.pbo))
+                or not math.isfinite(float(ranking.oos_sharpe))
+                or ranking.pbo != candidate.pbo or ranking.oos_sharpe != candidate.oos_sharpe
                 or ranking.blockers or isinstance(ranking.adjusted_p_value, bool)
                 or not isinstance(ranking.adjusted_p_value, Real)
                 or not math.isfinite(float(ranking.adjusted_p_value))
