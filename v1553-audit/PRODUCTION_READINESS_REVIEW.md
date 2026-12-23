@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `ed6db36e65bb4a66c75285d4ac2008d4c81f1630` (documentation updated in later commits)  
+Reviewed implementation/test head: `f3ecfc6737d31925eb7f700ede918c2607f3afae` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -424,3 +424,12 @@ The generic recovery surface received two fail-closed improvements that do not r
 Latest acceptance-tested head: `ed6db36e65bb4a66c75285d4ac2008d4c81f1630`; 787 backend tests passed, and archive validation, compilation, wheel build/content checks, dependency consistency and vulnerability scanning passed.
 
 **Boundary:** these improvements do not implement broker evidence authentication, production key management, multi-host fencing, active fill recovery, UNKNOWN reservation resolution or account unlock. The importer remains disabled and production readiness remains blocked.
+
+
+## Additional global research input hardening — 2026-12-23
+
+The research intake and experiment queue now reject non-finite/non-positive timeout values and boolean/string lookalikes, reject ASCII control characters in discovery metadata, require canonical bounded tags, and fail runner results where `fold_count > observations`. Six new regression tests cover these boundaries.
+
+Validation at `f3ecfc6737d31925eb7f700ede918c2607f3afae`: 793 backend tests passed; archive validation, compilation, production wheel build/content checks, dependency consistency and vulnerability scanning passed.
+
+This does not certify the statistical correctness or independence of injected experiment runners, source data, or third-party strategy research. Research outputs remain non-executable and require human admission review.
