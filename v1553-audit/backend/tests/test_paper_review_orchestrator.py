@@ -10,7 +10,9 @@ from qiyun.paper_order_admission import PaperRiskAuthorization, PaperOrderAdmiss
 from qiyun.paper_review_orchestrator import (
     PaperReviewOrderOrchestrator, StrategyApproval,
 )
-from qiyun.pretrade_gate import REQUIRED_CHECKS, CheckStatus
+from qiyun.pretrade_gate import REQUIRED_CHECKS, CheckStatus, EvidenceCheck, build_pretrade_review
+from qiyun.integration import IntegratedCycle
+from qiyun.models import AuthorizationStage
 from qiyun.risk_budget import RiskBudgetLedger
 from qiyun.risk_revaluation import CentralRiskRevaluationService
 from qiyun.risk_controlled_orders import (
@@ -66,19 +68,24 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def make_cycle(self, status="READY_FOR_HUMAN_REVIEW"):
-        review = SimpleNamespace(
-            review_id="a" * 64,
-            status=status,
-            blockers=(),
-            checks=tuple((name, CheckStatus.DEFERRED.value if name in {"central_risk_budget", "exposure_ledgers"} else CheckStatus.PASS.value) for name in REQUIRED_CHECKS),
+        now = datetime.fromtimestamp(1000.0, timezone.utc)
+        checks = {
+            name: EvidenceCheck(
+                CheckStatus.DEFERRED if name in {"central_risk_budget", "exposure_ledgers"}
+                else CheckStatus.PASS,
+                "e" * 64, now)
+            for name in REQUIRED_CHECKS
+        }
+        review = build_pretrade_review(
             order_intent={"code": "600000.SH", "side": "buy",
-                          "shares": 100, "limit_price": 10.0, "reason": "approved setup"},
-        )
-        return SimpleNamespace(
-            status=status, review=review, blockers=(),
-            order_created=False, broker_authorized=False, stage=__import__("qiyun.models", fromlist=["AuthorizationStage"]).AuthorizationStage.PAPER,
-            risk_policy_sha256="d" * 64,
-        )
+                          "shares": 100, "limit_price": 10.0,
+                          "reason": "approved setup"},
+            checks=checks, stage=AuthorizationStage.PAPER, now=now)
+        if status == "BLOCKED":
+            review = replace(review, status="BLOCKED")
+        return IntegratedCycle(
+            status, object(), object(), review, (), (), False, False,
+            "PAPER-TEST", "1.0", "d" * 64, AuthorizationStage.PAPER)
 
     def make_approval(self, cycle, request, issued_at=990.0, expires_at=1100.0):
         review = cycle.review
@@ -163,8 +170,7 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
         self.assertEqual(len(self.admitted), 1)
 
     def test_policy_hash_must_be_present_and_well_formed(self):
-        cycle = self.make_cycle()
-        cycle.risk_policy_sha256 = "not-a-hash"
+        cycle = replace(self.make_cycle(), risk_policy_sha256="not-a-hash")
         with self.assertRaisesRegex(PermissionError, "SHA-256"):
             self.orchestrator.admit(cycle=cycle, approval=self.approval,
                                     order_request=self.request)
