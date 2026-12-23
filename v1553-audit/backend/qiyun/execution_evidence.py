@@ -55,9 +55,18 @@ class ExecutionReportVerifier(Protocol):
         """Atomically re-check current source/key trust and verify signed body."""
 
 
+def _canonical_text(value: object, name: str, *, limit: int = 256) -> str:
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or len(value) > limit
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{name}必须为规范化的非空字符串")
+    return value
+
+
 def _decimal(value: str, name: str, *, nonnegative: bool = False) -> Decimal:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{name}必须为十进制字符串")
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{name}必须为规范化十进制字符串")
     try:
         number = Decimal(value)
     except (InvalidOperation, ValueError) as exc:
@@ -110,10 +119,18 @@ def verify_execution_report(*, report: ExecutionReport, verifier: ExecutionRepor
         raise ValueError("成交执行报告类型无效")
     if verifier is None or not callable(getattr(verifier, "verify", None)):
         raise PermissionError("缺少独立成交执行报告验证器")
-    for field in ("account_id", "source_id", "broker_execution_id", "order_id", "instrument", "side", "nonce", "source_signature"):
-        value = getattr(report, field)
-        if not isinstance(value, str) or not value.strip() or len(value) > 256:
-            raise ValueError(f"成交执行报告字段无效:{field}")
+    for field in ("account_id", "source_id", "broker_execution_id", "order_id",
+                  "instrument", "side", "nonce", "source_signature"):
+        _canonical_text(getattr(report, field), f"成交执行报告字段:{field}")
+    for field, value in (("account_id", account_id), ("order_id", order_id),
+                         ("instrument", instrument), ("side", side)):
+        _canonical_text(value, f"待入账成交字段:{field}")
+    if (isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0):
+        raise ValueError("待入账成交数量必须为正整数")
+    if (report.signed_envelope is not None
+            and (not isinstance(report.signed_envelope, bytes)
+                 or not 1 <= len(report.signed_envelope) <= 65536)):
+        raise ValueError("signed_envelope必须为1至65536字节")
     if report.side not in {"BUY", "SELL"} or report.side != side:
         raise ValueError("成交执行方向与订单不一致")
     if (isinstance(report.source_sequence, bool) or not isinstance(report.source_sequence, int)
@@ -130,9 +147,13 @@ def verify_execution_report(*, report: ExecutionReport, verifier: ExecutionRepor
         raise ValueError("成交报告账户/订单/证券绑定不一致")
     if report.quantity != quantity or report.cumulative_filled_quantity != prior_cumulative_quantity + quantity:
         raise ValueError("成交报告本次数量或累计成交数量不一致")
-    if not isinstance(report.executed_at, datetime) or report.executed_at.tzinfo is None or report.executed_at.utcoffset() is None:
+    if (not isinstance(report.executed_at, datetime)
+            or report.executed_at.tzinfo is None or report.executed_at.utcoffset() is None):
         raise ValueError("成交报告执行时间必须带时区")
-    if report.executed_at != executed_at:
+    if (not isinstance(executed_at, datetime)
+            or executed_at.tzinfo is None or executed_at.utcoffset() is None):
+        raise ValueError("待入账成交执行时间必须带时区")
+    if report.executed_at.astimezone(timezone.utc) != executed_at.astimezone(timezone.utc):
         raise ValueError("成交报告执行时间与待入账成交不一致")
     if _decimal(report.price, "成交报告价格") != _decimal(str(price), "入账价格"):
         raise ValueError("成交报告价格与待入账成交不一致")
