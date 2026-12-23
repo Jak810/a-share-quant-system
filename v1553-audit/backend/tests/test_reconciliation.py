@@ -103,6 +103,45 @@ class ReconciliationTests(unittest.TestCase):
         self.assertTrue(result.locked)
         self.assertTrue(self.engine.is_locked("acct"))
 
+    def test_verifier_truthy_non_boolean_result_is_rejected_and_locks(self):
+        class TruthyVerifier:
+            def verify(self, **kwargs):
+                return 1
+
+        engine = ReconciliationEngine(
+            self.db, TruthyVerifier(),
+            required_sources={"ORDERS": "fixture-broker", "FILLS": "fixture-broker",
+                              "POSITIONS": "fixture-broker", "CASH": "fixture-broker"},
+        )
+        with self.assertRaisesRegex(ValueError, "账户已锁定"):
+            engine.import_report(
+                source_id="fixture-broker", account_id="acct", report_type="ORDERS",
+                as_of=self.as_of, sequence=1, payload={"orders": []}, signature="anything",
+            )
+        self.assertTrue(engine.is_locked("acct"))
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reconciliation_reports").fetchone()[0], 0)
+
+    def test_verifier_exception_fails_closed_and_locks(self):
+        class BrokenVerifier:
+            def verify(self, **kwargs):
+                raise RuntimeError("private verifier backend detail")
+
+        engine = ReconciliationEngine(
+            self.db, BrokenVerifier(),
+            required_sources={"ORDERS": "fixture-broker", "FILLS": "fixture-broker",
+                              "POSITIONS": "fixture-broker", "CASH": "fixture-broker"},
+        )
+        with self.assertRaisesRegex(ValueError, "账户已锁定") as raised:
+            engine.import_report(
+                source_id="fixture-broker", account_id="acct", report_type="ORDERS",
+                as_of=self.as_of, sequence=1, payload={"orders": []}, signature="anything",
+            )
+        self.assertNotIn("private verifier backend detail", str(raised.exception))
+        self.assertTrue(engine.is_locked("acct"))
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reconciliation_reports").fetchone()[0], 0)
+
     def test_bad_signature_locks_account_and_rejects_report(self):
         with self.assertRaisesRegex(ValueError, "签名/来源认证失败"):
             self.engine.import_report(source_id="fixture-broker", account_id="acct", report_type="ORDERS",
