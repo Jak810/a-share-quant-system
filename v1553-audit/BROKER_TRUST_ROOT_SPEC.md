@@ -162,3 +162,20 @@ Terminal order-status reports use a distinct ORDERS scope and verifier; they mus
 The lifecycle coordinator rechecks the trust snapshot after obtaining its write lock. It refuses to release reservations if the key was revoked while waiting for the lock. Its local evidence audit cross-checks the row against the append-only confirmation event, recomputes the envelope digest and validates receipt metadata. Audit mismatch locks the account. Historical PAPER reports without signed envelopes remain explicitly legacy evidence.
 
 The local audit detects persistence divergence; it does not independently establish broker truth, registry authenticity, trusted time or cryptographic key custody. Production requires an external trust service, KMS/HSM, trusted time and independently controlled WORM audit retention. The SQLite coordinator is not a distributed production execution service.
+
+
+## 14. Late execution report after authoritative cancellation
+
+An authenticated FILLS report received after an ORDERS cancellation has committed is a terminal-state contradiction and must enter quarantine; it must not be silently discarded or treated as an ordinary bookable fill. The local containment transaction must atomically:
+
+- Preserve the complete verified report evidence and its digest in the quarantine record.
+- Lock the affected account against new risk.
+- Re-hold the reservation's full uncommitted risk remainder across ACCOUNT, ASSET and STRATEGY scopes, without double-counting already committed risk.
+- Mark the reservation UNKNOWN so released budget capacity cannot be reused.
+- Append an immutable reconciliation event linking the report identity, order, reservation, re-held amount and reason.
+
+The order's terminal state is not rewritten to pretend the cancel never happened. Nor does quarantine claim that the report is the final broker position. Recovery requires independent broker ORDERS, FILLS, positions and cash reconciliation, a consistent cumulative-fill calculation, an auditable resolution record and a separately authorized account unlock. No ordinary fill ingestion or new order is allowed while the reconciliation lock remains set.
+
+For a cancel-vs-fill race, the SQLite write lock defines the local serialization point. If the fill transaction wins, the terminal cancel report must fail its state/cumulative-quantity checks. If the terminal cancel transaction wins, the subsequent authenticated fill must be quarantined and the uncommitted risk re-held. Both outcomes remain locked when a contradiction or terminal reconciliation condition exists; the test suite must assert each outcome's own budget invariant rather than assuming every race releases the reservation.
+
+This local SQLite mechanism is single-host containment only. It does not replace an external linearizable trust service, independent broker reconciliation, WORM evidence retention, or operational two-person unlock controls.
