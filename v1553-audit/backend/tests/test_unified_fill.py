@@ -569,6 +569,18 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertTrue(result["locked"])
         self.assertTrue(any("签名信封完整性" in item for item in result["differences"]))
 
+    def test_execution_identity_metadata_tampering_locks_account(self):
+        self.post(fill_id="identity-tamper-fill")
+        with self.c._session() as db:
+            db.execute("DROP TRIGGER execution_report_evidence_no_update")
+            db.execute("UPDATE execution_report_evidence SET source_id=? WHERE fill_id=?",
+                       ("substituted-source", "identity-tamper-fill"))
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("执行报告证据缺失或绑定不一致" in item
+                            for item in result["differences"]))
+
     def test_internal_audit_locks_account_when_execution_report_evidence_is_missing(self):
         self.post()
         with self.c._session() as db:
