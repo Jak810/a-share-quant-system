@@ -152,7 +152,7 @@ class UpdateRunStore:
 
 
 def sign_daily_update_snapshot(
-    report: DailyUpdateReport, *, dataset_id: str, schema_sha256: str,
+    report: DailyUpdateReport, *, dataset_id: str,
     retrieved_at: datetime, available_through: datetime, signer_key_id: str,
     signer: Callable[[str, bytes], str],
 ) -> SignedDatasetManifest:
@@ -169,7 +169,7 @@ def sign_daily_update_snapshot(
     unsigned = SignedDatasetManifest(
         provider_id=report.provider, dataset_id=dataset_id,
         snapshot_id=report.run_id, dataset_sha256=report.batch_sha256,
-        schema_sha256=schema_sha256, retrieved_at=retrieved_at,
+        schema_sha256=OHLCV_SCHEMA_SHA256, retrieved_at=retrieved_at,
         available_through=available_through, signer_key_id=signer_key_id,
         signature="signature-pending",
     )
@@ -179,7 +179,7 @@ def sign_daily_update_snapshot(
     return SignedDatasetManifest(
         provider_id=report.provider, dataset_id=dataset_id,
         snapshot_id=report.run_id, dataset_sha256=report.batch_sha256,
-        schema_sha256=schema_sha256, retrieved_at=retrieved_at,
+        schema_sha256=OHLCV_SCHEMA_SHA256, retrieved_at=retrieved_at,
         available_through=available_through, signer_key_id=signer_key_id,
         signature=signature,
     )
