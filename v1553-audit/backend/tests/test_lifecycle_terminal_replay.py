@@ -4,6 +4,7 @@ The verifier below is test-only and is not a production broker trust root.
 """
 from datetime import datetime, timezone
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -91,8 +92,6 @@ class TerminalReportReplayTests(unittest.TestCase):
             trusted.apply_authoritative_terminal_report(
                 order.order_id, status="CANCELLED", nonce="nonce-one", **common
             )
-            # A conflicting payload at the same source sequence must not be
-            # treated as a harmless duplicate or alter the already terminal order.
             with self.assertRaisesRegex(ValueError, "内容冲突"):
                 trusted.apply_authoritative_terminal_report(
                     order.order_id, status="REJECTED", nonce="nonce-two", **common
@@ -109,6 +108,50 @@ class TerminalReportReplayTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM lifecycle_authoritative_reports"
                 ).fetchone()[0], 1)
             self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 0)
+
+    def test_stale_terminal_report_is_fenced_by_newer_execution_stream_sequence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "cross-stream-sequence.sqlite3"
+            budget, ledger, trusted, reservation, order = self._fixture(db)
+            # Model an independently accepted execution report from the same
+            # broker source/account stream. This is a synthetic DB fixture,
+            # not a claim that a real broker feed has been authenticated.
+            with sqlite3.connect(db) as conn:
+                conn.execute(
+                    """CREATE TABLE execution_report_evidence (
+                        source_id TEXT NOT NULL,
+                        account_id TEXT NOT NULL,
+                        source_sequence INTEGER NOT NULL
+                    )"""
+                )
+                conn.execute(
+                    "INSERT INTO execution_report_evidence VALUES(?,?,?)",
+                    ("synthetic-source", "acct-replay", 8),
+                )
+            with self.assertRaisesRegex(ValueError, "序号倒退"):
+                trusted.apply_authoritative_terminal_report(
+                    order.order_id,
+                    source_id="synthetic-source",
+                    source_sequence=7,
+                    status="CANCELLED",
+                    cumulative_filled_quantity=0,
+                    as_of=datetime.now(timezone.utc).isoformat(),
+                    nonce="stale-terminal-nonce",
+                    signature="synthetic-signature",
+                )
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 30)
+            with ledger._session() as conn:
+                lock = conn.execute(
+                    "SELECT locked,reason FROM reconciliation_locks WHERE account_id=?",
+                    ("acct-replay",),
+                ).fetchone()
+                self.assertEqual(lock["locked"], 1)
+                self.assertIn("序号倒退", lock["reason"])
+                self.assertEqual(
+                    conn.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0],
+                    0,
+                )
 
 
 if __name__ == "__main__":
