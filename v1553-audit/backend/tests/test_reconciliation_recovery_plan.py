@@ -191,6 +191,21 @@ class RecoveryPlanTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             first.reject_commit_attempt()
 
+    def test_commit_manifest_preview_is_recursively_immutable(self):
+        from dataclasses import replace
+        plan = replace(
+            self.plan(),
+            ledger_impact_preview={"nested": {"values": [1, 2]}},
+        )
+        proposal = build_recovery_commit_proposal(plan)
+        with self.assertRaises(TypeError):
+            proposal.preview["new"] = "tampered"
+        with self.assertRaises(TypeError):
+            proposal.preview["nested"]["new"] = "tampered"
+        with self.assertRaises(AttributeError):
+            proposal.preview["nested"]["values"].append(3)
+        self.assertEqual(proposal.preview["nested"]["values"], (1, 2))
+
     def test_commit_manifest_rejects_an_executable_or_malformed_plan(self):
         from dataclasses import replace
         plan = self.plan()
