@@ -930,6 +930,42 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM execution_report_evidence"
             ).fetchone()[0], 0)
 
+    def test_account_audit_detects_cross_stream_source_sequence_reuse(self):
+        self.post()
+        with self.c._session() as db:
+            evidence = db.execute(
+                "SELECT source_id,source_sequence,cumulative_filled_quantity FROM execution_report_evidence WHERE order_id=?",
+                (self.order.order_id,),
+            ).fetchone()
+            report_id = "cross-stream-duplicate-sequence"
+            payload_sha = "b" * 64
+            db.execute(
+                """INSERT INTO lifecycle_authoritative_reports(
+                    report_id,order_id,account_id,source_id,source_sequence,status,
+                    cumulative_filled_quantity,as_of,nonce,payload_sha256,signature
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (report_id, self.order.order_id, "acct", evidence["source_id"],
+                 evidence["source_sequence"], "CANCELLED",
+                 evidence["cumulative_filled_quantity"], self.when.isoformat(),
+                 "cross-stream-terminal-nonce", payload_sha, "test-signature"),
+            )
+            db.execute(
+                """INSERT INTO lifecycle_events(
+                    order_id,account_id,event_type,event_key,payload
+                ) VALUES(?,?,?,?,?)""",
+                (self.order.order_id, "acct", "AUTHORITATIVE_TERMINAL_CONFIRMED",
+                 report_id, json.dumps({
+                     "status": "CANCELLED", "source_id": evidence["source_id"],
+                     "source_sequence": evidence["source_sequence"],
+                     "cumulative_filled_quantity": evidence["cumulative_filled_quantity"],
+                     "report_sha256": payload_sha,
+                 }, sort_keys=True, separators=(",", ":"))),
+            )
+        audit = self.c.audit_account("acct")
+        self.assertEqual(audit["status"], "MISMATCH")
+        self.assertTrue(audit["locked"])
+        self.assertTrue(any("券商跨报告流序号重复" in item for item in audit["differences"]))
+
     def test_mismatched_accounting_account_rolls_back(self):
         # Existing order account cannot be silently posted to a different account.
         with self.c._session() as db:
