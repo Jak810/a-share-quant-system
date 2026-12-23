@@ -274,6 +274,16 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(
             done.result["dataset_provenance_manifest"]["provider_id"], "provider-a"
         )
+        recovered_manifest = recorder.dataset_provenance_for_candidate(
+            "candidate-queue",
+            verifier=self.queue.dataset_provenance_verifier,
+            trusted_providers=frozenset({"provider-a"}),
+            as_of=NOW,
+        )
+        self.assertEqual(
+            recovered_manifest.manifest_sha256,
+            self.signed_provenance().manifest_sha256,
+        )
 
     def test_recorded_queue_rejects_dataset_without_signed_provenance_before_execution(self):
         recorder = self._experiment_recorder()
@@ -344,6 +354,13 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(execution_context["dataset_provenance_provider_id"], "provider-a")
         self.assertEqual(execution_context["dataset_provenance_signature"], "trusted-signature")
         self.assertEqual(len(execution_context["dataset_provenance_manifest_sha256"]), 64)
+        recovered_manifest = recorder.dataset_provenance_for_candidate(
+            "candidate-queue",
+            verifier=self.queue.dataset_provenance_verifier,
+            trusted_providers=frozenset({"provider-a"}),
+            as_of=NOW,
+        )
+        self.assertEqual(recovered_manifest.signature, "trusted-signature")
 
     def test_empty_queue_returns_none(self):
         self.assertIsNone(self.queue.run_one(worker_id='worker', runner=lambda **_: {}, now=NOW))
