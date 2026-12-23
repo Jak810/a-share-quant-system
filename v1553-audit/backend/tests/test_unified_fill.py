@@ -729,6 +729,34 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(result["counts"]["unresolved_quarantine"], 1)
         self.assertTrue(any("未解决的隔离成交证据" in item for item in result["differences"]))
 
+    def test_quarantine_evidence_cannot_be_updated_or_deleted(self):
+        import sqlite3
+        with self.c._session() as db:
+            db.execute(
+                """INSERT INTO execution_report_quarantine
+                   (fill_id,account_id,order_id,source_id,broker_execution_id,
+                    source_sequence,cumulative_filled_quantity,report_sha256,reason)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                ("immutable-late-fill", "acct", self.order.order_id, "broker-source",
+                 "broker-exec-immutable", 18, 100, "c" * 64, "immutable evidence test"),
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "UPDATE execution_report_quarantine SET reason='overwritten' WHERE fill_id=?",
+                    ("immutable-late-fill",),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "DELETE FROM execution_report_quarantine WHERE fill_id=?",
+                    ("immutable-late-fill",),
+                )
+            row = db.execute(
+                "SELECT reason,report_sha256 FROM execution_report_quarantine WHERE fill_id=?",
+                ("immutable-late-fill",),
+            ).fetchone()
+            self.assertEqual(row["reason"], "immutable evidence test")
+            self.assertEqual(row["report_sha256"], "c" * 64)
+
     def test_fill_persists_immutable_portfolio_risk_evidence(self):
         self.post()
         with self.c._session() as db:
