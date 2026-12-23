@@ -155,6 +155,16 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM lifecycle_authoritative_reports"
                 ).fetchone()[0], 0)
 
+    def test_terminal_source_sequence_must_be_positive_integer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, budget, ledger, order = self._setup(tmp)
+            for invalid in (0, True, -1):
+                with self.subTest(source_sequence=invalid), self.assertRaisesRegex(
+                        ValueError, "source_sequence必须为正整数"):
+                    self._apply(ledger, order, seq=invalid, nonce="invalid-sequence-" + str(invalid))
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+
     def test_missing_or_invalid_verifier_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             db, _, _, order = self._setup(tmp)
