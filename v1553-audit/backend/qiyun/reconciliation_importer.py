@@ -21,8 +21,12 @@ from datetime import datetime, timezone
 
 
 def _required_text(value: object, field: str, *, max_length: int = 256) -> None:
-    if not isinstance(value, str) or not value.strip() or len(value) > max_length:
-        raise ValueError(f"{field}必须为非空字符串且长度不超过{max_length}")
+    if (not isinstance(value, str) or not value or not value.strip()
+            or len(value) > max_length or value != value.strip()
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(
+            f"{field}必须为无首尾空白、无控制字符的非空字符串且长度不超过{max_length}"
+        )
 
 
 def _parse_aware(value: object, field: str) -> datetime:
@@ -102,9 +106,16 @@ class ReconciliationAuthorizationEnvelope:
         if end <= start:
             raise ValueError("expires_at必须晚于not_before")
         if (not isinstance(self.approver_ids, tuple) or len(self.approver_ids) < 2
-                or any(not isinstance(x, str) or not x.strip() for x in self.approver_ids)
+                or any(
+                    not isinstance(x, str) or not x or not x.strip()
+                    or x != x.strip() or len(x) > 256
+                    or any(ord(char) < 32 or ord(char) == 127 for char in x)
+                    for x in self.approver_ids
+                )
                 or len(set(self.approver_ids)) != len(self.approver_ids)):
-            raise ValueError("approver_ids必须是至少两个互不相同的身份标识")
+            raise ValueError(
+                "approver_ids必须是至少两个互不相同且规范化的身份标识"
+            )
         if not isinstance(self.signature, bytes) or not 1 <= len(self.signature) <= 8192:
             raise ValueError("signature必须为1至8192字节")
 
