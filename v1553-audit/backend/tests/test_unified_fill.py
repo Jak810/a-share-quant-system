@@ -598,6 +598,25 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 100)
         self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
 
+    def test_reconciliation_lock_blocks_normal_fill_ingestion(self):
+        with self.c._session() as db:
+            db.execute(
+                """INSERT INTO reconciliation_locks(account_id,locked,reason)
+                   VALUES('acct',1,'unresolved broker cumulative-fill mismatch')
+                   ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason"""
+            )
+        with self.assertRaisesRegex(RuntimeError, "一致性审计锁定"):
+            self.post()
+        self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 0)
+        self.assertEqual(self.c.accounting.snapshot("acct").positions, {})
+        with self.c._session() as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM execution_report_evidence"
+            ).fetchone()[0], 0)
+            self.assertEqual(db.execute(
+                "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+            ).fetchone()[0], 1)
+
     def test_fill_sequence_is_fenced_by_newer_terminal_report(self):
         with self.c._session() as db:
             db.execute(
