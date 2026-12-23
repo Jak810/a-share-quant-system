@@ -1,0 +1,167 @@
+"""PAPER-only bridge from integrated human review to controlled order admission.
+
+This module does not create an approval authority. The host must inject an
+independent verifier backed by authenticated identities and protected signing
+keys. Approval nonces are durably consumed before order admission; a crash may
+burn an approval, but can never make it replayable. Only PAPER is supported.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import math
+import sqlite3
+import time
+from typing import Mapping, Protocol
+
+from .paper_order_admission import PaperOrderAdmissionService, PaperRiskAuthorization
+
+
+@dataclass(frozen=True)
+class StrategyApproval:
+    issuer_id: str
+    issuer_role: str
+    issued_at: float
+    expires_at: float
+    nonce: str
+    payload: Mapping[str, object]
+    signature: str
+
+
+class StrategyApprovalVerifier(Protocol):
+    def verify(self, *, issuer_id: str, issuer_role: str,
+               canonical_payload: bytes, signature: str) -> bool:
+        """Verify signature and issuer role against an independently governed trust store."""
+
+
+@dataclass(frozen=True)
+class PaperOrchestrationResult:
+    authorization: PaperRiskAuthorization
+    review_id: str
+    approval_digest: str
+
+
+class PaperReviewOrderOrchestrator:
+    """Require a signed, scoped human approval before the existing PAPER gate."""
+
+    def __init__(self, admission: PaperOrderAdmissionService, *,
+                 approval_verifier: StrategyApprovalVerifier,
+                 clock=time.time, timeout: float = 10.0):
+        if not isinstance(admission, PaperOrderAdmissionService):
+            raise ValueError("必须注入受控PAPER准入服务")
+        if not callable(getattr(approval_verifier, "verify", None)):
+            raise ValueError("必须注入独立策略审批签名验证器")
+        self.admission = admission
+        self.verifier = approval_verifier
+        self.clock = clock
+        self.timeout = timeout
+        with sqlite3.connect(self.admission.database, timeout=timeout) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS paper_strategy_approval_nonces(
+                issuer_id TEXT NOT NULL, nonce TEXT NOT NULL,
+                approval_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL,
+                PRIMARY KEY(issuer_id, nonce))""")
+            db.commit()
+
+    @staticmethod
+    def _canonical(payload: Mapping[str, object]) -> bytes:
+        return json.dumps(dict(payload), sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+    @staticmethod
+    def _required_review(cycle) -> tuple[str, str]:
+        if getattr(cycle, "status", None) != "READY_FOR_HUMAN_REVIEW":
+            raise PermissionError("集成审查未达到READY_FOR_HUMAN_REVIEW")
+        review = getattr(cycle, "review", None)
+        if review is None or getattr(review, "status", None) != "READY_FOR_HUMAN_REVIEW":
+            raise PermissionError("缺少通过的预交易人工审查记录")
+        if getattr(cycle, "order_created", True) is not False:
+            raise PermissionError("研究审查层不得创建订单")
+        if getattr(cycle, "broker_authorized", True) is not False:
+            raise PermissionError("研究审查层不得授予券商权限")
+        checks = dict(getattr(review, "checks", ()))
+        from .pretrade_gate import REQUIRED_CHECKS, CheckStatus
+        if any(checks.get(name) != CheckStatus.PASS.value for name in REQUIRED_CHECKS):
+            raise PermissionError("预交易审查必需检查项未全部通过")
+        blockers = tuple(getattr(review, "blockers", ()))
+        if blockers or tuple(getattr(cycle, "blockers", ())):
+            raise PermissionError("集成审查仍存在阻断项")
+        review_id = getattr(review, "review_id", None)
+        if not isinstance(review_id, str) or len(review_id) != 64:
+            raise PermissionError("预交易审查标识无效")
+        return review_id, str(getattr(cycle, "risk_policy_sha256", "") or "")
+
+    def admit(self, *, cycle, approval: StrategyApproval, order_request: Mapping[str, object],
+              environment: str = "PAPER") -> PaperOrchestrationResult:
+        if environment != "PAPER":
+            raise PermissionError("统一编排器仅允许PAPER；MANUAL_LIVE/PRODUCTION永久拒绝")
+        review_id, policy_hash = self._required_review(cycle)
+        if not isinstance(approval, StrategyApproval):
+            raise PermissionError("缺少可信策略人工审批记录")
+        now = float(self.clock())
+        if not math.isfinite(now) or not math.isfinite(approval.issued_at) or not math.isfinite(approval.expires_at):
+            raise PermissionError("审批时间戳无效")
+        if approval.issued_at > now + 5 or approval.expires_at <= now or approval.expires_at <= approval.issued_at:
+            raise PermissionError("策略审批尚未生效或已过期")
+        if not approval.issuer_id.strip() or approval.issuer_role != "STRATEGY_APPROVER":
+            raise PermissionError("审批人身份或角色无效")
+        if not approval.nonce.strip() or not approval.signature:
+            raise PermissionError("审批nonce或数字签名缺失")
+
+        req = dict(order_request)
+        binding = {
+            "environment": "PAPER",
+            "review_id": review_id,
+            "risk_policy_sha256": policy_hash,
+            "account_id": req.get("account_id"),
+            "strategy_id": req.get("strategy_id"),
+            "asset_type": req.get("asset_type"),
+            "instrument": req.get("instrument"),
+            "side": req.get("side"),
+            "quantity": req.get("quantity"),
+            "price": str(req.get("price")),
+            "stop_price": str(req.get("stop_price")),
+            "snapshot_sha256": getattr(req.get("snapshot"), "content_sha256", None),
+            "issuer_id": approval.issuer_id,
+            "issuer_role": approval.issuer_role,
+            "issued_at": approval.issued_at,
+            "expires_at": approval.expires_at,
+            "nonce": approval.nonce,
+        }
+        payload_bytes = self._canonical(dict(approval.payload))
+        expected_bytes = self._canonical(binding)
+        if payload_bytes != expected_bytes:
+            raise PermissionError("人工审批签名载荷与审查/账户/策略/订单/风险政策不一致")
+        digest = sha256(payload_bytes).hexdigest()
+        try:
+            verified = self.verifier.verify(
+                issuer_id=approval.issuer_id, issuer_role=approval.issuer_role,
+                canonical_payload=payload_bytes, signature=approval.signature)
+        except Exception as exc:
+            raise PermissionError("人工审批签名验证异常") from exc
+        if verified is not True:
+            raise PermissionError("人工审批签名或审批人授权验证失败")
+
+        # Burn the approval nonce durably before entering the existing atomic
+        # risk/order admission. A crash between these steps fails closed.
+        db = sqlite3.connect(self.admission.database, timeout=self.timeout,
+                             isolation_level=None)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""INSERT INTO paper_strategy_approval_nonces
+                (issuer_id, nonce, approval_sha256, consumed_at) VALUES(?,?,?,?)""",
+                (approval.issuer_id, approval.nonce, digest, now))
+            db.commit()
+        except sqlite3.IntegrityError as exc:
+            if db.in_transaction:
+                db.rollback()
+            raise PermissionError("人工审批nonce已使用，拒绝重放") from exc
+        except Exception:
+            if db.in_transaction:
+                db.rollback()
+            raise
+        finally:
+            db.close()
+
+        authorization = self.admission.admit(**req)
+        return PaperOrchestrationResult(authorization, review_id, digest)
