@@ -71,7 +71,7 @@ The disabled reconciliation importer scaffold has tests for:
 
 The envelope validator is not a cryptographic verifier. It does not authenticate the signature, establish approver identity, consume a nonce in durable storage, validate broker epoch authority, or authorize a ledger write. The importer remains permanently disabled in this release and rejects every import and unlock attempt.
 
-## 4. Reconciliation trust-boundary contracts — not an enabled importer
+## 5. Reconciliation trust-boundary contracts — not an enabled importer
 
 The repository now defines separate interfaces for:
 - independent authorization-signature verification over canonical, signature-excluded envelope bytes, including both approver IDs;
@@ -82,13 +82,13 @@ The repository now defines separate interfaces for:
 
 These are contract primitives and local reference adapters only. They are not KMS/HSM trust roots, an authenticated identity provider, broker-native cryptography, WORM/object-lock storage, or multi-host consensus. The importer remains disabled and does not invoke these interfaces to post a fill or unlock an account.
 
-## 5. Crash recovery and multi-process serialization
+## 6. Crash recovery and multi-process serialization
 
 - Concurrent acknowledgement racing UNKNOWN is tested; UNKNOWN must freeze the reservation and create one freeze event.
 - A process is terminated with an IMMEDIATE multi-ledger SQLite transaction open before COMMIT; after restart, order, reservation, budget and accounting books must all reflect the pre-transaction state.
 - These tests demonstrate local SQLite transaction recovery and selected process races only. They do not prove host-loss recovery, network partition safety, distributed leader fencing or production database HA.
 
-## 6. Remaining acceptance gates
+## 7. Remaining acceptance gates
 
 Before production use, separate implementation and independent acceptance are still required for:
 - broker-native signed evidence and production trust roots;
