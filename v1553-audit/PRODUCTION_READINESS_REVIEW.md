@@ -610,3 +610,17 @@ Verification at this exact source head:
 This does not independently prove that the caller's multiple-testing family attestation is complete or authenticate the underlying data/research source. It grants no execution rights.
 
 Unchanged production blockers: atomic missing/late-fill recovery coordinator; production broker trust and authenticated human identity; KMS/HSM and WORM; multi-host transaction fencing/HA; independently reviewed full-account reconciliation and separate dual-control unlock; approved domestic broker sandbox and real-time market-data validation. PAPER mode and the live trading gate remain closed.
+
+
+
+## Strict research ranking evidence typing — 2026-12-23
+
+Source head `96a792b168bd383da66f4ca7bdf5110f21f912c6` adds literal-boolean checks for ranking eligibility/executability, tuple/string validation for blockers, and finite non-boolean numeric validation for PBO, out-of-sample Sharpe and adjusted p-value. Two regression tests were added.
+
+Current-head validation:
+- Push security/acceptance #51362171857: SUCCESS; 858 backend tests passed.
+- Pull-request security/acceptance #51362178721: SUCCESS.
+- Push archive validation #51362172034 and PR archive validation #51362178729: SUCCESS.
+- Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel verification: PASS; no known vulnerabilities reported.
+
+This is research-admission input hardening only. It does not prove the completeness of a strategy-family multiple-testing manifest or authenticate external research data. No execution permission is granted. The recovery importer remains disabled; broker trust, KMS/HSM, WORM, multi-host fencing/HA and independent production release approval remain blockers.
