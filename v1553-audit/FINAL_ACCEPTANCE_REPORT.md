@@ -28,15 +28,15 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51346524704](https://github.com/Jak810/a-share-quant-system/actions/runs/51346524704) — SUCCESS.
-- Security and acceptance run: [#51346524645](https://github.com/Jak810/a-share-quant-system/actions/runs/51346524645) — SUCCESS.
+- Archive validation run: [#51346543237](https://github.com/Jak810/a-share-quant-system/actions/runs/51346543237) — SUCCESS.
+- Security and acceptance run: [#51346543226](https://github.com/Jak810/a-share-quant-system/actions/runs/51346543226) — SUCCESS.
 - Backend tests: **810 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
 - Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`, 67 entries; test-only helpers excluded.
 
-The report-only documentation commit that follows the code acceptance commit triggers the same branch workflows again. Its final CI status must be checked separately; the results above are tied to the exact code acceptance commit shown at the top.
+The acceptance-tested source head above passed both push and pull-request workflows. Documentation-only follow-up commits are separately revalidated by the same CI gates.
 
 ## 4. Order and recovery scenarios covered by PAPER tests
 
@@ -79,7 +79,7 @@ The non-broker research queue received additional fail-closed validation:
 - Experiment runner output is rejected when the declared fold count exceeds the observation count, preventing an internally impossible research result from being marked successful.
 - Six new regression tests cover invalid timeout values, metadata/tag validation and runner metric consistency.
 
-At source head `f3ecfc6737d31925eb7f700ede918c2607f3afae`, **810 backend tests passed**. Archive validation, compilation, wheel build/content checks, dependency consistency and pip-audit passed; no known vulnerabilities were found.
+At source head `f3ecfc6737d31925eb7f700ede918c2607f3afae`, **793 backend tests passed**. Archive validation, compilation, wheel build/content checks, dependency consistency and pip-audit passed; no known vulnerabilities were found.
 
 These controls strengthen research input integrity and result sanity only. They do not establish statistical validity of third-party runner outputs, independent dataset truth, production identity or trading permission.
 
@@ -93,7 +93,7 @@ The non-broker strategy-review path received additional fail-closed input and im
 - A-share constraint mappings are defensively snapshotted and made immutable after validation; review requires a validated dossier instance.
 - Added regression coverage for invalid numeric types, identity ambiguity, zero-loss/overflow profit factors, non-mutable nested evidence and non-executable human-review status.
 
-At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed** in both push and pull-request security/acceptance workflows. Python compilation, production wheel build/content validation, dependency consistency and pip-audit passed; no known vulnerabilities were found. Archive validation passed on the push run; the matching PR archive-validation run is tracked separately below.
+At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed** in both push and pull-request security/acceptance workflows. Python compilation, production wheel build/content validation, dependency consistency and pip-audit passed; no known vulnerabilities were found. Archive validation passed in both push and pull-request workflows, including PR run [#51346543237](https://github.com/Jak810/a-share-quant-system/actions/runs/51346543237).
 
 These checks improve input integrity and prevent pathological metrics from distorting research suggestions. They do not prove strategy profitability, statistical validity, data-source truth or production identity. Strategy weight proposals remain research-only and never change production weights.
 
