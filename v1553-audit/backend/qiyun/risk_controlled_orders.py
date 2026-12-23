@@ -180,16 +180,33 @@ class RiskControlledOrderCoordinator:
             if not isinstance(_paper_approval_binding, Mapping):
                 raise ValueError("人工审批绑定必须为映射")
             required_approval_fields = {
-                "review_id", "approval_digest", "issuer_id", "issuer_role",
-                "strategy_version", "strategy_artifact_sha256", "issued_at",
-                "expires_at", "nonce",
+                "review_id", "approval_digest", "approval_signature_sha256",
+                "issuer_id", "issuer_role", "strategy_version",
+                "strategy_artifact_sha256", "issued_at", "expires_at", "nonce",
             }
             if not required_approval_fields.issubset(_paper_approval_binding):
                 raise PermissionError("PAPER订单缺少完整人工审批绑定")
             if any(not isinstance(_paper_approval_binding[key], str) or not _paper_approval_binding[key]
-                   for key in ("review_id", "approval_digest", "issuer_id", "issuer_role",
-                               "strategy_version", "strategy_artifact_sha256", "nonce")):
+                   for key in ("review_id", "approval_digest", "approval_signature_sha256",
+                               "issuer_id", "issuer_role", "strategy_version",
+                               "strategy_artifact_sha256", "nonce")):
                 raise PermissionError("PAPER人工审批绑定字段无效")
+            for key in ("review_id", "approval_digest", "approval_signature_sha256",
+                        "strategy_artifact_sha256"):
+                value = _paper_approval_binding[key]
+                if len(value) != 64:
+                    raise PermissionError("PAPER人工审批摘要必须为SHA-256")
+                try:
+                    int(value, 16)
+                except ValueError as exc:
+                    raise PermissionError("PAPER人工审批摘要必须为SHA-256") from exc
+            issued_at = _paper_approval_binding["issued_at"]
+            expires_at = _paper_approval_binding["expires_at"]
+            if (isinstance(issued_at, bool) or not isinstance(issued_at, (int, float))
+                    or isinstance(expires_at, bool) or not isinstance(expires_at, (int, float))
+                    or not math.isfinite(float(issued_at)) or not math.isfinite(float(expires_at))
+                    or expires_at <= issued_at):
+                raise PermissionError("PAPER人工审批有效期无效")
         account_id = _identity(account_id, "account_id")
         strategy_id = _identity(strategy_id, "strategy_id")
         idem = _identity(reservation_idempotency_key, "reservation_idempotency_key")
@@ -311,6 +328,23 @@ class RiskControlledOrderCoordinator:
                     or tx_age > self.max_snapshot_age_seconds):
                 db.rollback()
                 raise ValueError("账户快照在事务提交前已过期或系统时钟异常，拒绝创建订单")
+            if _paper_approval_binding is not None:
+                if (tx_now < float(_paper_approval_binding["issued_at"]) - 5
+                        or tx_now >= float(_paper_approval_binding["expires_at"])):
+                    db.rollback()
+                    raise PermissionError("人工审批在订单事务内尚未生效或已过期")
+                try:
+                    approval_nonce = db.execute(
+                        """SELECT approval_sha256 FROM paper_strategy_approval_nonces
+                           WHERE issuer_id=? AND nonce=?""",
+                        (_paper_approval_binding["issuer_id"], _paper_approval_binding["nonce"])).fetchone()
+                except sqlite3.Error as exc:
+                    db.rollback()
+                    raise PermissionError("缺少持久化人工审批nonce记录") from exc
+                if (approval_nonce is None
+                        or approval_nonce["approval_sha256"] != _paper_approval_binding["approval_digest"]):
+                    db.rollback()
+                    raise PermissionError("订单事务内人工审批nonce或摘要记录不匹配")
             try:
                 tx_verified = self.snapshot_verifier.verify(snapshot)
             except Exception as exc:
