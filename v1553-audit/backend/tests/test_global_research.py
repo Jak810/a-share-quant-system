@@ -144,6 +144,56 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(len(claimed['payload']['lease_token_sha256']), 64)
         self.assertTrue(claimed['payload']['lease_until'])
 
+    def test_signed_dataset_provenance_rejects_untrusted_signature(self):
+        invalid = SignedDatasetManifest(
+            provider_id="provider-a", dataset_id="cn-a-share-daily-v1",
+            snapshot_id="snapshot-invalid", dataset_sha256=H,
+            schema_sha256="b" * 64, retrieved_at=NOW,
+            available_through=NOW - timedelta(days=1),
+            signer_key_id="provider-key-1", signature="tampered-signature",
+        )
+        with self.assertRaisesRegex(PermissionError, "签名数据来源清单验证失败"):
+            self.queue.enqueue(
+                job_id="job-invalid-provenance", candidate_id="alg",
+                dataset=self.manifest(provenance_manifest=invalid),
+                config={"x": 1}, seed=1, created_at=NOW,
+            )
+
+    def test_dataset_provenance_must_bind_dataset_id_and_content_hash(self):
+        wrong_id = SignedDatasetManifest(
+            provider_id="provider-a", dataset_id="different-dataset",
+            snapshot_id="snapshot-1", dataset_sha256=H,
+            schema_sha256="b" * 64, retrieved_at=NOW,
+            available_through=NOW - timedelta(days=1),
+            signer_key_id="provider-key-1", signature="trusted-signature",
+        )
+        with self.assertRaisesRegex(ValueError, "数据集ID"):
+            self.manifest(provenance_manifest=wrong_id)
+        wrong_hash = SignedDatasetManifest(
+            provider_id="provider-a", dataset_id="cn-a-share-daily-v1",
+            snapshot_id="snapshot-2", dataset_sha256="c" * 64,
+            schema_sha256="b" * 64, retrieved_at=NOW,
+            available_through=NOW - timedelta(days=1),
+            signer_key_id="provider-key-1", signature="trusted-signature",
+        )
+        with self.assertRaisesRegex(ValueError, "内容摘要"):
+            self.manifest(provenance_manifest=wrong_hash)
+
+    def test_queued_dataset_identity_and_signed_evidence_are_immutable(self):
+        self.queue.enqueue(
+            job_id="job-immutable", candidate_id="alg",
+            dataset=self.manifest(provenance_manifest=self.signed_provenance()),
+            config={"x": 1}, seed=1, created_at=NOW,
+        )
+        with sqlite3.connect(self.db) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute(
+                    "UPDATE research_jobs SET dataset_json=? WHERE job_id=?",
+                    ('{}', "job-immutable"),
+                )
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("DELETE FROM research_jobs WHERE job_id=?", ("job-immutable",))
+
     def test_runner_provenance_mismatch_fails_closed(self):
         self.queue.enqueue(job_id='job-2', candidate_id='alg-2', dataset=self.manifest(),
             config={'x': 2}, seed=7, created_at=NOW)
