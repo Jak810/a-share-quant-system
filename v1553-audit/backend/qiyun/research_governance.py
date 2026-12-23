@@ -232,9 +232,10 @@ def verify_runner_quiescence_attestation(
 class ExperimentFamilyAttestation:
     """Externally signed claim about a complete, immutable experiment inventory.
 
-    inventory_sha256 must cover every experiment in the predeclared family,
-    including failed, abandoned and excluded runs. The injected verifier must
-    authenticate the signer and signature over canonical_payload().
+    inventory_sha256 covers every experiment in the predeclared family,
+    including failed, abandoned and excluded runs. runner_barrier_sha256 binds
+    a separately signed zero-active-run proof from the runner controller. The
+    injected verifier authenticates the family signer over canonical_payload().
     """
     family_id: str
     inventory_sha256: str
@@ -336,10 +337,12 @@ def attest_sealed_experiment_family(
     signer_id: str, signer: Callable[..., str], issued_at: datetime,
     expires_at: datetime,
 ) -> ExperimentFamilyAttestation:
-    """Sign only after the sealed inventory matches completed algorithm trials.
+    """Sign only after parity and an independently signed zero-active-run barrier.
 
-    The parity check is point-in-time across two SQLite stores; the caller must
-    still quiesce upstream runners and obtain an independent inventory barrier.
+    The runner-controller proof must bind this exact sealed inventory digest and
+    count. The parity check remains point-in-time across two SQLite stores; this
+    barrier does not independently prove that an upstream runner reported every
+    trial, and its runner inventory must be governed by the external controller.
     """
     if (not isinstance(registry, AppendOnlyExperimentRegistry)
             or not isinstance(recorder, ResearchExperimentRecorder)
