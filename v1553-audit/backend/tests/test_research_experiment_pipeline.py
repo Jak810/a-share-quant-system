@@ -80,7 +80,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
 
     def test_conflicting_retry_cannot_overwrite_inventory(self):
         self.record()
-        with self.assertRaises(ExperimentInventorySyncError):
+        with self.assertRaisesRegex(ValueError, "experiment_id幂等冲突"):
             self.record(outcome="FAILED")
         self.assertEqual(self.inventory.seal("family-1", now=NOW).experiment_count, 1)
 
