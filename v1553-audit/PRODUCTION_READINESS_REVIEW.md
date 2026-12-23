@@ -122,3 +122,13 @@ The queue is still not automatically synchronized with the separate algorithm/fa
 Exact source head `cbb8e518b10e5b9654dde0d0d0bfbf7be1eea4c0`: push and PR security/acceptance both passed **902 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit, compileall and production wheel checks passed.
 
 Remaining limitations: the integration is opt-in, not universal; all other runners/search paths have not been migrated. Lease expiry is a fencing boundary, not proof of process death. External process-liveness authority is still required for ABANDONED recovery. The two registries are separate SQLite databases, so no cross-database atomicity is claimed. Independent upstream inventory completeness, signer/key governance and multi-host HA/fencing remain blockers. No strategy execution rights are created.
+
+## Signed dataset provenance in recorded research queue runs — 2026-12-24
+
+The global research queue now persists an optional signed provider manifest on `DatasetManifest`. The manifest binds provider/dataset/snapshot IDs, dataset and schema hashes, retrieval/availability timestamps, signer key ID and signature. An explicitly configured verifier and trusted-provider allowlist are required whenever a manifest is supplied. For queue runs using `ResearchExperimentRecorder`, a signed manifest is mandatory and is verified both at enqueue and again immediately before runner execution. Dataset ID, content digest and point-in-time cutoff must match. The manifest and its digest are retained in immutable job evidence, enqueue events and experiment start/result evidence.
+
+Research job identity and dataset/config/seed metadata are protected from direct SQL mutation; job rows cannot be deleted. Old jobs without provenance preserve their canonical serialization and idempotent enqueue behavior, but cannot enter the recorded family-inventory path.
+
+Exact source head `fbbe9a899779f4550a236b76c213a6c1e5591d0e`: **907 backend tests passed**; push and PR archive validation passed; compileall, dependency consistency, pip-audit and production wheel checks passed.
+
+The verifier and provider allowlist remain externally governed trust inputs. Signature validity does not independently prove source completeness or truth. The recorder integration remains opt-in, and other runner/search paths remain unmigrated. Cross-database atomicity, independent upstream completeness audit, signer governance and multi-host HA/fencing remain production blockers.
