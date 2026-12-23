@@ -318,6 +318,12 @@ class RecoveryPlanTests(unittest.TestCase):
         ))
         self.assertTrue(any("现金账本余额" in item or "broker cash differs" in item
                             for item in mismatch.blockers))
+        position_mismatch = self.plan(broker_snapshot=self.snapshot(
+            cash="99742.55",
+            positions=[{"instrument": "600000.SH", "quantity": 24}],
+        ))
+        self.assertTrue(any("broker positions differ" in item
+                            for item in position_mismatch.blockers))
 
     def test_cross_ledger_orphan_accounting_fill_is_blocked(self):
         self.coordinator.accounting.open_account("acct-1", "100000.00")
