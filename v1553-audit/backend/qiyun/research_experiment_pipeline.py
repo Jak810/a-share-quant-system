@@ -330,7 +330,10 @@ class ResearchExperimentRecorder:
         created_by: str,
         started_at: datetime,
         finished_at: datetime,
+        allow_unstarted_legacy: bool = False,
     ):
+        if not isinstance(allow_unstarted_legacy, bool):
+            raise TypeError("allow_unstarted_legacy必须为bool")
         if not isinstance(result, Mapping):
             raise ValueError("result必须为映射")
         candidate_before = self.algorithm_registry.get(candidate_id)
@@ -347,6 +350,8 @@ class ResearchExperimentRecorder:
         except KeyError:
             start_payload = None
         if start_payload is None:
+            if allow_unstarted_legacy is not True:
+                raise PermissionError("完成实验必须绑定持久化STARTED事件；历史导入须显式声明allow_unstarted_legacy=True")
             if "_experiment_execution_context" in result_payload:
                 raise ValueError("不得伪造缺少持久化开始事件的execution_context")
         else:
