@@ -104,6 +104,31 @@ class DailyUpdateTests(unittest.TestCase):
         report = self.run_task([p], max_attempts=4)
         self.assertEqual(report.attempts, 1)
         self.assertIn("来源与供应商", report.error)
+    def test_stale_update_recovery_requires_literal_process_death_confirmation(self):
+        started = self.now() - timedelta(minutes=20)
+        run_key = "stale-run-key"
+        self.runs.start(run_key,"stale-run-id",started_at=started)
+        self.assertFalse(self.runs.recover_stale(
+            run_key,now=self.now(),minimum_age=timedelta(minutes=5),
+            is_running=lambda _: True,
+        ))
+        self.assertFalse(self.runs.recover_stale(
+            run_key,now=self.now(),minimum_age=timedelta(minutes=5),
+            is_running=lambda _: 0,
+        ))
+        self.assertEqual(self.runs.get(run_key).status,"running")
+        self.assertTrue(self.runs.recover_stale(
+            run_key,now=self.now(),minimum_age=timedelta(minutes=5),
+            is_running=lambda _: False,
+        ))
+        recovered = self.runs.get(run_key)
+        self.assertEqual(recovered.status,"failed")
+        self.assertEqual(recovered.error,"ProcessLost: stale update process confirmed not running")
+        self.assertFalse(self.runs.recover_stale(
+            run_key,now=self.now(),minimum_age=timedelta(minutes=5),
+            is_running=lambda _: False,
+        ))
+
     def test_running_duplicate_is_rejected(self):
         run_key = build_daily_update_run_key(
             as_of=date(2026,1,5), request=self.request,
