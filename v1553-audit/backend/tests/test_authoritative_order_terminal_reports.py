@@ -32,6 +32,15 @@ class RejectingVerifier:
         return False
 
 
+class ExpiringDuringVerification:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def verify(self, **kwargs):
+        self.clock[0] += 40
+        return True
+
+
 class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
     def _setup(self, tmp):
         db = Path(tmp) / "shared.sqlite3"
@@ -72,6 +81,23 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 self._apply(ledger, order)
             self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+
+
+    def test_report_expiring_during_signature_verification_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            report_time = datetime.fromisoformat(self.as_of).timestamp()
+            mutable_clock = [report_time + 5]
+            ledger.clock = lambda: mutable_clock[0]
+            ledger.authoritative_report_verifier = ExpiringDuringVerification(mutable_clock)
+            with self.assertRaisesRegex(ValueError, "等待事务锁期间"):
+                self._apply(ledger, order, nonce="expires-during-verify")
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+            with sqlite3_connect(db) as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT COUNT(*) FROM lifecycle_authoritative_reports"
+                ).fetchone()[0], 0)
 
     def test_cumulative_fill_mismatch_locks_and_does_not_release(self):
         with tempfile.TemporaryDirectory() as tmp:
