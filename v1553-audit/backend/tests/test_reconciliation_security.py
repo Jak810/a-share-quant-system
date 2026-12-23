@@ -163,6 +163,50 @@ class ReconciliationSecurityTests(unittest.TestCase):
         self.assertTrue(store.consume(**args))
         self.assertFalse(SQLiteDurableNonceStore(self.db).consume(**args))
 
+    def test_nonce_can_be_consumed_inside_callers_ledger_transaction(self):
+        store = SQLiteDurableNonceStore(self.db)
+        args = dict(
+            namespace="broker:acct", nonce="transactional-nonce",
+            authorization_digest="9" * 64,
+            expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        )
+        with sqlite3.connect(self.db, isolation_level=None) as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.assertTrue(store.consume_in_transaction(db, **args))
+            self.assertTrue(db.in_transaction)
+            db.rollback()
+        # A rolled-back ledger transaction must not burn its authorization nonce.
+        self.assertTrue(store.consume(**args))
+
+        committed = dict(args, nonce="committed-transactional-nonce")
+        with sqlite3.connect(self.db, isolation_level=None) as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.assertTrue(store.consume_in_transaction(db, **committed))
+            db.commit()
+        self.assertFalse(store.consume(**committed))
+
+    def test_nonce_transaction_api_requires_active_transaction_and_same_database(self):
+        store = SQLiteDurableNonceStore(self.db)
+        args = dict(
+            namespace="broker:acct", nonce="guarded-nonce",
+            authorization_digest="8" * 64,
+            expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        )
+        with sqlite3.connect(self.db, isolation_level=None) as db:
+            with self.assertRaisesRegex(RuntimeError, "已开启事务"):
+                store.consume_in_transaction(db, **args)
+            db.execute("BEGIN IMMEDIATE")
+            with tempfile.TemporaryDirectory() as other_dir:
+                other_path = str(Path(other_dir) / "other.sqlite3")
+                with sqlite3.connect(other_path, isolation_level=None) as other:
+                    other.execute("BEGIN IMMEDIATE")
+                    with self.assertRaisesRegex(ValueError, "当前DurableNonceStore数据库"):
+                        store.consume_in_transaction(other, **args)
+                    other.rollback()
+            db.rollback()
+
     def test_nonce_store_rejects_expired_and_naive_timestamps(self):
         store = SQLiteDurableNonceStore(self.db)
         args = dict(namespace="broker:acct", nonce="n-expired",

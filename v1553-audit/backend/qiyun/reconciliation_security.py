@@ -295,8 +295,24 @@ class SQLiteDurableNonceStore:
             """)
             db.commit()
 
-    def consume(self, *, namespace: str, nonce: str, authorization_digest: str,
-                expires_at: datetime, now: datetime) -> bool:
+    def consume_in_transaction(
+        self, conn: sqlite3.Connection, *, namespace: str, nonce: str,
+        authorization_digest: str, expires_at: datetime, now: datetime,
+    ) -> bool:
+        """Consume on the caller's active ledger transaction; never commits it.
+
+        The connection must point at this store's database. This lets a future
+        reconciliation coordinator consume authorization in the exact same
+        atomic commit as its ledger writes, so a rollback does not burn a nonce.
+        """
+        if not isinstance(conn, sqlite3.Connection):
+            raise TypeError("conn必须为sqlite3.Connection")
+        if not conn.in_transaction:
+            raise RuntimeError("nonce事务消费要求调用方已开启事务")
+        database_rows = conn.execute("PRAGMA database_list").fetchall()
+        main_path = next((row[2] for row in database_rows if row[1] == "main"), "")
+        if not main_path or Path(main_path).resolve() != Path(self.database).resolve():
+            raise ValueError("nonce连接必须指向当前DurableNonceStore数据库")
         for field, value in (("namespace", namespace), ("nonce", nonce)):
             if not isinstance(value, str) or not value.strip() or len(value) > 256:
                 raise ValueError(f"{field}必须为非空字符串")
@@ -308,15 +324,27 @@ class SQLiteDurableNonceStore:
         if instant >= expiry:
             raise PermissionError("授权已过期，拒绝消费nonce")
         try:
+            conn.execute(
+                """INSERT INTO reconciliation_consumed_nonces
+                   (namespace,nonce,authorization_digest,expires_at,consumed_at)
+                   VALUES(?,?,?,?,?)""",
+                (namespace, nonce, authorization_digest, expiry.isoformat(), instant.isoformat()),
+            )
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def consume(self, *, namespace: str, nonce: str, authorization_digest: str,
+                expires_at: datetime, now: datetime) -> bool:
+        try:
             with sqlite3.connect(self.database, timeout=10, isolation_level=None) as db:
                 db.execute("BEGIN IMMEDIATE")
-                db.execute(
-                    """INSERT INTO reconciliation_consumed_nonces
-                       (namespace,nonce,authorization_digest,expires_at,consumed_at)
-                       VALUES(?,?,?,?,?)""",
-                    (namespace, nonce, authorization_digest, expiry.isoformat(), instant.isoformat()),
+                consumed = self.consume_in_transaction(
+                    db, namespace=namespace, nonce=nonce,
+                    authorization_digest=authorization_digest,
+                    expires_at=expires_at, now=now,
                 )
                 db.commit()
-            return True
+            return consumed
         except sqlite3.IntegrityError:
             return False
