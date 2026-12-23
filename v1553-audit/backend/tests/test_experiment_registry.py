@@ -43,8 +43,9 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
             self.registry.register(entry(outcome="SUCCEEDED"))
 
     def test_sealed_family_rejects_new_trials_and_resealing(self):
-        self.registry.register(entry())
+        digest = self.registry.register(entry())
         self.registry.seal("family-a", now=NOW)
+        self.assertEqual(self.registry.register(entry()), digest)
         with self.assertRaises(PermissionError):
             self.registry.register(entry("trial-2"))
         with self.assertRaises(PermissionError):
