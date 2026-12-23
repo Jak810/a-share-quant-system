@@ -273,4 +273,25 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
 
+
+    def test_suspend_rejects_timestamp_earlier_than_latest_lifecycle_change(self):
+        self.registry.suspend('alg-1', actor_id='risk-owner', reason='review hold',
+                              at=NOW + timedelta(seconds=10))
+        before_events = self.registry.list_events('alg-1')
+        with self.assertRaisesRegex(ValueError, '不得早于候选最近一次生命周期变更时间'):
+            self.registry.suspend('alg-1', actor_id='risk-owner', reason='backdated hold',
+                                  at=NOW + timedelta(seconds=5))
+        candidate = self.registry.get('alg-1')
+        self.assertEqual(candidate.state, 'SUSPENDED')
+        self.assertEqual(candidate.updated_at, (NOW + timedelta(seconds=10)).isoformat())
+        self.assertEqual(len(self.registry.list_events('alg-1')), len(before_events))
+
+    def test_retirement_cannot_backdate_over_prior_suspension(self):
+        self.registry.suspend('alg-1', actor_id='risk-owner', reason='review hold',
+                              at=NOW + timedelta(seconds=10))
+        with self.assertRaisesRegex(ValueError, '不得早于候选最近一次生命周期变更时间'):
+            self.registry.retire('alg-1', actor_id='risk-owner', reason='retire',
+                                 at=NOW + timedelta(seconds=9))
+        self.assertEqual(self.registry.get('alg-1').state, 'SUSPENDED')
+
 if __name__ == '__main__': unittest.main()
