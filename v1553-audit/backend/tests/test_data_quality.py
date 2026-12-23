@@ -25,7 +25,7 @@ class DatasetQualityEvidenceTests(unittest.TestCase):
 
     def test_detects_duplicates_missing_values_future_information_and_bad_lineage(self):
         result = evidence(
-            duplicate_observation_count=1, missing_required_field_count=100,
+            duplicate_observation_count=1, missing_observation_count=100,
             future_available_at_count=1, source_lineage_verified=False,
             corporate_actions_point_in_time=False, trading_calendar_verified=False,
         )
