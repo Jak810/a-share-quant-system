@@ -6,7 +6,9 @@ from hashlib import sha256
 
 from qiyun.broker_trust import (
     TrustSnapshot, canonical_json_bytes, verify_broker_envelope,
+    BrokerExecutionReportVerifier,
 )
+from qiyun.execution_evidence import ExecutionReport, execution_report_sha256
 
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
@@ -20,6 +22,11 @@ class Registry:
     def snapshot(self, **kwargs):
         self.calls.append(kwargs)
         return self.value
+
+    def is_source_authorized(self, *, account_id, source_id, environment, report_type):
+        return (self.value is not None and self.value.account_id == account_id
+                and self.value.source_id == source_id and self.value.environment == environment
+                and self.value.status == "ACTIVE" and report_type in self.value.report_types)
 
 
 class SignatureBackend:
@@ -163,6 +170,72 @@ class BrokerTrustTests(unittest.TestCase):
         self.assertIn(b"other-id", message)
         self.assertIn(b"nonce-17", message)
         self.assertIn(b"2026-12-23T11:59:30Z", message)
+
+
+    def test_execution_report_adapter_verifies_raw_envelope_and_exact_business_payload(self):
+        from dataclasses import replace
+        from datetime import datetime, timezone
+        when = datetime(2026, 12, 23, 11, 59, 30, tzinfo=timezone.utc)
+        report = ExecutionReport(
+            account_id="acct-1", source_id="broker-a", broker_execution_id="exec-17",
+            source_sequence=17, cumulative_filled_quantity=100, order_id="order-9",
+            instrument="600000.SH", side="BUY", quantity=100, price="10.00",
+            fees="5.00", executed_at=when, nonce="nonce-17", content_sha256="",
+            source_signature=base64.b64encode(b"signature").decode("ascii"))
+        report = replace(report, content_sha256=execution_report_sha256(report))
+        from qiyun.execution_evidence import execution_report_payload
+        payload = execution_report_payload(report)
+        envelope = make_envelope(
+            environment="SANDBOX", broker_source_id="broker-a", account_id="acct-1",
+            report_type="FILLS", source_sequence=17, report_id="exec-17",
+            nonce="nonce-17", payload=payload,
+            payload_sha256=sha256(canonical_json_bytes(payload)).hexdigest())
+        raw = json.dumps(envelope, separators=(",", ":")).encode()
+        report = replace(report, signed_envelope=raw)
+        registry = make_registry(report_types=("FILLS",))
+        adapter = BrokerExecutionReportVerifier(
+            registry=registry, signature_backend=SignatureBackend(),
+            environment="SANDBOX", clock=lambda: NOW)
+        self.assertIs(adapter.is_source_authorized("acct-1", "broker-a"), True)
+        self.assertIs(adapter.verify(report), True)
+        self.assertEqual(len(registry.calls), 1)
+
+    def test_execution_report_adapter_rejects_payload_substitution_and_missing_envelope(self):
+        from dataclasses import replace
+        from datetime import datetime, timezone
+        when = datetime(2026, 12, 23, 11, 59, 30, tzinfo=timezone.utc)
+        report = ExecutionReport(
+            account_id="acct-1", source_id="broker-a", broker_execution_id="exec-17",
+            source_sequence=17, cumulative_filled_quantity=100, order_id="order-9",
+            instrument="600000.SH", side="BUY", quantity=100, price="10.00",
+            fees="5.00", executed_at=when, nonce="nonce-17", content_sha256="",
+            source_signature=base64.b64encode(b"signature").decode("ascii"))
+        report = replace(report, content_sha256=execution_report_sha256(report))
+        registry = make_registry(report_types=("FILLS",))
+        adapter = BrokerExecutionReportVerifier(
+            registry=registry, signature_backend=SignatureBackend(),
+            environment="SANDBOX", clock=lambda: NOW)
+        with self.assertRaisesRegex(PermissionError, "缺少原始"):
+            adapter.verify(report)
+        from qiyun.execution_evidence import execution_report_payload
+        payload = execution_report_payload(report)
+        payload["price"] = "999.00"
+        envelope = make_envelope(
+            report_type="FILLS", report_id="exec-17", source_sequence=17,
+            nonce="nonce-17", payload=payload,
+            payload_sha256=sha256(canonical_json_bytes(payload)).hexdigest())
+        report = replace(report, signed_envelope=json.dumps(envelope).encode())
+        with self.assertRaisesRegex(PermissionError, "字段不一致"):
+            adapter.verify(report)
+
+    def test_execution_report_adapter_fails_closed_without_scope_lookup(self):
+        class NoScopeRegistry:
+            def snapshot(self, **kwargs):
+                return make_registry(report_types=("FILLS",)).value
+        adapter = BrokerExecutionReportVerifier(
+            registry=NoScopeRegistry(), signature_backend=SignatureBackend(),
+            environment="SANDBOX", clock=lambda: NOW)
+        self.assertIs(adapter.is_source_authorized("acct-1", "broker-a"), False)
 
 
 if __name__ == "__main__":
