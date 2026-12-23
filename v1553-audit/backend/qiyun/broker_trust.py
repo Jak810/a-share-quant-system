@@ -276,7 +276,8 @@ class BrokerExecutionReportVerifier:
         except Exception:
             return False
 
-    def verify(self, report) -> bool:
+    def verify_with_receipt(self, report) -> VerifiedBrokerReport:
+        """Verify once and return the exact immutable trust receipt for this report."""
         from .execution_evidence import execution_report_payload
 
         raw = getattr(report, "signed_envelope", None)
@@ -298,4 +299,8 @@ class BrokerExecutionReportVerifier:
                 or envelope["signature"] != report.source_signature
                 or envelope["payload"] != execution_report_payload(report)):
             raise PermissionError("签名信封与待入账成交报告字段不一致")
+        return verified
+
+    def verify(self, report) -> bool:
+        self.verify_with_receipt(report)
         return True
