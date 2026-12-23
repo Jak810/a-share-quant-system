@@ -6,6 +6,20 @@ import math
 from numbers import Real
 
 
+def _finite_ratio(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name}必须为有限实数")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name}必须为有限实数") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{name}必须为有限实数")
+    if not 0.0 <= number <= 1.0:
+        raise ValueError(f"{name}必须在[0,1]")
+    return number
+
+
 def _count(value: object, name: str, *, positive: bool = False) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < (1 if positive else 0):
         raise ValueError(f"{name}必须为{'正' if positive else '非负'}整数")
@@ -40,11 +54,7 @@ class DatasetQualityEvidence:
         if self.missing_observation_count > self.observation_count:
             raise ValueError("missing_observation_count不得超过observation_count")
         for name in ("security_coverage_ratio", "max_missing_ratio", "min_security_coverage_ratio"):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(float(value)):
-                raise ValueError(f"{name}必须为有限实数")
-            if not 0.0 <= float(value) <= 1.0:
-                raise ValueError(f"{name}必须在[0,1]")
+            _finite_ratio(getattr(self, name), name)
         for name in ("source_lineage_verified", "corporate_actions_point_in_time",
                      "trading_calendar_verified"):
             if type(getattr(self, name)) is not bool:
