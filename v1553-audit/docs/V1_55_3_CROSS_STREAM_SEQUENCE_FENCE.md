@@ -28,11 +28,14 @@ This does not create an unlock path. Account unlock remains a separately governe
 
 ## Regression coverage
 
-Two regression tests cover both directions:
+Four regression cases cover both same-stream directions and independent namespaces:
 
 1. A terminal cancel report with a lower sequence than a previously accepted fill report in the SAME declared stream must not release the remaining reservation.
 2. A fill report with a lower sequence than a previously accepted terminal report in the SAME declared stream must not post cash, position, or budget changes.
 3. A low sequence in an independent order-status namespace must not be rejected merely because an execution namespace has a much higher counter.
+4. A low sequence in an independent execution namespace must not be rejected merely because an order-status namespace has a much higher counter.
+
+These namespace tests prove only that unrelated counters are not compared. They do not authenticate the broker's stream identity or establish sequence reset/epoch semantics.
 
 ## Limitations and release gate
 
