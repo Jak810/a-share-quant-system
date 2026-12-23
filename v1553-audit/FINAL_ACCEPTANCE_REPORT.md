@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Code acceptance commit:** `dbb085e8c96c6985a8eddcb43dfa2805bfec2bfa`  
+**Code acceptance commit:** `f910b7dd13c88574a2f8c12843ad6008bfd2d8df`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -28,8 +28,8 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51341512499](https://github.com/Jak810/a-share-quant-system/actions/runs/51341512499) — SUCCESS.
-- Security and acceptance run: [#51341512585](https://github.com/Jak810/a-share-quant-system/actions/runs/51341512585) — SUCCESS.
+- Archive validation run: [#51342040833](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040833) — SUCCESS.
+- Security and acceptance run: [#51342040601](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040601) — SUCCESS.
 - Backend tests: **774 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
