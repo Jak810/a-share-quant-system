@@ -1,0 +1,291 @@
+"""Research candidate quality gates, multiple-testing correction and dual human admission.
+
+This module is research governance only. Admission never grants order, broker or
+production execution authority. Statistical ranking is a screening tool, not a
+profitability guarantee.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import math
+from numbers import Real
+from pathlib import Path
+import sqlite3
+from typing import Callable, Sequence
+
+from .data_quality import DatasetQualityEvidence
+
+
+def _digest(value: object, name: str) -> str:
+    if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+        raise ValueError(f"{name}必须为64位小写SHA-256")
+    return value
+
+
+def _probability(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name}必须为[0,1]有限实数")
+    result = float(value)
+    if not math.isfinite(result) or not 0.0 <= result <= 1.0:
+        raise ValueError(f"{name}必须为[0,1]有限实数")
+    return result
+
+
+def benjamini_hochberg(p_values: Sequence[Real]) -> tuple[float, ...]:
+    """Return Benjamini-Hochberg adjusted p-values in original input order."""
+    if not isinstance(p_values, Sequence) or isinstance(p_values, (str, bytes)) or not p_values:
+        raise ValueError("p_values必须为非空序列")
+    values = [_probability(value, "p_value") for value in p_values]
+    count = len(values)
+    ordered = sorted(enumerate(values), key=lambda pair: (pair[1], pair[0]))
+    adjusted = [1.0] * count
+    running = 1.0
+    for rank in range(count, 0, -1):
+        index, value = ordered[rank - 1]
+        running = min(running, value * count / rank)
+        adjusted[index] = min(1.0, running)
+    return tuple(adjusted)
+
+
+@dataclass(frozen=True)
+class ResearchCandidate:
+    candidate_id: str
+    version: str
+    artifact_sha256: str
+    evidence_sha256: str
+    p_value: float
+    oos_sharpe: float
+    max_drawdown: float
+    observations: int
+    pbo: float
+    point_in_time: bool
+    survivorship_free: bool
+    includes_delisted: bool
+    nested_walk_forward_passed: bool
+    embargo_passed: bool
+    cost_stress_passed: bool
+    dataset_quality: DatasetQualityEvidence | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("candidate_id", "version"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or len(value) > 128:
+                raise ValueError(f"{name}无效")
+        _digest(self.artifact_sha256, "artifact_sha256")
+        _digest(self.evidence_sha256, "evidence_sha256")
+        _probability(self.p_value, "p_value")
+        _probability(self.pbo, "pbo")
+        for name in ("oos_sharpe", "max_drawdown"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(float(value)):
+                raise ValueError(f"{name}必须为有限实数")
+        if self.max_drawdown < 0 or self.max_drawdown > 1:
+            raise ValueError("max_drawdown必须在[0,1]")
+        if isinstance(self.observations, bool) or not isinstance(self.observations, int) or self.observations < 1:
+            raise ValueError("observations必须为正整数")
+        for name in ("point_in_time", "survivorship_free", "includes_delisted",
+                     "nested_walk_forward_passed", "embargo_passed", "cost_stress_passed"):
+            if type(getattr(self, name)) is not bool:
+                raise ValueError(f"{name}必须为bool")
+        if self.dataset_quality is not None and not isinstance(self.dataset_quality, DatasetQualityEvidence):
+            raise ValueError("dataset_quality必须为DatasetQualityEvidence")
+
+
+@dataclass(frozen=True)
+class RankedCandidate:
+    candidate_id: str
+    adjusted_p_value: float
+    pbo: float
+    oos_sharpe: float
+    eligible: bool
+    blockers: tuple[str, ...]
+    rank: int | None
+    executable: bool = False
+
+
+def rank_candidates(
+    candidates: Sequence[ResearchCandidate], *,
+    false_discovery_rate: float = 0.05,
+    max_pbo: float = 0.20,
+    max_drawdown: float = 0.35,
+    min_observations: int = 100,
+    family_complete: bool = False,
+) -> tuple[RankedCandidate, ...]:
+    """Correct a complete predeclared family, including failed/abandoned experiments.
+
+    Callers must explicitly attest that no tested candidate was omitted; otherwise
+    adjusted p-values would understate selection bias and ranking is refused.
+    """
+    if family_complete is not True:
+        raise PermissionError("多重检验必须覆盖完整预先定义的策略族，拒绝不完整候选集")
+    if not isinstance(candidates, Sequence) or isinstance(candidates, (str, bytes)) or not candidates:
+        raise ValueError("candidates必须为非空序列")
+    if any(not isinstance(item, ResearchCandidate) for item in candidates):
+        raise ValueError("候选项类型无效")
+    ids = [item.candidate_id for item in candidates]
+    if len(set(ids)) != len(ids):
+        raise ValueError("候选策略ID不得重复")
+    fdr = _probability(false_discovery_rate, "false_discovery_rate")
+    pbo_limit = _probability(max_pbo, "max_pbo")
+    dd_limit = _probability(max_drawdown, "max_drawdown")
+    if isinstance(min_observations, bool) or not isinstance(min_observations, int) or min_observations < 1:
+        raise ValueError("min_observations必须为正整数")
+
+    q_values = benjamini_hochberg([item.p_value for item in candidates])
+    assessed = []
+    for item, q_value in zip(candidates, q_values):
+        blockers = []
+        if q_value > fdr: blockers.append("MULTIPLE_TESTING_FDR")
+        if item.pbo > pbo_limit: blockers.append("PBO_TOO_HIGH")
+        if item.oos_sharpe <= 0: blockers.append("NON_POSITIVE_OOS_SHARPE")
+        if item.max_drawdown > dd_limit: blockers.append("DRAWDOWN_LIMIT")
+        if item.observations < min_observations: blockers.append("INSUFFICIENT_OBSERVATIONS")
+        if not item.point_in_time: blockers.append("POINT_IN_TIME_UNVERIFIED")
+        if not item.survivorship_free or not item.includes_delisted: blockers.append("SURVIVORSHIP_BIAS_UNCONTROLLED")
+        if not item.nested_walk_forward_passed: blockers.append("NESTED_WALK_FORWARD_FAILED")
+        if not item.embargo_passed: blockers.append("LABEL_OVERLAP_OR_EMBARGO_FAILED")
+        if not item.cost_stress_passed: blockers.append("COST_STRESS_FAILED")
+        if item.dataset_quality is None:
+            blockers.append("DATA_QUALITY_EVIDENCE_MISSING")
+        else:
+            blockers.extend(item.dataset_quality.blockers)
+        assessed.append((item, q_value, tuple(blockers)))
+    eligible = sorted(
+        (row for row in assessed if not row[2]),
+        key=lambda row: (row[1], row[0].pbo, -row[0].oos_sharpe, row[0].max_drawdown, row[0].candidate_id),
+    )
+    ranks = {row[0].candidate_id: index for index, row in enumerate(eligible, 1)}
+    return tuple(
+        RankedCandidate(item.candidate_id, q, item.pbo, item.oos_sharpe,
+                        not blockers, blockers, ranks.get(item.candidate_id), False)
+        for item, q, blockers in sorted(assessed, key=lambda row: (
+            0 if not row[2] else 1, ranks.get(row[0].candidate_id, 10**9), row[1], row[0].candidate_id
+        ))
+    )
+
+
+@dataclass(frozen=True)
+class ResearchAdmissionApproval:
+    approver_id: str
+    role: str
+    nonce: str
+    issued_at: datetime
+    expires_at: datetime
+    signature: str
+
+
+class ResearchAdmissionLedger:
+    """Append-only, two-distinct-person research admission; never an execution grant."""
+
+    REQUIRED_ROLES = ("RESEARCH_APPROVER", "RISK_APPROVER")
+
+    def __init__(self, database: str | Path, *, verifier: Callable[..., bool], timeout: float = 10.0):
+        if not callable(verifier):
+            raise ValueError("必须注入独立审批签名验证器")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            raise ValueError("timeout必须为正数")
+        self.database, self.verifier, self.timeout = str(database), verifier, float(timeout)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with self._db() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS research_admissions(
+                candidate_id TEXT PRIMARY KEY, version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL,
+                evidence_sha256 TEXT NOT NULL, approval_digest TEXT NOT NULL,
+                approvers_json TEXT NOT NULL, admitted_at TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS research_admission_nonces(
+                approver_id TEXT NOT NULL, nonce TEXT NOT NULL, approval_digest TEXT NOT NULL,
+                consumed_at TEXT NOT NULL, PRIMARY KEY(approver_id, nonce))""")
+            for table in ("research_admissions", "research_admission_nonces"):
+                for action in ("UPDATE", "DELETE"):
+                    db.execute(f"""CREATE TRIGGER IF NOT EXISTS {table.lower()}_no_{action.lower()}
+                        BEFORE {action} ON {table}
+                        BEGIN SELECT RAISE(ABORT,'research admission evidence is immutable'); END""")
+
+    def _db(self):
+        db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
+        return _Session(db)
+
+    @staticmethod
+    def _canonical(payload: dict) -> bytes:
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                          allow_nan=False).encode("utf-8")
+
+    def admit(self, candidate: ResearchCandidate, approvals: Sequence[ResearchAdmissionApproval],
+              *, now: datetime, ranking: RankedCandidate) -> str:
+        if not isinstance(candidate, ResearchCandidate) or not isinstance(ranking, RankedCandidate):
+            raise PermissionError("候选或排名证据类型无效")
+        if ranking.candidate_id != candidate.candidate_id or not ranking.eligible or ranking.executable:
+            raise PermissionError("候选未通过完整研究准入门槛")
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now必须为带时区时间")
+        if not isinstance(approvals, Sequence) or len(approvals) != 2 or any(
+            not isinstance(item, ResearchAdmissionApproval) for item in approvals
+        ):
+            raise PermissionError("必须提供两份独立人工审批")
+        if any(not isinstance(item.role, str) or not item.role for item in approvals):
+            raise PermissionError("审批角色无效")
+        if {item.role for item in approvals} != set(self.REQUIRED_ROLES):
+            raise PermissionError("必须分别由研究审批人与风险审批人批准")
+        if len({item.approver_id for item in approvals}) != 2:
+            raise PermissionError("双人审批身份必须互不相同")
+        instant = now.astimezone(timezone.utc)
+        approval_rows = []
+        for approval in approvals:
+            for name, value in (("approver_id", approval.approver_id), ("nonce", approval.nonce),
+                                ("signature", approval.signature)):
+                if not isinstance(value, str) or not value.strip() or len(value) > 8192:
+                    raise PermissionError(f"{name}无效")
+            if not isinstance(approval.issued_at, datetime) or not isinstance(approval.expires_at, datetime):
+                raise PermissionError("审批时间无效")
+            if approval.issued_at.tzinfo is None or approval.expires_at.tzinfo is None:
+                raise PermissionError("审批时间必须带时区")
+            issued, expires = approval.issued_at.astimezone(timezone.utc), approval.expires_at.astimezone(timezone.utc)
+            if issued > instant or expires <= instant or expires <= issued:
+                raise PermissionError("审批尚未生效或已过期")
+            payload = {
+                "candidate_id": candidate.candidate_id, "version": candidate.version,
+                "artifact_sha256": candidate.artifact_sha256, "evidence_sha256": candidate.evidence_sha256,
+                "approver_id": approval.approver_id, "role": approval.role, "nonce": approval.nonce,
+                "issued_at": issued.isoformat(), "expires_at": expires.isoformat(),
+            }
+            canonical = self._canonical(payload)
+            try:
+                verified = self.verifier(approver_id=approval.approver_id, role=approval.role,
+                                         canonical_payload=canonical, signature=approval.signature)
+            except Exception as exc:
+                raise PermissionError("人工审批签名验证异常") from exc
+            if verified is not True:
+                raise PermissionError("人工审批签名或身份验证失败")
+            approval_rows.append((approval, sha256(canonical + approval.signature.encode()).hexdigest()))
+        combined = sha256(self._canonical(sorted((row[1] for row in approval_rows))).strip()).hexdigest()
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                for approval, digest in approval_rows:
+                    db.execute("INSERT INTO research_admission_nonces VALUES(?,?,?,?)",
+                               (approval.approver_id, approval.nonce, digest, instant.isoformat()))
+                db.execute("INSERT INTO research_admissions VALUES(?,?,?,?,?,?,?)", (
+                    candidate.candidate_id, candidate.version, candidate.artifact_sha256,
+                    candidate.evidence_sha256, combined,
+                    json.dumps(sorted(item.approver_id for item in approvals)),
+                    instant.isoformat(),
+                ))
+                db.commit()
+            except sqlite3.IntegrityError as exc:
+                db.rollback()
+                raise PermissionError("候选已准入或审批nonce已使用，拒绝重复提交") from exc
+            except Exception:
+                db.rollback()
+                raise
+        return combined
+
+
+class _Session:
+    def __init__(self, db): self.db = db
+    def __enter__(self): return self.db
+    def __exit__(self, typ, value, tb): self.db.close()
