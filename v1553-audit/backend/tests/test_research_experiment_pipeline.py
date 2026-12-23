@@ -48,7 +48,9 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             started_at=NOW - timedelta(minutes=5), finished_at=NOW,
         )
         values.update(changes)
-        return self.recorder.record_completed("candidate-1", **values)
+        return self.recorder.record_completed(
+            "candidate-1", allow_unstarted_legacy=True, **values,
+        )
 
     def test_completed_experiment_is_mirrored_and_sealable(self):
         result = self.record()
@@ -114,6 +116,19 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "artifact_sha256"):
             self.record(artifact_sha256="d" * 64)
         self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
+
+    def test_unstarted_completion_requires_explicit_legacy_opt_in(self):
+        with self.assertRaisesRegex(PermissionError, "显式声明allow_unstarted_legacy"):
+            self.recorder.record_completed(
+                "candidate-1", family_id="momentum", experiment_id="legacy-no-start",
+                dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+                config_sha256=C, result={"sharpe": 1.0}, outcome="SUCCEEDED",
+                artifact_sha256=H, created_by="runner-a", started_at=NOW,
+                finished_at=NOW + timedelta(seconds=1),
+            )
+        self.assertEqual(self.inventory.list_active_runs("momentum"), ())
+        self.record(experiment_id="legacy-explicit")
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
 
     def test_completion_is_bound_to_start_payload_and_persists_context(self):
         context = {
