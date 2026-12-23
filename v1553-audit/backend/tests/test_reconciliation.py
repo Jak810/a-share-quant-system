@@ -4,11 +4,12 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from typing import get_type_hints
 
 from qiyun.risk_budget import RiskBudgetLedger
 from qiyun.order_lifecycle import OrderLifecycleLedger
 from qiyun.unified_fill import UnifiedFillCoordinator
-from qiyun.reconciliation import ReconciliationEngine
+from qiyun.reconciliation import EvidenceVerifier, ReconciliationEngine
 from support.unsafe_builders import HMACFixtureVerifier, HMACFixtureApprovalVerifier
 
 
@@ -454,5 +455,11 @@ class ReconciliationTests(unittest.TestCase):
                 (request_id,)).fetchone()[0]
         self.assertEqual(status, "REJECTED")
         self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_reconciliation_verifier_protocol_is_resolvable_and_explicit(self):
+        annotations = get_type_hints(ReconciliationEngine.__init__)
+        self.assertIs(annotations["verifier"], EvidenceVerifier)
+        self.assertTrue(callable(getattr(EvidenceVerifier, "verify", None)))
+
 
 if __name__ == "__main__": unittest.main()
