@@ -246,6 +246,67 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
     )
 
 
+class BrokerOrderTerminalReportVerifier:
+    """Verify broker-signed ORDERS terminal reports and return per-report trust receipts."""
+
+    def __init__(self, *, registry: TrustRegistry, signature_backend: SignatureBackend,
+                 environment: str, clock=None):
+        if environment not in {"SANDBOX", "PRODUCTION"}:
+            raise ValueError("order verifier environment must be SANDBOX or PRODUCTION")
+        self.registry = registry
+        self.signature_backend = signature_backend
+        self.environment = environment
+        self.clock = clock
+
+    def is_source_authorized(self, account_id: str, source_id: str) -> bool:
+        lookup = getattr(self.registry, "is_source_authorized", None)
+        if not callable(lookup):
+            return False
+        try:
+            return lookup(account_id=account_id, source_id=source_id,
+                          environment=self.environment, report_type="ORDERS") is True
+        except Exception:
+            return False
+
+    def verify_with_receipt(self, *, source_id: str, account_id: str,
+                            message: bytes, signature: str, signed_envelope: bytes,
+                            order_id: str, source_sequence: int, status: str,
+                            cumulative_filled_quantity: int, report_id: str,
+                            nonce: str) -> VerifiedBrokerReport:
+        if not isinstance(signed_envelope, bytes) or not signed_envelope:
+            raise PermissionError("生产订单终态报告缺少原始券商签名信封")
+        try:
+            payload = json.loads(message.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("订单终态报告规范化消息无效") from exc
+        if canonical_json_bytes(payload) != message:
+            raise ValueError("订单终态报告消息不是规范化JSON")
+        verified = verify_broker_envelope(
+            raw=signed_envelope, registry=self.registry,
+            signature_backend=self.signature_backend,
+            **({"now": self.clock()} if self.clock is not None else {}),
+        )
+        envelope = verified.envelope
+        if (envelope["environment"] != self.environment
+                or envelope["report_type"] != "ORDERS"
+                or envelope["account_id"] != account_id
+                or envelope["broker_source_id"] != source_id
+                or envelope["report_id"] != report_id
+                or envelope["source_sequence"] != source_sequence
+                or envelope["nonce"] != nonce
+                or envelope["signature"] != signature
+                or envelope["payload"] != payload
+                or payload.get("order_id") != order_id
+                or payload.get("status") != status
+                or payload.get("cumulative_filled_quantity") != cumulative_filled_quantity):
+            raise PermissionError("券商ORDERS签名信封与待确认订单终态报告不一致")
+        return verified
+
+    def verify(self, **kwargs) -> bool:
+        self.verify_with_receipt(**kwargs)
+        return True
+
+
 class BrokerExecutionReportVerifier:
     """Adapt signed FILLS envelopes to the atomic execution-report contract.
 
