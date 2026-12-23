@@ -81,20 +81,22 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             self.recorder.verify_family_inventory_parity("momentum")
         # Same experiment ID and payload repairs the missing inventory mirror.
         self.record()
-        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum").experiment_count, 1)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        self.assertEqual(self.inventory.seal("momentum", now=NOW).experiment_count, 1)
 
     def test_conflicting_retry_cannot_overwrite_inventory(self):
         self.record()
         with self.assertRaisesRegex(ValueError, "experiment_id幂等冲突"):
             self.record(outcome="FAILED")
-        self.assertEqual(self.recorder.seal_family("momentum", now=NOW).experiment_count, 1)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        self.assertEqual(self.inventory.seal("momentum", now=NOW).experiment_count, 1)
 
     def test_concurrent_duplicate_submission_is_exactly_once_in_both_registries(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(lambda _: self.record(), range(8)))
         self.assertTrue(all(item.latest_experiment_id == "trial-1" for item in results))
-        sealed = self.recorder.seal_family("momentum", now=NOW)
-        self.assertEqual(sealed.experiment_count, 1)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        self.assertEqual(self.inventory.seal("momentum", now=NOW).experiment_count, 1)
 
     def test_family_seal_rejects_algorithm_trial_missing_from_inventory(self):
         self.algorithm.record_experiment(
@@ -104,7 +106,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             created_by="runner-a", created_at=NOW,
         )
         with self.assertRaisesRegex(PermissionError, "实验族库存与算法研究库"):
-            self.recorder.seal_family("momentum", now=NOW)
+            self.recorder.verify_family_inventory_parity("momentum")
 
     def test_invalid_time_or_outcome_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "outcome"):
