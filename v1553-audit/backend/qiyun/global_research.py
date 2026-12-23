@@ -194,7 +194,8 @@ class ResearchExperimentQueue:
 
     def __init__(self, database: str | Path, *, timeout: float = 10.0,
                  dataset_provenance_verifier: Callable[[str, bytes, str], bool] | None = None,
-                 trusted_dataset_providers: frozenset[str] = frozenset()):
+                 trusted_dataset_providers: frozenset[str] = frozenset(),
+                 require_experiment_recorder: bool = True):
         self.database, self.timeout = str(database), _timeout_seconds(timeout)
         if dataset_provenance_verifier is not None and not callable(dataset_provenance_verifier):
             raise ValueError("dataset_provenance_verifier必须为可调用的独立验证器")
@@ -204,8 +205,11 @@ class ResearchExperimentQueue:
             raise ValueError("trusted_dataset_providers必须为规范化frozenset")
         if dataset_provenance_verifier is not None and not trusted_dataset_providers:
             raise ValueError("配置数据签名验证器时必须提供可信provider allowlist")
+        if not isinstance(require_experiment_recorder, bool):
+            raise TypeError("require_experiment_recorder必须为bool")
         self.dataset_provenance_verifier = dataset_provenance_verifier
         self.trusted_dataset_providers = trusted_dataset_providers
+        self.require_experiment_recorder = require_experiment_recorder
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript("""
@@ -361,6 +365,10 @@ class ResearchExperimentQueue:
         if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 1:
             raise ValueError("lease_seconds必须为正整数")
         if not callable(runner): raise TypeError("必须注入可信实验运行器")
+        if self.require_experiment_recorder and experiment_recorder is None:
+            raise PermissionError(
+                "研究队列默认要求ResearchExperimentRecorder；未登记到实验族库存的运行不得执行"
+            )
         from datetime import timedelta
         lease_until = _aware(now + timedelta(seconds=lease_seconds), "lease_until")
         lease_token = secrets.token_hex(32)
