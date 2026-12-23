@@ -1,5 +1,7 @@
 """Fail-closed contract tests for the non-operational reconciliation importer."""
 import unittest
+from dataclasses import replace
+from datetime import datetime, timezone
 
 from qiyun.reconciliation_importer import (
     ReconciliationAuthorizationEnvelope,
@@ -21,13 +23,28 @@ def valid_envelope(**overrides):
         "stream_id": "stream-1",
         "stream_epoch": 3,
         "not_before": "2026-01-01T00:00:00Z",
-        "expires_at": "2026-01-01T00:05:00+00:00",
+        "expires_at": "2027-01-01T00:05:00+00:00",
         "nonce": "one-time-nonce",
         "approver_ids": ("approver-a", "approver-b"),
         "signature": b"synthetic-signature-not-trusted",
     }
     values.update(overrides)
     return ReconciliationAuthorizationEnvelope(**values)
+
+
+def valid_scope(**overrides):
+    values = {
+        "environment": "test",
+        "broker_source_id": "synthetic-broker",
+        "account_id": "synthetic-account",
+        "order_id": "synthetic-order",
+        "evidence_digest": "a" * 64,
+        "stream_namespace": "synthetic",
+        "stream_id": "stream-1",
+        "stream_epoch": "3",
+    }
+    values.update(overrides)
+    return ReconciliationImportScope(**values)
 
 
 class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
@@ -55,19 +72,9 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
 
     def test_import_attempt_never_writes_or_claims_success(self):
         importer = ReconciliationOnlyImporter()
-        scope = ReconciliationImportScope(
-            environment="test",
-            broker_source_id="synthetic-broker",
-            account_id="synthetic-account",
-            order_id="synthetic-order",
-            evidence_digest="a" * 64,
-            stream_namespace="synthetic",
-            stream_id="stream-1",
-            stream_epoch="epoch-1",
-        )
         with self.assertRaisesRegex(PermissionError, "拒绝任何写入"):
             importer.import_missing_fill(
-                scope=scope,
+                scope=valid_scope(stream_epoch="epoch-1"),
                 authorization_envelope={"synthetic": True},
                 broker_execution_evidence={"synthetic": True},
             )
@@ -90,7 +97,7 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
         envelope = valid_envelope()
         self.assertEqual(envelope.quantity_limit, 10)
         self.assertEqual(envelope.stream_epoch, 3)
-        # The synthetic bytes are accepted as shape only, never as a trusted signature.
+        # Synthetic bytes are accepted as shape only, never as trusted signature.
         self.assertEqual(envelope.signature, b"synthetic-signature-not-trusted")
         self.assertFalse(ReconciliationOnlyImporter().readiness["operational"])
 
@@ -126,15 +133,58 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
 
     def test_scope_rejects_malformed_evidence_digest(self):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
-            ReconciliationImportScope(
-                environment="test",
-                broker_source_id="broker",
-                account_id="account",
-                order_id="order",
-                evidence_digest="not-a-digest",
-                stream_namespace="namespace",
-                stream_id="stream",
-                stream_epoch="epoch",
+            valid_scope(evidence_digest="not-a-digest")
+
+    def test_exact_scope_binding_and_quantity_limit(self):
+        envelope = valid_envelope()
+        envelope.validate_scope(
+            valid_scope(), requested_quantity=10,
+            now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        )
+        with self.assertRaisesRegex(PermissionError, "数量超过"):
+            envelope.validate_scope(
+                valid_scope(), requested_quantity=11,
+                now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+            )
+
+    def test_scope_binding_rejects_each_identity_and_stream_mismatch(self):
+        envelope = valid_envelope()
+        for field, value in (
+            ("environment", "production"),
+            ("broker_source_id", "other-broker"),
+            ("account_id", "other-account"),
+            ("order_id", "other-order"),
+            ("evidence_digest", "b" * 64),
+            ("stream_namespace", "other-namespace"),
+            ("stream_id", "other-stream"),
+            ("stream_epoch", "2"),
+        ):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(PermissionError, field):
+                    envelope.validate_scope(
+                        replace(valid_scope(), **{field: value}),
+                        requested_quantity=1,
+                        now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+                    )
+
+    def test_scope_binding_rejects_before_activation_and_after_expiry(self):
+        envelope = valid_envelope()
+        with self.assertRaisesRegex(PermissionError, "尚未生效"):
+            envelope.validate_scope(
+                valid_scope(), requested_quantity=1,
+                now=datetime(2025, 12, 31, 23, 59, tzinfo=timezone.utc),
+            )
+        with self.assertRaisesRegex(PermissionError, "已过期"):
+            envelope.validate_scope(
+                valid_scope(), requested_quantity=1,
+                now=datetime(2027, 1, 1, 0, 5, tzinfo=timezone.utc),
+            )
+
+    def test_scope_binding_rejects_naive_current_time(self):
+        with self.assertRaisesRegex(ValueError, "now必须"):
+            valid_envelope().validate_scope(
+                valid_scope(), requested_quantity=1,
+                now=datetime(2026, 6, 1),
             )
 
 
