@@ -41,6 +41,55 @@ class BenjaminiHochbergTests(unittest.TestCase):
                 benjamini_hochberg(values)
 
 
+class ExperimentFamilyAttestationTests(unittest.TestCase):
+    def test_signed_attestation_binds_candidate_versions_and_p_values(self):
+        from qiyun.research_governance import (
+            ExperimentFamilyAttestation, candidate_family_digest,
+            verify_experiment_family_attestation,
+        )
+        items = [candidate("alpha"), candidate("beta", p_value=0.02)]
+        proof = ExperimentFamilyAttestation(
+            family_id="family-2026-q4", inventory_sha256="c" * 64,
+            experiment_count=17, candidate_set_sha256=candidate_family_digest(items),
+            signer_id="independent-audit-service", issued_at=NOW - timedelta(minutes=1),
+            expires_at=NOW + timedelta(minutes=5), signature="signed-payload",
+        )
+        verified = verify_experiment_family_attestation(
+            items, proof, now=NOW,
+            verifier=lambda **kwargs: kwargs["signature"] == "signed-payload"
+                and kwargs["signer_id"] == "independent-audit-service",
+        )
+        self.assertEqual(verified, "c" * 64)
+        with self.assertRaises(PermissionError):
+            verify_experiment_family_attestation(
+                [candidate("alpha"), candidate("beta", p_value=0.03)], proof, now=NOW,
+                verifier=lambda **kwargs: True,
+            )
+
+    def test_attestation_rejects_expired_or_unverified_signature(self):
+        from qiyun.research_governance import (
+            ExperimentFamilyAttestation, candidate_family_digest,
+            verify_experiment_family_attestation,
+        )
+        items = [candidate()]
+        proof = ExperimentFamilyAttestation(
+            family_id="family-expired", inventory_sha256="d" * 64,
+            experiment_count=2, candidate_set_sha256=candidate_family_digest(items),
+            signer_id="auditor", issued_at=NOW - timedelta(minutes=10),
+            expires_at=NOW - timedelta(minutes=1), signature="signature",
+        )
+        with self.assertRaises(PermissionError):
+            verify_experiment_family_attestation(items, proof, now=NOW, verifier=lambda **kwargs: True)
+        live = ExperimentFamilyAttestation(
+            family_id="family-live", inventory_sha256="d" * 64,
+            experiment_count=2, candidate_set_sha256=candidate_family_digest(items),
+            signer_id="auditor", issued_at=NOW - timedelta(minutes=1),
+            expires_at=NOW + timedelta(minutes=1), signature="signature",
+        )
+        with self.assertRaises(PermissionError):
+            verify_experiment_family_attestation(items, live, now=NOW, verifier=lambda **kwargs: 1)
+
+
 class ResearchRankingTests(unittest.TestCase):
     def test_corrects_entire_family_and_ranks_only_fully_eligible_candidates(self):
         items = [candidate("a", p_value=0.001), candidate("b", p_value=0.02),
