@@ -292,6 +292,63 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.c.budget.get_reservation(self.res.reservation_id).committed, Decimal('101.3000'))
         self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 100)
 
+    def test_broker_verification_receipt_is_persisted_and_audited(self):
+        from dataclasses import replace
+        from datetime import datetime, timezone
+        from hashlib import sha256
+        from types import SimpleNamespace
+        import sqlite3
+
+        raw = b"test-only-signed-broker-envelope"
+        verified_at = datetime.now(timezone.utc)
+
+        class ReceiptVerifier(AcceptTestExecutionReport):
+            def verify_with_receipt(self, report):
+                return SimpleNamespace(
+                    envelope_sha256=sha256(raw).hexdigest(),
+                    key_id="test-key-7",
+                    registry_version=23,
+                    verified_at=verified_at,
+                )
+
+        self.c.execution_report_verifier = ReceiptVerifier()
+        report = make_execution_report(
+            self.db, account_id="acct", order_id=self.order.order_id,
+            instrument="600000.SH", side="BUY", quantity=100, price="10",
+            fees="5", executed_at=self.when, cumulative=100,
+            fill_id="receipt-fill")
+        report = replace(report, signed_envelope=raw)
+        result = self.post(fill_id="receipt-fill", execution_report=report)
+        self.assertEqual(result["broker_key_id"], "test-key-7")
+        self.assertEqual(result["trust_registry_version"], 23)
+        self.assertEqual(result["broker_envelope_sha256"], sha256(raw).hexdigest())
+
+        with self.c._session() as db:
+            row = db.execute(
+                """SELECT signed_envelope,broker_envelope_sha256,broker_key_id,
+                          trust_registry_version,broker_verified_at
+                   FROM execution_report_evidence WHERE fill_id=?""",
+                ("receipt-fill",),
+            ).fetchone()
+            self.assertEqual(row["signed_envelope"], raw)
+            self.assertEqual(row["broker_key_id"], "test-key-7")
+            self.assertEqual(row["trust_registry_version"], 23)
+            self.assertEqual(row["broker_verified_at"], verified_at.isoformat())
+        self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
+
+        # Simulate an attacker who can bypass SQLite triggers and replace the
+        # trust version after booking. The independent cross-audit must freeze it.
+        with sqlite3.connect(self.db) as db:
+            db.execute("DROP TRIGGER execution_report_evidence_no_update")
+            db.execute(
+                "UPDATE execution_report_evidence SET trust_registry_version=24 WHERE fill_id=?",
+                ("receipt-fill",),
+            )
+        audit = self.c.audit_account("acct")
+        self.assertEqual(audit["status"], "MISMATCH")
+        self.assertTrue(audit["locked"])
+        self.assertTrue(any("验签凭据" in item for item in audit["differences"]))
+
     def test_exactly_once_and_payload_conflict(self):
         self.post()
         self.post()
