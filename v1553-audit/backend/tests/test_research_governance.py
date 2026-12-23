@@ -63,12 +63,14 @@ def _rank(items, **kwargs):
         expires_at=NOW + timedelta(minutes=5),
         signature="signed-test-proof",
     )
+    provenance_verifier = kwargs.pop("dataset_provenance_verifier", _dataset_verifier)
+    allowed_providers = kwargs.pop("allowed_dataset_providers", frozenset({"licensed-vendor"}))
     return rank_candidates(
         items, family_attestation=proof,
         family_verifier=lambda **payload: payload["signer_id"] == "test-independent-auditor"
             and payload["signature"] == "signed-test-proof",
-        now=NOW, dataset_provenance_verifier=_dataset_verifier,
-        allowed_dataset_providers=frozenset({"licensed-vendor"}), **kwargs,
+        now=NOW, dataset_provenance_verifier=provenance_verifier,
+        allowed_dataset_providers=allowed_providers, **kwargs,
     )
 
 
