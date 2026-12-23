@@ -131,13 +131,15 @@ class UpdateRunStore:
 
     def finish(self, report: DailyUpdateReport) -> None:
         with _db(self.path) as con:
-            con.execute("""UPDATE update_runs SET status=?,finished_at=?,attempts=?,provider=?,
+            changed = con.execute("""UPDATE update_runs SET status=?,finished_at=?,attempts=?,provider=?,
                 inserted_bars=?,unchanged_bars=?,coverage_complete=?,error=?,report_json=?
                 WHERE run_key=? AND run_id=? AND status='running'""",
                 (report.status, datetime.now(timezone.utc).isoformat(), report.attempts,
                  report.provider, report.inserted_bars, report.unchanged_bars,
                  None if report.coverage_complete is None else int(report.coverage_complete),
-                 report.error, json.dumps(asdict(report), ensure_ascii=False), report.run_key, report.run_id))
+                 report.error, json.dumps(asdict(report), ensure_ascii=False), report.run_key, report.run_id)).rowcount
+            if changed != 1:
+                raise RuntimeError("更新任务租约已失效或已被恢复，拒绝覆盖终态记录")
 
 
 def build_daily_update_run_key(
