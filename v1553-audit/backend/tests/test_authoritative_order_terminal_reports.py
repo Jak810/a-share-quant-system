@@ -50,9 +50,9 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
         ledger.request_cancel(order.order_id, request_id="cancel")
         return db, budget, ledger, order
 
-    def _apply(self, ledger, order, *, seq=1, status="CANCELLED", cumulative=0, nonce="n1", signature="verified-test-signature"):
+    def _apply(self, ledger, order, *, source_id="broker-primary", seq=1, status="CANCELLED", cumulative=0, nonce="n1", signature="verified-test-signature"):
         return ledger.apply_authoritative_terminal_report(
-            order.order_id, source_id="broker-primary", source_sequence=seq, status=status,
+            order.order_id, source_id=source_id, source_sequence=seq, status=status,
             cumulative_filled_quantity=cumulative,
             as_of=self.as_of, nonce=nonce, signature=signature)
 
@@ -149,6 +149,25 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
                 self.assertEqual(conn.execute(
                     "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
                 ).fetchone()[0], 1)
+
+    def test_independent_order_status_stream_does_not_compare_execution_sequence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            # These source IDs identify distinct broker stream namespaces.
+            # A high execution sequence must not make a low order-status
+            # sequence look stale when the broker defines independent streams.
+            with sqlite3_connect(db) as conn:
+                conn.execute("""CREATE TABLE execution_report_evidence(
+                    account_id TEXT NOT NULL, source_id TEXT NOT NULL,
+                    source_sequence INTEGER NOT NULL)""")
+                conn.execute("INSERT INTO execution_report_evidence VALUES(?,?,?)",
+                             ("acct", "broker-execution-stream", 9000))
+                conn.commit()
+            result = self._apply(
+                ledger, order, source_id="broker-order-status-stream",
+                seq=1, nonce="status-stream-n1")
+            self.assertEqual(result.status, "CANCELLED")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
 
     def test_report_replay_nonce_locks_account(self):
         with tempfile.TemporaryDirectory() as tmp:
