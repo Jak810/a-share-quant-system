@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `721a621ba0e563cda17733695b8adb6cff853303`  
+**Acceptance-tested source head:** `c35ebb999eeeea62671f18aada7a615ee005bd37`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,15 +21,17 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 830 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 831 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51349430562](https://github.com/Jak810/a-share-quant-system/actions/runs/51349430562) — SUCCESS.
-- Security and acceptance run: [#51349430662](https://github.com/Jak810/a-share-quant-system/actions/runs/51349430662) — SUCCESS.
+- Push security/acceptance: [#51350639942](https://github.com/Jak810/a-share-quant-system/actions/runs/51350639942) — SUCCESS.
+- Push archive validation: [#51350639928](https://github.com/Jak810/a-share-quant-system/actions/runs/51350639928) — SUCCESS.
+- Pull-request security/acceptance: [#51350651252](https://github.com/Jak810/a-share-quant-system/actions/runs/51350651252) — SUCCESS.
+- Pull-request archive validation: [#51350651225](https://github.com/Jak810/a-share-quant-system/actions/runs/51350651225) — SUCCESS.
 - Backend tests: **830 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
@@ -153,7 +155,15 @@ At source head `721a621ba0e563cda17733695b8adb6cff853303`, two additional non-br
 
 These changes harden validation contracts only. They do not add broker-native cryptographic verification, production identity, distributed atomicity, or an operational quarantine-recovery coordinator.
 
-## 12. Production blockers — release must remain closed
+## 12. Cross-ledger execution detail audit — 2026-12-23
+
+At source head `c35ebb999eeeea62671f18aada7a615ee005bd37`, the unified fill receipt now stores the exact booked price, fees and execution timestamp. The internal account audit cross-checks those fields against the accounting fill row, in addition to its existing order/quantity/security/direction, budget, cash/position, quarantine and evidence checks. This closes a gap where a post-commit mutation of accounting price/fees/time could evade the prior cross-book comparison.
+
+A regression test mutates the accounting price after a successful fill and verifies that the audit reports MISMATCH and locks the account. Complete backend suite: **831 tests passed** in both push and PR security/acceptance workflows. Compileall, pip check, pip-audit (no known vulnerabilities), production wheel build/content validation (67 entries) and archive validation all passed.
+
+This is an internal PAPER ledger-consistency improvement, not independent broker reconciliation and not a recovery coordinator. The importer remains disabled; UNKNOWN reservations and quarantined fills remain locked.
+
+## 13. Production blockers — release must remain closed
 
 1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
 2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
