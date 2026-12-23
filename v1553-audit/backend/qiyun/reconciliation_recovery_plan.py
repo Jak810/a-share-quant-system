@@ -163,24 +163,24 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
         if table == "lifecycle_fills":
             rows = db.execute(
                 "SELECT lf.* FROM lifecycle_fills lf JOIN lifecycle_orders lo "
-                "ON lo.order_id=lf.order_id WHERE lo.account_id=? ORDER BY lf.fill_id",
+                "ON lo.order_id=lf.order_id WHERE lo.account_id=?",
                 (account_id,),
             ).fetchall()
         elif table in {"fills", "budget_releases"}:
             rows = db.execute(
                 f'SELECT t.* FROM "{table}" t JOIN reservations r '
-                'ON r.reservation_id=t.reservation_id WHERE r.account_id=? ORDER BY t.rowid',
+                'ON r.reservation_id=t.reservation_id WHERE r.account_id=?',
                 (account_id,),
             ).fetchall()
         elif table == "unified_fill_commits":
             rows = db.execute(
                 "SELECT * FROM unified_fill_commits WHERE order_id IN "
-                "(SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id",
+                "(SELECT order_id FROM lifecycle_orders WHERE account_id=?)",
                 (account_id,),
             ).fetchall()
         else:
             rows = db.execute(
-                f'SELECT * FROM "{table}" WHERE "{key}"=? ORDER BY rowid',
+                f'SELECT * FROM "{table}" WHERE "{key}"=?',
                 (account_id,),
             ).fetchall()
         material[table] = sorted(
