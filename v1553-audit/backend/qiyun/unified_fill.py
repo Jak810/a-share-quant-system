@@ -24,7 +24,7 @@ from .unified_portfolio_risk import assess_unified_portfolio_risk
 from .accounting_ledger import PersistentPaperAccountingLedger
 from .order_lifecycle import OrderLifecycleLedger
 from .risk_budget import RiskBudgetLedger
-from .execution_evidence import ExecutionReport, ExecutionReportVerifier, verify_execution_report
+from .execution_evidence import (ExecutionReport, ExecutionReportVerifier, verify_execution_report, execution_report_payload)
 
 
 def _decimal(value, field, *, positive=False, nonnegative=False):
@@ -126,6 +126,14 @@ class UnifiedFillCoordinator:
                 broker_execution_id TEXT NOT NULL, source_sequence INTEGER NOT NULL,
                 cumulative_filled_quantity INTEGER NOT NULL, report_sha256 TEXT NOT NULL,
                 reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            quarantine_columns = {row[1] for row in db.execute("PRAGMA table_info(execution_report_quarantine)")}
+            for column, declaration in (
+                ("evidence_payload", "BLOB"),
+                ("evidence_payload_sha256", "TEXT"),
+                ("signed_envelope", "BLOB"),
+            ):
+                if column not in quarantine_columns:
+                    db.execute(f"ALTER TABLE execution_report_quarantine ADD COLUMN {column} {declaration}")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_update BEFORE UPDATE ON execution_report_quarantine BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_delete BEFORE DELETE ON execution_report_quarantine BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END""")
             # Append-only receipt contract for a future recovery coordinator.
@@ -223,7 +231,7 @@ class UnifiedFillCoordinator:
                 # reviewed append-only resolution ledger exists, every row remains
                 # unresolved and must keep the internal account audit from PASS.
                 quarantined_rows = db.execute(
-                    "SELECT quarantine_id,fill_id,order_id,report_sha256 FROM execution_report_quarantine "
+                    "SELECT quarantine_id,fill_id,order_id,report_sha256,evidence_payload,evidence_payload_sha256,signed_envelope FROM execution_report_quarantine "
                     "WHERE account_id=? ORDER BY quarantine_id", (account_id,)
                 ).fetchall()
                 counts = {"orders":len(orders),"reservations":len(reservations),"lifecycle_fills":len(fills),
@@ -236,6 +244,22 @@ class UnifiedFillCoordinator:
                     differences.append(
                         f"存在未解决的隔离成交证据:{len(quarantined_rows)}条"
                     )
+                    for quarantined in quarantined_rows:
+                        evidence = quarantined["evidence_payload"]
+                        evidence_digest = quarantined["evidence_payload_sha256"]
+                        if (not isinstance(evidence, bytes) or not evidence
+                                or not isinstance(evidence_digest, str)
+                                or sha256(evidence).hexdigest() != evidence_digest
+                                or evidence_digest != quarantined["report_sha256"]):
+                            differences.append(
+                                f"隔离成交原始规范化证据缺失或摘要不匹配:{quarantined['quarantine_id']}"
+                            )
+                        elif quarantined["signed_envelope"] is not None and (
+                                not isinstance(quarantined["signed_envelope"], bytes)
+                                or not quarantined["signed_envelope"]):
+                            differences.append(
+                                f"隔离成交券商签名信封格式无效:{quarantined['quarantine_id']}"
+                            )
                 order_ids = {r["order_id"] for r in orders}
                 for order in orders:
                     qty = db.execute("SELECT COALESCE(SUM(quantity),0) FROM lifecycle_fills WHERE order_id=?", (order["order_id"],)).fetchone()[0]
@@ -597,6 +621,14 @@ class UnifiedFillCoordinator:
             except Exception:
                 db.rollback()
                 raise
+            quarantine_payload = json.dumps(
+                execution_report_payload(execution_report), sort_keys=True,
+                separators=(",", ":"), ensure_ascii=False,
+            ).encode("utf-8")
+            quarantine_payload_sha256 = sha256(quarantine_payload).hexdigest()
+            if quarantine_payload_sha256 != report_digest:
+                db.rollback()
+                raise PermissionError("隔离成交证据规范化摘要不一致，拒绝保存")
             broker_key_id = trust_registry_version = broker_verified_at = broker_envelope_sha256 = None
             if execution_report.signed_envelope is not None:
                 if verification_receipt is None:
@@ -648,10 +680,11 @@ class UnifiedFillCoordinator:
                  order["account_id"], execution_report.source_id)).fetchone()[0]
             if latest_sequence is not None and execution_report.source_sequence <= int(latest_sequence):
                 reason = "成交来源序号非单调递增，报告进入隔离并冻结账户"
-                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason,evidence_payload,evidence_payload_sha256,signed_envelope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     (fill_id, order["account_id"], order_id, execution_report.source_id,
                      execution_report.broker_execution_id, execution_report.source_sequence,
-                     execution_report.cumulative_filled_quantity, report_digest, reason))
+                     execution_report.cumulative_filled_quantity, report_digest, reason,
+                     quarantine_payload, quarantine_payload_sha256, execution_report.signed_envelope))
                 db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
                            (order["account_id"], reason))
                 db.commit()
@@ -668,10 +701,11 @@ class UnifiedFillCoordinator:
                  execution_report.broker_execution_id)).fetchone()
             if duplicate_report:
                 reason = "券商成交执行ID或报告nonce重复，报告进入隔离并触发账户对账冻结"
-                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason,evidence_payload,evidence_payload_sha256,signed_envelope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     (fill_id, order["account_id"], order_id, execution_report.source_id,
                      execution_report.broker_execution_id, execution_report.source_sequence,
-                     execution_report.cumulative_filled_quantity, report_digest, reason))
+                     execution_report.cumulative_filled_quantity, report_digest, reason,
+                     quarantine_payload, quarantine_payload_sha256, execution_report.signed_envelope))
                 db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
                            (order["account_id"], reason))
                 db.commit()
@@ -749,10 +783,11 @@ class UnifiedFillCoordinator:
                          "already_committed": str(committed),
                          "reason": reason, "execution_report_sha256": report_digest},
                     )
-                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason,evidence_payload,evidence_payload_sha256,signed_envelope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     (fill_id, order["account_id"], order_id, execution_report.source_id,
                      execution_report.broker_execution_id, execution_report.source_sequence,
-                     execution_report.cumulative_filled_quantity, report_digest, reason))
+                     execution_report.cumulative_filled_quantity, report_digest, reason,
+                     quarantine_payload, quarantine_payload_sha256, execution_report.signed_envelope))
                 db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
                            (order["account_id"], reason))
                 db.execute("INSERT INTO lifecycle_events(order_id,account_id,event_type,event_key,payload) VALUES(?,?,?,?,?)",
