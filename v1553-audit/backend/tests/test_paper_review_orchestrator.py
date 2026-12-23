@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -168,6 +169,38 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
             self.orchestrator.admit(cycle=self.cycle, approval=self.approval,
                                     order_request=self.request)
         self.assertEqual(len(self.admitted), 1)
+
+    def test_nested_review_intent_mutation_is_detected_by_review_digest(self):
+        cycle = self.make_cycle()
+        cycle.review.order_intent["shares"] = 200
+        with self.assertRaisesRegex(PermissionError, "摘要不一致"):
+            self.orchestrator.admit(cycle=cycle, approval=self.approval,
+                                    order_request=self.request)
+        self.assertEqual(self.admitted, [])
+
+    def test_live_stage_cycle_is_rejected(self):
+        cycle = replace(self.cycle, stage=AuthorizationStage.MANUAL_LIVE)
+        with self.assertRaisesRegex(PermissionError, "仅接受PAPER阶段"):
+            self.orchestrator.admit(cycle=cycle, approval=self.approval,
+                                    order_request=self.request)
+        self.assertEqual(self.admitted, [])
+
+    def test_client_order_id_is_part_of_signed_approval(self):
+        request = dict(self.request, client_order_id="different-client-id")
+        with self.assertRaisesRegex(PermissionError, "签名载荷"):
+            self.orchestrator.admit(cycle=self.cycle, approval=self.approval,
+                                    order_request=request)
+        self.assertEqual(self.admitted, [])
+
+    def test_consumed_approval_nonce_records_are_immutable(self):
+        self.orchestrator.admit(cycle=self.cycle, approval=self.approval,
+                                order_request=self.request)
+        with sqlite3.connect(self.database) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE paper_strategy_approval_nonces SET nonce='changed'")
+        with sqlite3.connect(self.database) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("DELETE FROM paper_strategy_approval_nonces")
 
     def test_policy_hash_must_be_present_and_well_formed(self):
         cycle = replace(self.make_cycle(), risk_policy_sha256="not-a-hash")
