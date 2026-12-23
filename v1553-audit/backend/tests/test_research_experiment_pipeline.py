@@ -390,6 +390,30 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.assertEqual(status, "COMPLETED")
         self.assertEqual(executions, [True])
 
+    def test_concurrent_abandoned_recovery_is_idempotent(self):
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="concurrent-crash",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=NOW - timedelta(minutes=10),
+        )
+        def recover(_):
+            return self.recorder.recover_abandoned(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: False,
+            )
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(recover, range(4)))
+        self.assertTrue(all(isinstance(item, tuple) for item in results))
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        self.assertEqual(len(self.inventory.list_active_runs("momentum")), 0)
+        with sqlite3.connect(self.inventory.database) as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM experiment_inventory WHERE experiment_id=?",
+                ("concurrent-crash",),
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
+
     def test_recovery_refuses_ambiguous_process_state(self):
         self.recorder.start_experiment(
             "candidate-1", family_id="momentum", experiment_id="unknown-state",
