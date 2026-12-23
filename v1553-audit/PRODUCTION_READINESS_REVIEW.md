@@ -390,3 +390,24 @@ The new GitHub Actions security/acceptance workflow installs the optional AkShar
 - Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`; 67 entries; test-only helpers excluded.
 
 **Still not production-ready:** the quarantine/missing-fill importer remains deliberately disabled; there is no active atomic recovery coordinator to import verified late fills, resolve UNKNOWN reservations and unlock after full-account reconciliation. The current ledger transaction is single-host SQLite reference architecture, not multi-host HA. The existing AkShare adapter is a daily market-data adapter with mocked/contract tests; no authenticated real-time production feed has been validated. No named domestic broker sandbox, account, credentials, API contract or network route has been supplied, so no real broker sandbox connection or end-to-end broker test is claimed. Synthetic/PAPER tests cover atomic cash/position/budget posting, partial fills, replay, duplicate/conflicting reports, cancel races, late-fill quarantine/re-hold, crash rollback and reconciliation. Live trading remains disabled.
+
+
+## 2026-12-23 — Immutable quarantine evidence retention
+
+A further review found that quarantined execution reports previously retained the digest and selected identifiers but did not retain the complete canonical report payload and original broker-signed envelope in the quarantine record. This would make controlled recovery dependent on re-fetching the broker's original evidence.
+
+The quarantine schema now migrates additively to retain:
+- canonical serialized execution-report payload bytes;
+- payload SHA-256, bound to the original report digest;
+- exact broker-signed envelope bytes when present;
+- a separate SHA-256 digest of the signed envelope.
+
+All three quarantine write paths persist these fields atomically with the quarantine record and account lock. The internal PAPER audit verifies the payload and signed-envelope digests. The regression suite verifies byte-identical retention of a late-fill report and its signed envelope using an injected test verifier receipt.
+
+This is an evidence-preservation improvement only. The importer remains disabled. No quarantined fill is booked, no UNKNOWN reservation is resolved, and no account is unlocked by this change. The next implementation must consume this preserved evidence through a separately reviewed atomic recovery coordinator, independent broker trust root, dual-control authorization, one-time nonce consumption, and full-account reconciliation. SQLite remains a single-host reference and does not satisfy production HA/WORM requirements.
+
+**Verified code commit:** `86e638fc629c92798d0a138daf8c264f354993b0`
+- Archive validation run #51343415491: SUCCESS.
+- Security and acceptance run #51343415477: SUCCESS.
+- Complete backend suite: **774 tests passed**.
+- Compileall, wheel build, dependency consistency and pip-audit: SUCCESS.
