@@ -257,13 +257,19 @@ class BrokerOrderTerminalReportVerifier:
     """Verify broker-signed ORDERS terminal reports and return per-report trust receipts."""
 
     def __init__(self, *, registry: TrustRegistry, signature_backend: SignatureBackend,
-                 environment: str, clock=None):
+                 environment: str, clock=None,
+                 max_envelope_lifetime_seconds: int = 600):
         if environment not in {"SANDBOX", "PRODUCTION"}:
             raise ValueError("order verifier environment must be SANDBOX or PRODUCTION")
         self.registry = registry
         self.signature_backend = signature_backend
+        if (isinstance(max_envelope_lifetime_seconds, bool)
+                or not isinstance(max_envelope_lifetime_seconds, int)
+                or max_envelope_lifetime_seconds <= 0):
+            raise ValueError("invalid signed-envelope lifetime policy")
         self.environment = environment
         self.clock = clock
+        self.max_envelope_lifetime_seconds = max_envelope_lifetime_seconds
 
     def is_source_authorized(self, account_id: str, source_id: str) -> bool:
         lookup = getattr(self.registry, "is_source_authorized", None)
@@ -292,6 +298,7 @@ class BrokerOrderTerminalReportVerifier:
             raw=signed_envelope, registry=self.registry,
             signature_backend=self.signature_backend,
             **({"now": self.clock()} if self.clock is not None else {}),
+            max_envelope_lifetime_seconds=self.max_envelope_lifetime_seconds,
         )
         envelope = verified.envelope
         if (envelope["environment"] != self.environment
@@ -324,13 +331,19 @@ class BrokerExecutionReportVerifier:
     """
 
     def __init__(self, *, registry: TrustRegistry, signature_backend: SignatureBackend,
-                 environment: str, clock=None):
+                 environment: str, clock=None,
+                 max_envelope_lifetime_seconds: int = 600):
         if environment not in {"SANDBOX", "PRODUCTION"}:
             raise ValueError("execution verifier environment must be SANDBOX or PRODUCTION")
         self.registry = registry
         self.signature_backend = signature_backend
+        if (isinstance(max_envelope_lifetime_seconds, bool)
+                or not isinstance(max_envelope_lifetime_seconds, int)
+                or max_envelope_lifetime_seconds <= 0):
+            raise ValueError("invalid signed-envelope lifetime policy")
         self.environment = environment
         self.clock = clock
+        self.max_envelope_lifetime_seconds = max_envelope_lifetime_seconds
 
     def is_source_authorized(self, account_id: str, source_id: str) -> bool:
         # The trust service must expose an account/source scope lookup. The result
@@ -356,6 +369,7 @@ class BrokerExecutionReportVerifier:
             raw=raw, registry=self.registry,
             signature_backend=self.signature_backend,
             **({"now": self.clock()} if self.clock is not None else {}),
+            max_envelope_lifetime_seconds=self.max_envelope_lifetime_seconds,
         )
         envelope = verified.envelope
         if (envelope["environment"] != self.environment
