@@ -135,3 +135,15 @@ Source head: `fc3a349e9859587de3977929d1adaa361c1d941e`.
 - Push archive validation on exact source head: SUCCESS.
 
 Scope limitation: this remains an opt-in wrapper. Existing `ResearchExperimentQueue`, other runners and upstream search branches have not all been migrated to this journal. The caller-supplied process-state authority and inventory completeness remain external trust boundaries. The two registries remain separate SQLite databases; this does not provide a cross-database atomic commit, global completeness proof, multi-host HA/fencing or production signer governance. Research outputs remain non-executable.
+
+## 2026-12-24 — Durable research-queue lease-attempt evidence
+
+Source head: `8c82f0127b1e5bba72248c18d56d68db1e214920`.
+
+The existing durable `ResearchExperimentQueue` now records a hash of each newly issued lease token and its lease deadline in the append-only `CLAIMED` event. On reclaim, `LEASE_RECLAIMED` also records the prior worker ID, prior lease deadline, prior token hash and an explicit `previous_attempt_fenced` marker, together with the new attempt's token hash/deadline. The raw lease tokens are not persisted in event evidence. This makes each queue attempt and the fencing transition auditable without claiming the prior worker process has physically terminated.
+
+- Exact-head push security/acceptance: SUCCESS — **900 backend tests passed**.
+- Exact-head push archive validation: SUCCESS.
+- Python compilation, dependency consistency, pip-audit and production wheel build/content checks passed.
+
+A lease expiry is a fencing boundary, not proof of process death. The queue remains research-only, and its attempts are not yet automatically mirrored into the separately governed algorithm/family-inventory registries. Mandatory all-runner inventory integration, independent completeness audit, external signer governance, cross-database atomicity and multi-host HA/fencing remain open.
