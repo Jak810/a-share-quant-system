@@ -3,13 +3,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 import tempfile
+from hashlib import sha256
 import unittest
 from typing import get_type_hints
 
 from qiyun.risk_budget import RiskBudgetLedger
 from qiyun.order_lifecycle import OrderLifecycleLedger
 from qiyun.unified_fill import UnifiedFillCoordinator
-from qiyun.reconciliation import EvidenceVerifier, ReconciliationEngine
+from qiyun.reconciliation import EvidenceVerifier, ReconciliationEngine, _snapshot_row
 from support.unsafe_builders import HMACFixtureVerifier, HMACFixtureApprovalVerifier
 
 
@@ -583,6 +584,27 @@ class ReconciliationTests(unittest.TestCase):
                 (request_id,)).fetchone()[0]
         self.assertEqual(status, "REJECTED")
         self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_binary_broker_evidence_is_hashed_in_local_ledger_fingerprint(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        try:
+            row = db.execute(
+                "SELECT ? AS signed_envelope, ? AS broker_key_id",
+                (sqlite3.Binary(b"broker-signed-envelope"), "broker-key-v2"),
+            ).fetchone()
+            normalized = _snapshot_row(row)
+            self.assertEqual(
+                normalized["signed_envelope"]["$binary_sha256"],
+                sha256(b"broker-signed-envelope").hexdigest(),
+            )
+            self.assertEqual(
+                normalized["signed_envelope"]["$binary_length"],
+                len(b"broker-signed-envelope"),
+            )
+            self.assertEqual(normalized["broker_key_id"], "broker-key-v2")
+        finally:
+            db.close()
 
     def test_reconciliation_verifier_protocol_is_resolvable_and_explicit(self):
         annotations = get_type_hints(ReconciliationEngine.__init__)
