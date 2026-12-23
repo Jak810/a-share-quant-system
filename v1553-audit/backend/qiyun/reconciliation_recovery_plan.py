@@ -415,9 +415,21 @@ def _cross_ledger_audit(
         issues.append("会计成交累计数量产生负持仓")
     if normalized_expected_positions != positions:
         issues.append("持仓批次汇总与全部会计买卖成交数量不一致")
+    local_orders = {
+        row["order_id"]: {
+            "instrument": row["instrument"], "side": row["side"],
+            "quantity": row["quantity"], "filled_quantity": row["filled_quantity"],
+            "status": row["status"], "reservation_id": row["reservation_id"],
+        }
+        for row in db.execute(
+            "SELECT order_id,instrument,side,quantity,filled_quantity,status,reservation_id "
+            "FROM lifecycle_orders WHERE account_id=?", (account_id,)
+        ).fetchall()
+    }
     return tuple(sorted(set(issues))), {
         "cash": str(recorded_cash),
         "positions": dict(sorted(positions.items())),
+        "orders": local_orders,
     }
 
 
@@ -669,6 +681,16 @@ def prepare_recovery_plan(
             for field in ("positions", "orders", "open_orders", "fees", "reservations", "risk_budgets"):
                 if not isinstance(snapshot_payload[field], list):
                     raise ValueError(field + " invalid")
+            # The snapshot contract is a complete account image, not a collection
+            # of loosely typed arrays. Reject duplicate or malformed rows before
+            # deriving any recovery impact.
+            for field in ("orders", "open_orders", "fees", "reservations", "risk_budgets"):
+                rows = snapshot_payload[field]
+                if any(not isinstance(item, dict) for item in rows):
+                    raise ValueError(field + " contains a non-object row")
+                canonical_rows = [_canonical_json(item) for item in rows]
+                if len(canonical_rows) != len(set(canonical_rows)):
+                    raise ValueError(field + " contains duplicate rows")
             position_ids = []
             for position in snapshot_payload["positions"]:
                 if not isinstance(position, dict):
@@ -681,8 +703,22 @@ def prepare_recovery_plan(
                 position_ids.append(instrument)
             if len(position_ids) != len(set(position_ids)):
                 raise ValueError("duplicate positions")
+            order_ids = [item.get("order_id") for item in snapshot_payload["orders"]]
+            if (any(not isinstance(value, str) or not value or value != value.strip()
+                    for value in order_ids) or len(order_ids) != len(set(order_ids))):
+                raise ValueError("order identifiers missing/duplicate")
+            open_order_ids = [item.get("order_id") for item in snapshot_payload["open_orders"]]
+            if (any(not isinstance(value, str) or not value or value != value.strip()
+                    for value in open_order_ids) or len(open_order_ids) != len(set(open_order_ids))):
+                raise ValueError("open-order identifiers missing/duplicate")
+            order_by_id = {item["order_id"]: item for item in snapshot_payload["orders"]}
+            if any(value not in order_by_id for value in open_order_ids):
+                raise ValueError("open_orders contains an order absent from orders")
+            if any(order_by_id[value] != item for value, item in
+                   ((item["order_id"], item) for item in snapshot_payload["open_orders"])):
+                raise ValueError("open_orders row differs from canonical orders row")
             matching_orders = [item for item in snapshot_payload["orders"]
-                               if isinstance(item, dict) and item.get("order_id") == scope.order_id]
+                               if item.get("order_id") == scope.order_id]
             if len(matching_orders) != 1:
                 raise ValueError("order missing/duplicate")
             order = matching_orders[0]
@@ -693,9 +729,27 @@ def prepare_recovery_plan(
                         or order.get("side") != report.get("side")
                         or isinstance(order_quantity, bool) or not isinstance(order_quantity, int)
                         or isinstance(filled_quantity, bool) or not isinstance(filled_quantity, int)
-                        or order_quantity < row_data["cumulative_filled_quantity"]
-                        or filled_quantity < row_data["cumulative_filled_quantity"]):
+                        or order_quantity <= 0 or filled_quantity < 0
+                        or order_quantity < row_data["cumulative_filled_quantity"]):
                     raise ValueError("order terms/cumulative fill mismatch")
+                local_order = (
+                    local_account_state.get("orders", {}).get(scope.order_id)
+                    if local_account_state is not None else None
+                )
+                if local_account_state is not None and local_order is None:
+                    raise ValueError("local lifecycle ledger lacks the target order")
+                expected_filled = (
+                    local_order["filled_quantity"] + report["quantity"]
+                    if local_order is not None else row_data["cumulative_filled_quantity"]
+                )
+                if filled_quantity != expected_filled:
+                    raise ValueError("broker order filled quantity differs from local fills plus quarantined fill")
+                if local_order is not None and (
+                    local_order["instrument"] != order["instrument"]
+                    or local_order["side"] != order["side"]
+                    or local_order["quantity"] != order_quantity
+                ):
+                    raise ValueError("broker order terms differ from local lifecycle order")
             preview["broker_snapshot_observed_at"] = observed.isoformat()
             preview["broker_snapshot_source_sequence"] = snapshot_sequence
             preview["broker_snapshot_source_lineage"] = tuple(lineage)
