@@ -140,3 +140,13 @@ The append-only family registry now exposes an integrity-checked `is_sealed` che
 Exact source head `4d9e248375d9f9ee8e654741f52c7a96211f741e`: PR security/acceptance passed **908 backend tests**; PR archive validation and push archive validation passed. Push security/acceptance is completing.
 
 The guard is not an atomic barrier spanning the two SQLite databases. A caller-managed quiescence barrier is still required to prevent a concurrent seal/start race; this remains a production blocker.
+
+## Atomic experiment active-run/seal coordination — 2026-12-24
+
+The family inventory database now has active-run slots and append-only STARTED/COMPLETED/CANCELLED_BEFORE_START lifecycle events. `begin_run` and `seal` serialize through the same SQLite write transaction, so a recorder-integrated run either acquires a slot before sealing or is rejected after sealing. `complete_run` writes the inventory row and closes the slot atomically. Direct deletion, identity mutation, reactivation and unaudited closure of active-run history are blocked.
+
+The recorder acquires the inventory slot before writing its separate algorithm-registry start journal. Orphan slots with no algorithm STARTED event can only be released after age gating and an external liveness authority returns literal `False`. Started runs use the existing ABANDONED/mirror-recovery path. Exact duplicate inventory replay after seal permits a final start-journal status reconciliation without changing sealed evidence.
+
+Exact source head `f9f08b95e18300a4a2975ee76f661a81dd9e55f2`: PR security/acceptance passed **915 backend tests**; PR archive validation passed; push archive validation passed. Push security/acceptance is completing.
+
+This prevents the local family-seal race for recorder-integrated trials but does not provide cross-database atomicity between algorithm and inventory registries. External liveness authority, universal runner migration, independent completeness audit, signer/key governance and multi-host HA/fencing remain blockers.
