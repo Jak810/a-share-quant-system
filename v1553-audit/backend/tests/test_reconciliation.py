@@ -585,6 +585,37 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(status, "REJECTED")
         self.assertTrue(self.engine.is_locked("acct"))
 
+    def test_revoked_first_approver_key_blocks_final_unlock(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.assertEqual(self.engine.reconcile(account_id="acct").status, "PASS")
+        request_id = self.engine.request_unlock(account_id="acct")
+        digest = self._request_ledger_hash(request_id)
+        hashes = self._request_hashes(request_id)
+        first_message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-a")
+        first_signature = self.approval_verifier.sign(
+            approver_id="risk-a", message=first_message)
+        self.assertFalse(self.engine.approve_unlock(
+            request_id=request_id, approver_id="risk-a", signature=first_signature))
+        # Revoke the first approver after their signature was accepted.
+        self.approval_verifier.keys.pop("risk-a")
+        second_message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-b")
+        second_signature = self.approval_verifier.sign(
+            approver_id="risk-b", message=second_message)
+        self.assertFalse(self.engine.approve_unlock(
+            request_id=request_id, approver_id="risk-b", signature=second_signature))
+        with sqlite3.connect(self.db) as db:
+            status = db.execute(
+                "SELECT status FROM unlock_requests WHERE request_id=?",
+                (request_id,),
+            ).fetchone()[0]
+        self.assertEqual(status, "REJECTED")
+        self.assertTrue(self.engine.is_locked("acct"))
+
     def test_binary_broker_evidence_is_hashed_in_local_ledger_fingerprint(self):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row
