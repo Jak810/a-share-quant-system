@@ -188,3 +188,16 @@ Source head: `4d9e248375d9f9ee8e654741f52c7a96211f741e`.
 - Exact-head PR security/acceptance: SUCCESS — **908 backend tests passed**. PR archive validation: SUCCESS. Push archive validation: SUCCESS; push security/acceptance is completing.
 
 This is a preflight guard, not an atomic cross-database seal barrier. The caller must still quiesce every runner before sealing; a race between the open-family check and a concurrent seal can cause a trial to execute but fail inventory registration. The two registries remain separate SQLite databases. No completeness or production atomicity claim is made.
+
+## 2026-12-24 — Atomic active-run leases close the family-seal race
+
+Exact source head: `f9f08b95e18300a4a2975ee76f661a81dd9e55f2`.
+
+- `AppendOnlyExperimentRegistry.begin_run` atomically acquires a family-scoped active-run slot in the same SQLite database used by `seal`. A family cannot be sealed while any recorder-integrated trial is active; the begin/seal race is serialized by SQLite `BEGIN IMMEDIATE`.
+- `complete_run` inserts the immutable inventory record, appends the COMPLETED lifecycle event and closes the active slot in one transaction. Active-run identity is immutable; slots cannot be deleted or reactivated; closure requires an append-only lifecycle event.
+- Recorder start now acquires the inventory slot before writing the algorithm-registry STARTED journal. If the process crashes before that journal exists, `recover_orphaned_active_runs` can release the pre-execution slot only after age gating and an external liveness authority returns literal `False`.
+- If a durable STARTED event exists, `recover_abandoned` records ABANDONED or resumes an interrupted algorithm-to-inventory mirror. Exact immutable inventory replay remains idempotent after family seal, allowing a final journal marker to be reconciled without changing the sealed inventory.
+- Regression tests cover active-run/seal exclusion, exact start-time binding, immutable one-way closure, orphan-slot recovery, duplicate start fencing and post-seal journal reconciliation.
+- Exact-head PR security/acceptance: SUCCESS — **915 backend tests passed**; PR archive validation: SUCCESS. Push security/acceptance is completing; push archive validation: SUCCESS.
+
+Scope: this closes the seal race for trials that use `ResearchExperimentRecorder` and the append-only inventory database. It does not make the separate algorithm-registry and inventory SQLite commits a single cross-database transaction. A mirror failure retains the active slot and blocks sealing until recovery succeeds. Process-liveness verification remains external. Other research runners are not all migrated.
