@@ -141,6 +141,94 @@ class RankedCandidate:
 
 
 @dataclass(frozen=True)
+class RunnerQuiescenceAttestation:
+    """Independently signed barrier proving a runner family is quiescent.
+
+    The proof binds the sealed inventory digest/count and a registered runner
+    inventory digest. A zero active-run count is mandatory; a timeout is not
+    a quiescence proof.
+    """
+    family_id: str
+    inventory_sha256: str
+    experiment_count: int
+    runner_inventory_sha256: str
+    barrier_id: str
+    active_run_count: int
+    signer_id: str
+    issued_at: datetime
+    expires_at: datetime
+    signature: str
+
+    def __post_init__(self) -> None:
+        for name in ("family_id", "barrier_id", "signer_id", "signature"):
+            _canonical_identifier(getattr(self, name), name, limit=8192)
+        _digest(self.inventory_sha256, "inventory_sha256")
+        _digest(self.runner_inventory_sha256, "runner_inventory_sha256")
+        if (isinstance(self.experiment_count, bool) or not isinstance(self.experiment_count, int)
+                or self.experiment_count < 1):
+            raise ValueError("experiment_count必须为正整数")
+        if isinstance(self.active_run_count, bool) or not isinstance(self.active_run_count, int) or self.active_run_count < 0:
+            raise ValueError("active_run_count必须为非负整数")
+        if self.active_run_count != 0:
+            raise ValueError("runner quiescence proof必须证明active_run_count为0")
+        for name in ("issued_at", "expires_at"):
+            value = getattr(self, name)
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"{name}必须为带时区时间")
+        if self.expires_at.astimezone(timezone.utc) <= self.issued_at.astimezone(timezone.utc):
+            raise ValueError("runner quiescence proof有效期无效")
+
+    def canonical_payload(self) -> bytes:
+        payload = {
+            "family_id": self.family_id,
+            "inventory_sha256": self.inventory_sha256,
+            "experiment_count": self.experiment_count,
+            "runner_inventory_sha256": self.runner_inventory_sha256,
+            "barrier_id": self.barrier_id,
+            "active_run_count": self.active_run_count,
+            "signer_id": self.signer_id,
+            "issued_at": self.issued_at.astimezone(timezone.utc).isoformat(),
+            "expires_at": self.expires_at.astimezone(timezone.utc).isoformat(),
+        }
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def verify_runner_quiescence_attestation(
+    attestation: RunnerQuiescenceAttestation, *, family_id: str,
+    inventory_sha256: str, experiment_count: int,
+    verifier: Callable[..., bool], now: datetime,
+) -> str:
+    """Verify an external runner-controller barrier for this exact sealed family."""
+    if not isinstance(attestation, RunnerQuiescenceAttestation) or not callable(verifier):
+        raise PermissionError("必须提供外部runner quiescence证明和独立验证器")
+    if (attestation.family_id != family_id
+            or attestation.inventory_sha256 != inventory_sha256
+            or attestation.experiment_count != experiment_count):
+        raise PermissionError("runner quiescence证明与封存实验族库存不匹配")
+    if attestation.active_run_count != 0:
+        raise PermissionError("runner仍有活动实验，禁止签发实验族证明")
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now必须为带时区时间")
+    instant = now.astimezone(timezone.utc)
+    if (attestation.issued_at.astimezone(timezone.utc) > instant
+            or attestation.expires_at.astimezone(timezone.utc) <= instant):
+        raise PermissionError("runner quiescence证明尚未生效或已过期")
+    try:
+        accepted = verifier(
+            signer_id=attestation.signer_id,
+            canonical_payload=attestation.canonical_payload(),
+            signature=attestation.signature,
+        )
+    except Exception as exc:
+        raise PermissionError("runner quiescence签名验证异常") from exc
+    if accepted is not True:
+        raise PermissionError("runner quiescence签名或控制器身份验证失败")
+    material = attestation.canonical_payload() + b"." + attestation.signature.encode("utf-8")
+    return sha256(material).hexdigest()
+
+
+@dataclass(frozen=True)
 class ExperimentFamilyAttestation:
     """Externally signed claim about a complete, immutable experiment inventory.
 
@@ -152,6 +240,7 @@ class ExperimentFamilyAttestation:
     inventory_sha256: str
     experiment_count: int
     candidate_set_sha256: str
+    runner_barrier_sha256: str
     signer_id: str
     issued_at: datetime
     expires_at: datetime
@@ -162,6 +251,7 @@ class ExperimentFamilyAttestation:
             _canonical_identifier(getattr(self, name), name, limit=8192)
         _digest(self.inventory_sha256, "inventory_sha256")
         _digest(self.candidate_set_sha256, "candidate_set_sha256")
+        _digest(self.runner_barrier_sha256, "runner_barrier_sha256")
         if (isinstance(self.experiment_count, bool) or not isinstance(self.experiment_count, int)
                 or self.experiment_count < 1):
             raise ValueError("experiment_count必须为正整数")
@@ -178,6 +268,7 @@ class ExperimentFamilyAttestation:
             "inventory_sha256": self.inventory_sha256,
             "experiment_count": self.experiment_count,
             "candidate_set_sha256": self.candidate_set_sha256,
+            "runner_barrier_sha256": self.runner_barrier_sha256,
             "signer_id": self.signer_id,
             "issued_at": self.issued_at.astimezone(timezone.utc).isoformat(),
             "expires_at": self.expires_at.astimezone(timezone.utc).isoformat(),
@@ -240,6 +331,8 @@ def verify_experiment_family_attestation(
 def attest_sealed_experiment_family(
     registry: AppendOnlyExperimentRegistry, family_id: str,
     candidates: Sequence[ResearchCandidate], *, recorder: ResearchExperimentRecorder,
+    runner_barrier: RunnerQuiescenceAttestation,
+    runner_barrier_verifier: Callable[..., bool], now: datetime,
     signer_id: str, signer: Callable[..., str], issued_at: datetime,
     expires_at: datetime,
 ) -> ExperimentFamilyAttestation:
@@ -259,11 +352,18 @@ def attest_sealed_experiment_family(
         raise PermissionError("封存库存数量与已完成算法实验数量不一致")
     if sealed.experiment_count < len(candidates):
         raise PermissionError("封存实验清单数量少于候选集合")
+    runner_barrier_digest = verify_runner_quiescence_attestation(
+        runner_barrier, family_id=sealed.family_id,
+        inventory_sha256=sealed.inventory_sha256,
+        experiment_count=sealed.experiment_count,
+        verifier=runner_barrier_verifier, now=now,
+    )
     draft = ExperimentFamilyAttestation(
         family_id=sealed.family_id,
         inventory_sha256=sealed.inventory_sha256,
         experiment_count=sealed.experiment_count,
         candidate_set_sha256=candidate_family_digest(candidates),
+        runner_barrier_sha256=runner_barrier_digest,
         signer_id=signer_id,
         issued_at=issued_at,
         expires_at=expires_at,
