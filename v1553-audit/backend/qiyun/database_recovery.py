@@ -97,8 +97,13 @@ def backup_database(
         raise DatabaseRecoveryError("备份目标已存在；拒绝覆盖既有备份")
     if isinstance(pages, bool) or not isinstance(pages, int) or pages <= 0:
         raise ValueError("pages必须为正整数")
-    if (isinstance(sleep, bool) or not isinstance(sleep, Real)
-            or not math.isfinite(float(sleep)) or sleep < 0):
+    if isinstance(sleep, bool) or not isinstance(sleep, Real):
+        raise ValueError("sleep必须为有限非负数")
+    try:
+        sleep_value = float(sleep)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("sleep必须为有限非负数") from None
+    if not math.isfinite(sleep_value) or sleep_value < 0:
         raise ValueError("sleep必须为有限非负数")
     dst.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".tmp", dir=dst.parent)
@@ -106,7 +111,7 @@ def backup_database(
     temp = Path(temp_name)
     try:
         with closing(_connect(src)) as source_db, closing(sqlite3.connect(str(temp), timeout=10)) as target_db:
-            source_db.backup(target_db, pages=pages, sleep=sleep)
+            source_db.backup(target_db, pages=pages, sleep=sleep_value)
             target_db.execute("PRAGMA synchronous=FULL")
             target_db.commit()
         report = check_database(temp)
