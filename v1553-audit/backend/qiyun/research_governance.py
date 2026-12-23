@@ -225,21 +225,14 @@ def verify_experiment_family_attestation(
         raise PermissionError("实验族签名或签发者身份验证失败")
     return attestation.inventory_sha256
 
-def rank_candidates(
+def _rank_candidates_core(
     candidates: Sequence[ResearchCandidate], *,
     false_discovery_rate: float = 0.05,
     max_pbo: float = 0.20,
     max_drawdown: float = 0.35,
     min_observations: int = 100,
-    family_complete: bool = False,
 ) -> tuple[RankedCandidate, ...]:
-    """Correct a complete predeclared family, including failed/abandoned experiments.
-
-    Callers must explicitly attest that no tested candidate was omitted; otherwise
-    adjusted p-values would understate selection bias and ranking is refused.
-    """
-    if family_complete is not True:
-        raise PermissionError("多重检验必须覆盖完整预先定义的策略族，拒绝不完整候选集")
+    """Internal ranking primitive; callers must pass the signed public gate first."""
     if not isinstance(candidates, Sequence) or isinstance(candidates, (str, bytes)) or not candidates:
         raise ValueError("candidates必须为非空序列")
     if any(not isinstance(item, ResearchCandidate) for item in candidates):
@@ -283,6 +276,35 @@ def rank_candidates(
         for item, q, blockers in sorted(assessed, key=lambda row: (
             0 if not row[2] else 1, ranks.get(row[0].candidate_id, 10**9), row[1], row[0].candidate_id
         ))
+    )
+
+
+def rank_candidates(
+    candidates: Sequence[ResearchCandidate], *,
+    family_attestation: ExperimentFamilyAttestation | None = None,
+    family_verifier: Callable[..., bool] | None = None,
+    now: datetime | None = None,
+    false_discovery_rate: float = 0.05,
+    max_pbo: float = 0.20,
+    max_drawdown: float = 0.35,
+    min_observations: int = 100,
+    family_complete: bool = False,
+) -> tuple[RankedCandidate, ...]:
+    """Rank only when an independent signer attests to the complete experiment family.
+
+    The legacy caller-supplied boolean is intentionally not accepted as evidence.
+    """
+    if family_complete is True:
+        raise PermissionError("family_complete布尔标志不是可验证的完整性证明")
+    if family_attestation is None or family_verifier is None or now is None:
+        raise PermissionError("策略排名必须提供独立签名的完整实验族证明")
+    verify_experiment_family_attestation(
+        candidates, family_attestation, verifier=family_verifier, now=now,
+    )
+    return _rank_candidates_core(
+        candidates, false_discovery_rate=false_discovery_rate,
+        max_pbo=max_pbo, max_drawdown=max_drawdown,
+        min_observations=min_observations,
     )
 
 
@@ -357,9 +379,9 @@ class ResearchAdmissionLedger:
                 or isinstance(ranking.rank, bool) or not isinstance(ranking.rank, int)
                 or ranking.rank < 1):
             raise PermissionError("排名证据与候选版本不一致或不完整")
-        local_check = rank_candidates(
+        local_check = _rank_candidates_core(
             [candidate], false_discovery_rate=1.0, max_pbo=1.0,
-            max_drawdown=1.0, min_observations=1, family_complete=True,
+            max_drawdown=1.0, min_observations=1,
         )[0]
         if not local_check.eligible:
             raise PermissionError("候选自身的数据质量或偏差控制门槛未通过")
