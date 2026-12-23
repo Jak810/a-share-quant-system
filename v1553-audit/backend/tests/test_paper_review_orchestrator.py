@@ -80,7 +80,7 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
             risk_policy_sha256="d" * 64,
         )
 
-    def make_approval(self, cycle, request):
+    def make_approval(self, cycle, request, issued_at=990.0, expires_at=1100.0):
         review = cycle.review
         payload = {
             "environment": "PAPER",
@@ -99,12 +99,12 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
             "snapshot_sha256": request["snapshot"].content_sha256,
             "issuer_id": "human-approver-7",
             "issuer_role": "STRATEGY_APPROVER",
-            "issued_at": 990.0,
-            "expires_at": 1100.0,
+            "issued_at": issued_at,
+            "expires_at": expires_at,
             "nonce": "approval-nonce-001",
         }
         return StrategyApproval(
-            "human-approver-7", "STRATEGY_APPROVER", 990.0, 1100.0,
+            "human-approver-7", "STRATEGY_APPROVER", issued_at, expires_at,
             "approval-nonce-001", payload, "detached-signature")
 
     def test_valid_approval_binds_review_policy_account_strategy_order_and_snapshot(self):
@@ -228,7 +228,7 @@ class PaperReviewToOrderEndToEndTests(PaperReviewOrchestratorTests):
                 "stop_price": str(integration.refs[code].stop_price),
                 "snapshot": snapshot,
             }
-            approval = self.make_approval(cycle, request)
+            approval = self.make_approval(cycle, request, issued_at=now - 10, expires_at=now + 60)
             orchestrator = PaperReviewOrderOrchestrator(
                 admission, approval_verifier=ApprovalVerifier(), clock=lambda: now)
             result = orchestrator.admit(
