@@ -847,5 +847,50 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             ).fetchone()[0], 0)
 
 
+    def test_process_crash_mid_unified_ledger_transaction_recovers_all_books(self):
+        import subprocess
+        import sys
+
+        script = r'''import os, sqlite3, sys
+database, order_id, reservation_id = sys.argv[1:4]
+db = sqlite3.connect(database, isolation_level=None, timeout=20)
+db.execute("PRAGMA synchronous=FULL")
+db.execute("BEGIN IMMEDIATE")
+db.execute("UPDATE accounting_accounts SET cash='1' WHERE account_id='acct'")
+db.execute("UPDATE lifecycle_orders SET filled_quantity=100,status='FILLED' WHERE order_id=?", (order_id,))
+db.execute("UPDATE reservations SET remaining='0',committed='101.3000',status='COMPLETED' WHERE reservation_id=?", (reservation_id,))
+db.execute("UPDATE budget_limits SET reserved_amount='0',committed_amount='101.3000' WHERE account_id='acct'")
+db.execute("INSERT INTO fills(fill_id,reservation_id,risk_amount,payload_sha256) VALUES('crash-uncommitted',?,'101.3',?)", (reservation_id,'a'*64))
+db.execute("INSERT INTO lifecycle_fills(fill_id,order_id,quantity,risk_amount,payload_sha256) VALUES('crash-uncommitted',?,100,'101.3',?)", (order_id,'b'*64))
+os._exit(73)
+'''
+        result = subprocess.run(
+            [sys.executable, "-c", script, self.db, self.order.order_id, self.res.reservation_id],
+            check=False,
+        )
+        self.assertEqual(result.returncode, 73)
+
+        # Re-open through the real ledger adapters after the child process died
+        # with an IMMEDIATE transaction open and before COMMIT.
+        order = self.c.orders.get_order(self.order.order_id)
+        reservation = self.c.budget.get_reservation(self.res.reservation_id)
+        account = self.c.accounting.snapshot("acct")
+        self.assertEqual(order.status, "ACKNOWLEDGED")
+        self.assertEqual(order.filled_quantity, 0)
+        self.assertEqual(reservation.status, "OPEN")
+        self.assertEqual(reservation.remaining, Decimal("250"))
+        self.assertEqual(reservation.committed, Decimal("0"))
+        self.assertEqual(account.cash, Decimal("100000"))
+        self.assertEqual(account.positions, {})
+        with self.c._session() as db:
+            for table in ("fills", "lifecycle_fills", "unified_fill_commits", "execution_report_evidence"):
+                self.assertEqual(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM budget_events WHERE event_type='UNIFIED_FILL_COMMITTED'").fetchone()[0],
+                0,
+            )
+        self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
+
+
 if __name__ == '__main__':
     unittest.main()
