@@ -6,7 +6,7 @@ profitability guarantee.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -186,13 +186,9 @@ def candidate_family_digest(candidates: Sequence[ResearchCandidate]) -> str:
         raise ValueError("candidates必须为非空序列")
     if any(not isinstance(item, ResearchCandidate) for item in candidates):
         raise ValueError("候选项类型无效")
-    rows = [{
-        "candidate_id": item.candidate_id,
-        "version": item.version,
-        "artifact_sha256": item.artifact_sha256,
-        "evidence_sha256": item.evidence_sha256,
-        "p_value": item.p_value,
-    } for item in sorted(candidates, key=lambda row: row.candidate_id)]
+    # Bind the complete immutable candidate record, not just the raw p-value:
+    # eligibility metrics and quality flags must not be swappable after signing.
+    rows = [asdict(item) for item in sorted(candidates, key=lambda row: row.candidate_id)]
     return sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"),
                              ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
 
