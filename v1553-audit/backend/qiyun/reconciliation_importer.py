@@ -84,6 +84,9 @@ class ReconciliationAuthorizationEnvelope:
     nonce: str
     approver_ids: tuple[str, ...]
     signature: bytes
+    # Optional at the shared contract layer; read-only recovery planning requires
+    # it to bind approvals to the exact evidence/snapshot/ledger preview digest.
+    recovery_plan_digest: str | None = None
 
     def __post_init__(self) -> None:
         for field in ("environment", "broker_source_id", "account_id", "order_id",
@@ -118,6 +121,11 @@ class ReconciliationAuthorizationEnvelope:
             )
         if not isinstance(self.signature, bytes) or not 1 <= len(self.signature) <= 8192:
             raise ValueError("signature必须为1至8192字节")
+        if self.recovery_plan_digest is not None and (
+                not isinstance(self.recovery_plan_digest, str)
+                or len(self.recovery_plan_digest) != 64
+                or any(char not in "0123456789abcdef" for char in self.recovery_plan_digest)):
+            raise ValueError("recovery_plan_digest必须为64位小写SHA-256摘要")
 
     def validate_scope(self, scope: ReconciliationImportScope, *,
                        requested_quantity: int, now: datetime) -> None:
