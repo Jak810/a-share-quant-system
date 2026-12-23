@@ -8,6 +8,9 @@ from qiyun.execution_evidence import (
 
 
 class AcceptVerifier:
+    def is_source_authorized(self, account_id, source_id):
+        return account_id == "acct" and source_id == "broker-fixture"
+
     def verify(self, report):
         return report.source_signature == "fixture-valid"
 
@@ -119,6 +122,32 @@ class ExecutionEvidenceTests(unittest.TestCase):
                                content_sha256=""),
                 verifier=MustNotRunVerifier(),
             )
+
+
+    def test_source_id_must_be_authorized_for_exact_account(self):
+        with self.assertRaisesRegex(PermissionError, "未获该账户授权"):
+            self.verify(report=replace(
+                self.report, source_id="untrusted-source", content_sha256=""
+            ))
+
+    def test_verifier_without_independent_source_registry_fails_closed(self):
+        class SignatureOnly:
+            def verify(self, report):
+                return True
+
+        with self.assertRaisesRegex(PermissionError, "信任注册表"):
+            self.verify(verifier=SignatureOnly())
+
+    def test_source_registry_must_return_literal_true(self):
+        class TruthySourceRegistry:
+            def is_source_authorized(self, account_id, source_id):
+                return 1
+
+            def verify(self, report):
+                return True
+
+        with self.assertRaisesRegex(PermissionError, "未获该账户授权"):
+            self.verify(verifier=TruthySourceRegistry())
 
 
 if __name__ == "__main__":
