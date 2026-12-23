@@ -8,7 +8,7 @@ supplied by callers; production must inject an independent verifier.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -64,7 +64,7 @@ def execution_report_payload(report: ExecutionReport) -> dict:
         "quantity": report.quantity,
         "price": report.price,
         "fees": report.fees,
-        "executed_at": report.executed_at.isoformat() if isinstance(report.executed_at, datetime) else None,
+        "executed_at": report.executed_at.astimezone(timezone.utc).isoformat()\n            if isinstance(report.executed_at, datetime)\n            and report.executed_at.tzinfo is not None\n            and report.executed_at.utcoffset() is not None else None,
         "nonce": report.nonce,
     }
 
