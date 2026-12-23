@@ -99,11 +99,18 @@ class UnifiedFillCoordinator:
                 source_sequence INTEGER NOT NULL CHECK(source_sequence > 0),
                 cumulative_filled_quantity INTEGER NOT NULL CHECK(cumulative_filled_quantity > 0),
                 report_sha256 TEXT NOT NULL, nonce TEXT NOT NULL, executed_at TEXT NOT NULL,
+                signed_envelope BLOB, broker_envelope_sha256 TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(account_id,source_id,broker_execution_id),
                 UNIQUE(account_id,source_id,source_sequence),
                 UNIQUE(account_id,source_id,nonce),
                 FOREIGN KEY(fill_id) REFERENCES unified_fill_commits(fill_id))""")
+            # Existing PAPER databases are migrated additively; old fixture rows remain NULL.
+            evidence_columns = {row[1] for row in db.execute("PRAGMA table_info(execution_report_evidence)")}
+            if "signed_envelope" not in evidence_columns:
+                db.execute("ALTER TABLE execution_report_evidence ADD COLUMN signed_envelope BLOB")
+            if "broker_envelope_sha256" not in evidence_columns:
+                db.execute("ALTER TABLE execution_report_evidence ADD COLUMN broker_envelope_sha256 TEXT")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_update BEFORE UPDATE ON execution_report_evidence BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_delete BEFORE DELETE ON execution_report_evidence BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS execution_report_quarantine(
@@ -168,7 +175,7 @@ class UnifiedFillCoordinator:
                 accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
                 portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
-                execution_rows = db.execute("SELECT fill_id,order_id,report_sha256 FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                execution_rows = db.execute("SELECT fill_id,order_id,report_sha256,signed_envelope,broker_envelope_sha256 FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 counts = {"orders":len(orders),"reservations":len(reservations),"lifecycle_fills":len(fills),
                           "budget_fills":len(budget_fills),"accounting_fills":len(accounting_fills),
                           "unified_commits":len(commit_rows),"portfolio_risk_evidence":len(portfolio_rows),
@@ -200,6 +207,12 @@ class UnifiedFillCoordinator:
                             or len(evidence["report_sha256"]) != 64
                             or evidence["report_sha256"] != commit_payload.get("execution_report_sha256")):
                         differences.append(f"成交执行报告证据缺失或绑定不一致:{commit['fill_id']}")
+                    elif evidence["signed_envelope"] is not None:
+                        if (not isinstance(evidence["signed_envelope"], bytes)
+                                or evidence["broker_envelope_sha256"] != sha256(evidence["signed_envelope"]).hexdigest()):
+                            differences.append(f"原始券商签名信封完整性校验失败:{commit['fill_id']}")
+                    elif evidence["broker_envelope_sha256"] is not None:
+                        differences.append(f"原始券商签名信封缺失:{commit['fill_id']}")
                 for commit in commit_rows:
                     try:
                         result_payload = json.loads(commit["result_json"])
@@ -682,12 +695,16 @@ class UnifiedFillCoordinator:
                        (fill_id, order_id, digest, json.dumps(result, sort_keys=True)))
             db.execute("""INSERT INTO execution_report_evidence(
                 fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,
-                cumulative_filled_quantity,report_sha256,nonce,executed_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                cumulative_filled_quantity,report_sha256,nonce,executed_at,
+                signed_envelope,broker_envelope_sha256)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (fill_id, account_id, order_id, execution_report.source_id,
                  execution_report.broker_execution_id, execution_report.source_sequence,
                  execution_report.cumulative_filled_quantity, report_digest,
-                 execution_report.nonce, execution_report.executed_at.astimezone(timezone.utc).isoformat()))
+                 execution_report.nonce, execution_report.executed_at.astimezone(timezone.utc).isoformat(),
+                 execution_report.signed_envelope,
+                 sha256(execution_report.signed_envelope).hexdigest()
+                 if isinstance(execution_report.signed_envelope, bytes) else None))
             db.execute("INSERT INTO fill_portfolio_risk_evidence(fill_id,account_id,order_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid) VALUES(?,?,?,?,?,1)",
                        (fill_id, account_id, order_id, fill_snapshot.content_sha256, portfolio_report.evidence_digest))
             db.commit()
