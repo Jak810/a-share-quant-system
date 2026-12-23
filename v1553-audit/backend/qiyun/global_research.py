@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+from math import isfinite
+from numbers import Real
 import json
 from pathlib import Path
 import sqlite3
@@ -41,9 +43,22 @@ def _aware(value: datetime, name: str) -> str:
 
 
 def _text(value: object, name: str, limit: int = 2048) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
-        raise ValueError(f"{name}不能为空且长度不得超过{limit}")
+    if (not isinstance(value, str) or not value.strip() or len(value.strip()) > limit
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{name}不能为空、不得包含控制字符且长度不得超过{limit}")
     return value.strip()
+
+
+def _timeout_seconds(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError("timeout必须为有限正数")
+    try:
+        seconds = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("timeout必须为有限正数") from None
+    if not isfinite(seconds) or seconds <= 0:
+        raise ValueError("timeout必须为有限正数")
+    return seconds
 
 
 def _digest(value: object, name: str) -> str:
@@ -82,8 +97,12 @@ class AlgorithmDiscovery:
         _aware(self.discovered_at, "discovered_at")
         _digest(self.abstract_sha256, "abstract_sha256")
         _text(self.discovered_by, "discovered_by", 128)
-        if not isinstance(self.tags, tuple) or any(not isinstance(x, str) or not x.strip() for x in self.tags):
-            raise ValueError("tags必须为非空字符串元组")
+        if (not isinstance(self.tags, tuple) or any(
+                not isinstance(x, str) or not x.strip() or x != x.strip() or len(x) > 64
+                or any(ord(char) < 32 or ord(char) == 127 for char in x)
+                for x in self.tags
+        )):
+            raise ValueError("tags必须为规范化的非空字符串元组")
 
     @property
     def discovery_id(self) -> str:
@@ -154,9 +173,7 @@ class ResearchExperimentQueue:
     """Durable SQLite queue; only trusted injected runners execute experiments."""
 
     def __init__(self, database: str | Path, *, timeout: float = 10.0):
-        if timeout <= 0:
-            raise ValueError("timeout必须为正数")
-        self.database, self.timeout = str(database), float(timeout)
+        self.database, self.timeout = str(database), _timeout_seconds(timeout)
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript("""
@@ -275,6 +292,8 @@ class ResearchExperimentQueue:
             for key in ("observations", "fold_count"):
                 if isinstance(metrics[key], bool) or not isinstance(metrics[key], int) or metrics[key] <= 0:
                     raise ValueError(f"invalid metric: {key}")
+            if metrics["fold_count"] > metrics["observations"]:
+                raise ValueError("fold_count不得超过observations")
             for key in ("oos_sharpe", "max_drawdown", "total_return", "turnover", "cost_bps"):
                 value = metrics[key]
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -316,7 +335,7 @@ class _Session:
 class GlobalAlgorithmDiscoveryInbox:
     """Persistent, deduplicated intake for discoveries from any public/licensed connector."""
     def __init__(self, database: str | Path, *, timeout: float = 10.0):
-        self.database, self.timeout = str(database), float(timeout)
+        self.database, self.timeout = str(database), _timeout_seconds(timeout)
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS algorithm_discoveries(
