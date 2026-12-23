@@ -89,8 +89,18 @@ class AlgorithmDiscovery:
         if self.family not in FAMILIES:
             raise ValueError("不支持的算法分类")
         uri = _text(self.source_uri, "source_uri", 2048)
-        if not (uri.startswith("doi:") or urlparse(uri).scheme == "https"):
-            raise ValueError("来源必须为HTTPS或DOI")
+        parsed_uri = urlparse(uri)
+        import re
+        valid_doi = bool(re.fullmatch(r"doi:10\.\d{4,9}/\S+", uri, flags=re.IGNORECASE))
+        valid_https = (parsed_uri.scheme == "https" and bool(parsed_uri.hostname)
+                       and parsed_uri.username is None and parsed_uri.password is None)
+        try:
+            if parsed_uri.port is not None and not 1 <= parsed_uri.port <= 65535:
+                valid_https = False
+        except ValueError:
+            valid_https = False
+        if not (valid_doi or valid_https):
+            raise ValueError("来源必须为有效的HTTPS URL（含主机且不得含用户凭据）或规范DOI")
         if self.source_kind not in {"PAPER", "REPOSITORY", "INSTITUTIONAL_RESEARCH", "PATENT", "PUBLICATION", "MANUAL"}:
             raise ValueError("source_kind无效")
         _text(self.license_id, "license_id", 128)
