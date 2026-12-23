@@ -14,6 +14,7 @@ import math
 import sqlite3
 import time
 from typing import Mapping, Protocol
+from numbers import Real
 
 from .paper_order_admission import PaperOrderAdmissionService, PaperRiskAuthorization
 
@@ -61,6 +62,14 @@ class PaperReviewOrderOrchestrator:
                 issuer_id TEXT NOT NULL, nonce TEXT NOT NULL,
                 approval_sha256 TEXT NOT NULL, consumed_at REAL NOT NULL,
                 PRIMARY KEY(issuer_id, nonce))""")
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS paper_strategy_approval_nonces_no_update
+                BEFORE UPDATE ON paper_strategy_approval_nonces
+                BEGIN SELECT RAISE(ABORT,'strategy approval nonce records are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS paper_strategy_approval_nonces_no_delete
+                BEFORE DELETE ON paper_strategy_approval_nonces
+                BEGIN SELECT RAISE(ABORT,'strategy approval nonce records are immutable'); END;
+            """)
             db.commit()
 
     @staticmethod
@@ -104,15 +113,25 @@ class PaperReviewOrderOrchestrator:
             raise PermissionError("中央风险政策身份不是SHA-256") from exc
         if not isinstance(approval, StrategyApproval):
             raise PermissionError("缺少可信策略人工审批记录")
+        if (not isinstance(approval.issuer_id, str) or not approval.issuer_id.strip()
+                or len(approval.issuer_id) > 256
+                or not isinstance(approval.issuer_role, str)
+                or not isinstance(approval.nonce, str) or not approval.nonce.strip()
+                or len(approval.nonce) > 256
+                or not isinstance(approval.signature, str) or not approval.signature
+                or len(approval.signature) > 8192
+                or not isinstance(approval.payload, Mapping)):
+            raise PermissionError("审批身份、nonce、签名或载荷格式无效")
+        if (isinstance(approval.issued_at, bool) or not isinstance(approval.issued_at, Real)
+                or isinstance(approval.expires_at, bool) or not isinstance(approval.expires_at, Real)):
+            raise PermissionError("审批时间戳类型无效")
         now = float(self.clock())
         if not math.isfinite(now) or not math.isfinite(approval.issued_at) or not math.isfinite(approval.expires_at):
             raise PermissionError("审批时间戳无效")
         if approval.issued_at > now + 5 or approval.expires_at <= now or approval.expires_at <= approval.issued_at:
             raise PermissionError("策略审批尚未生效或已过期")
-        if not approval.issuer_id.strip() or approval.issuer_role != "STRATEGY_APPROVER":
+        if approval.issuer_role != "STRATEGY_APPROVER":
             raise PermissionError("审批人身份或角色无效")
-        if not approval.nonce.strip() or not approval.signature:
-            raise PermissionError("审批nonce或数字签名缺失")
 
         req = dict(order_request)
         intent = getattr(getattr(cycle, "review", None), "order_intent", None)
