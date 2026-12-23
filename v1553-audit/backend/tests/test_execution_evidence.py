@@ -156,5 +156,24 @@ class ExecutionEvidenceTests(unittest.TestCase):
             self.verify(verifier=TruthySourceRegistry())
 
 
+    def test_revocation_after_scope_lookup_is_rechecked_during_signature_verification(self):
+        calls = []
+
+        class RevokedBetweenChecks:
+            def is_source_authorized(self, account_id, source_id):
+                calls.append("scope")
+                return account_id == "acct" and source_id == "broker-fixture"
+
+            def verify(self, report):
+                calls.append("verify")
+                # Simulate the trust registry revoking the key after the
+                # preliminary scope lookup but before cryptographic verification.
+                return False
+
+        with self.assertRaisesRegex(PermissionError, "身份/签名验证失败"):
+            self.verify(verifier=RevokedBetweenChecks())
+        self.assertEqual(calls, ["scope", "verify"])
+
+
 if __name__ == "__main__":
     unittest.main()
