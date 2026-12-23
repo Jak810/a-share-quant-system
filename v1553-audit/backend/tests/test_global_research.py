@@ -192,7 +192,13 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 1)
         event = self.queue.events("job-recorded")[-1]
         self.assertEqual(event["action"], "SUCCEEDED")
-        self.assertEqual(len(event["payload"]["research_experiment_id"]), 64)
+        experiment_id = event["payload"]["research_experiment_id"]
+        self.assertEqual(len(experiment_id), 64)
+        start_event = recorder.get_start_event(experiment_id)
+        context = start_event["payload"]["execution_context"]
+        self.assertEqual(context["queue_job_id"], "job-recorded")
+        self.assertEqual(context["worker_id"], "worker-recorded")
+        self.assertEqual(len(context["lease_token_sha256"]), 64)
 
     def test_queue_records_runner_failure_in_family_inventory(self):
         recorder = self._experiment_recorder()
