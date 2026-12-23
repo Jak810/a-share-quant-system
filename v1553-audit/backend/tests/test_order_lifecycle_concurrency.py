@@ -45,7 +45,10 @@ def _terminal_report_race_worker(database, order_id, status, barrier, queue):
             authoritative_report_verifier=_AcceptSyntheticReport(),
             clock=time.time,
         )
-        as_of = datetime.now(timezone.utc).isoformat()
+        if "|" in status:
+            status, as_of = status.split("|", 1)
+        else:
+            as_of = datetime.now(timezone.utc).isoformat()
         barrier.wait(timeout=20)
         result = ledger.apply_authoritative_terminal_report(
             order_id,
@@ -175,6 +178,44 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
             self.assertIn(orders.get_order(order.order_id).status, {"CANCELLED", "REJECTED"})
             self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 0)
             self.assertEqual(budget.get_state("acct-race", "ACCOUNT", "*").reserved, 0)
+
+
+    def test_concurrent_exact_terminal_report_replay_commits_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = str(Path(tmp) / "terminal-report-exact-replay.sqlite3")
+            budget, orders, reservation, order = self._prepare(database)
+            # Both workers receive the same canonical timestamp, source sequence,
+            # nonce, status and signature: this is an exact retry, not a conflict.
+            as_of = datetime.now(timezone.utc).isoformat()
+            identical_report = "CANCELLED|" + as_of
+            results = self._run_race(
+                database, order.order_id,
+                (identical_report, identical_report),
+                _terminal_report_race_worker,
+            )
+            self.assertEqual(sum(result[0] == "ok" for result in results), 2)
+            self.assertTrue(all(result[2] == "CANCELLED" for result in results))
+            self.assertEqual(orders.get_order(order.order_id).status, "CANCELLED")
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 0)
+            for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "alpha")):
+                self.assertEqual(budget.get_state("acct-race", scope, key).reserved, 0)
+            with orders._session() as db:
+                self.assertEqual(
+                    db.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT COUNT(*) FROM budget_events WHERE event_type='AUTHORITATIVE_TERMINAL_RESERVATION_RELEASED'"
+                    ).fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT COUNT(*) FROM lifecycle_events WHERE event_type='AUTHORITATIVE_TERMINAL_CONFIRMED'"
+                    ).fetchone()[0],
+                    1,
+                )
 
 
 if __name__ == "__main__":
