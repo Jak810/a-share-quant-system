@@ -46,6 +46,7 @@ class IntegratedCycle:
     risk_policy_id: str | None = None
     risk_policy_version: str | None = None
     risk_policy_sha256: str | None = None
+    stage: AuthorizationStage | None = None
 
 
 def _digest(payload: object) -> str:
@@ -256,4 +257,5 @@ def run_integrated_review(
                            False, False,
                            risk_policy.policy_id if risk_policy else None,
                            risk_policy.version if risk_policy else None,
-                           risk_policy.content_sha256 if risk_policy else None)
+                           risk_policy.content_sha256 if risk_policy else None,
+                           stage)
