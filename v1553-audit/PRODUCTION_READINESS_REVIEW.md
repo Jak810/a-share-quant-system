@@ -291,3 +291,12 @@ The `signed_envelope` field is optional on the shared dataclass only for backwar
 ## 2026-12-23 — Execution evidence identity cross-audit
 
 The PAPER ledger's internal audit now cross-checks the execution-evidence account, order, source ID, broker execution ID, source sequence and cumulative filled quantity against the immutable unified-fill result record. The cumulative quantity is now included in that result record. A regression test drops the SQLite update trigger, substitutes the stored source ID, and verifies that the audit reports MISMATCH and locks the account. This detects local metadata substitution independently of the raw-envelope byte digest; it does not replace broker signature verification or external immutable retention.
+
+
+## 2026-12-23 — Persisted broker verification receipts
+
+The signed execution-report adapter now exposes the exact immutable verification receipt produced by the same cryptographic verification operation: broker key ID, trust-registry version, verification timestamp and raw-envelope SHA-256. The UnifiedFillCoordinator persists these fields alongside the raw signed envelope and execution evidence in the same SQLite transaction as the PAPER fill. Existing databases receive additive nullable columns; legacy PAPER fixtures without signed envelopes remain explicitly unverified and retain NULL receipt fields.
+
+The internal audit cross-checks the persisted receipt against the immutable unified-fill result record, validates its timestamp/version/key fields and recomputes the raw-envelope digest. A regression test demonstrates that replacing the stored registry version after bypassing SQLite triggers produces MISMATCH and locks the account. The verifier receipt is returned per invocation; no shared mutable last_verified state is used, avoiding cross-report concurrency races.
+
+**Boundary:** receipt persistence records what the injected verifier claims it verified; it does not independently prove the registry's truth, signer identity or timestamp. Production still requires a separately operated linearizable trust service, authenticated trusted time, broker-issued keys, approved asymmetric cryptography, KMS/HSM governance, WORM retention, broker sandbox acceptance and independent security review. Live trading remains disabled.
