@@ -77,12 +77,13 @@ class DailyUpdateTests(unittest.TestCase):
         signer = lambda key_id, payload: hashlib.sha256(key_id.encode()+payload).hexdigest()
         manifest = sign_daily_update_snapshot(
             report, dataset_id="a-share-daily-bars",
-            retrieved_at=self.now(), available_through=self.now()-timedelta(days=1),
             signer_key_id="market-data-signer-v1", signer=signer,
         )
         self.assertEqual(manifest.dataset_sha256,report.batch_sha256)
         self.assertEqual(manifest.schema_sha256,OHLCV_SCHEMA_SHA256)
         self.assertEqual(manifest.snapshot_id,report.run_id)
+        self.assertEqual(manifest.available_through,datetime.fromisoformat(report.available_through))
+        self.assertEqual(manifest.retrieved_at,datetime.fromisoformat(report.retrieved_at))
         self.assertTrue(manifest.verify(
             lambda key_id,payload,signature:
                 signature == hashlib.sha256(key_id.encode()+payload).hexdigest(),
@@ -95,7 +96,6 @@ class DailyUpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError,"只有成功"):
             sign_daily_update_snapshot(
                 failed,dataset_id="a-share-daily-bars",
-                retrieved_at=self.now(),available_through=self.now()-timedelta(days=1),
                 signer_key_id="market-data-signer-v1",
                 signer=lambda key,payload:"signature",
             )
@@ -119,6 +119,8 @@ class DailyUpdateTests(unittest.TestCase):
         self.assertTrue(a.coverage_complete)
         self.assertEqual(a.inserted_bars, 1)
         self.assertEqual(len(a.batch_sha256),64)
+        self.assertIsNotNone(a.available_through)
+        self.assertIsNotNone(a.retrieved_at)
         self.assertEqual(a.batch_sha256,b.batch_sha256)
         self.assertEqual(a, b)
         self.assertEqual(p.calls, 1)
