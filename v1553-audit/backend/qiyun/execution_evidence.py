@@ -32,6 +32,9 @@ class ExecutionReport:
     nonce: str
     content_sha256: str
     source_signature: str
+    # Exact broker-signed bytes; mandatory for the production envelope adapter.
+    # Optional only to preserve legacy PAPER fixtures and test adapters.
+    signed_envelope: bytes | None = None
 
 
 class ExecutionReportVerifier(Protocol):
