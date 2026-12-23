@@ -97,8 +97,20 @@ class PaperReviewOrderOrchestrator:
             raise PermissionError("研究审查层不得创建订单")
         if getattr(cycle, "broker_authorized", True) is not False:
             raise PermissionError("研究审查层不得授予券商权限")
-        checks = dict(getattr(review, "checks", ()))
         from .pretrade_gate import REQUIRED_CHECKS, CheckStatus
+        raw_checks = getattr(review, "checks", None)
+        if not isinstance(raw_checks, tuple):
+            raise PermissionError("预交易审查检查项必须为不可变元组")
+        check_names = []
+        for item in raw_checks:
+            if (not isinstance(item, tuple) or len(item) != 2
+                    or not isinstance(item[0], str) or not isinstance(item[1], str)):
+                raise PermissionError("预交易审查检查项结构无效")
+            check_names.append(item[0])
+        if (len(check_names) != len(set(check_names))
+                or set(check_names) != set(REQUIRED_CHECKS)):
+            raise PermissionError("预交易审查检查项存在重复、缺失或未定义名称")
+        checks = dict(raw_checks)
         for name in REQUIRED_CHECKS:
             status = checks.get(name)
             if status == CheckStatus.PASS.value:
