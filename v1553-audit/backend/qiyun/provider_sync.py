@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from .data_ingest import OHLCVBar
-from .market_store import BarRequest, MarketDataProvider, SQLiteMarketStore, SyncReport, sync_provider
+from .market_store import (
+    BarRequest, MarketDataProvider, ProviderTransportError,
+    SQLiteMarketStore, SyncReport, sync_provider,
+)
 
 
 @dataclass(frozen=True)
@@ -61,7 +64,7 @@ def sync_with_failover(providers: Sequence[MarketDataProvider], request: BarRequ
     for index, provider in enumerate(providers):
         try:
             bars = tuple(provider.fetch_bars(request))
-        except Exception as exc:
+        except (ProviderTransportError, TimeoutError, ConnectionError, OSError) as exc:
             attempts.append(ProviderAttempt(provider.provider_id, "fetch_failed",
                                             type(exc).__name__))
             continue
