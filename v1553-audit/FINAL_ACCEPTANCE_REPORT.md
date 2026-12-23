@@ -162,3 +162,18 @@ Exact source head: `cbb8e518b10e5b9654dde0d0d0bfbf7be1eea4c0`.
 - Dependency consistency, pip-audit, Python compileall, production wheel build and wheel-content verification passed.
 
 This integration is still opt-in: queue callers must explicitly provide a correctly governed recorder and registered candidate. Other runners/search paths have not all been migrated. Process liveness remains an external authority; lease expiry fences queue writes but does not prove process termination. The algorithm registry and family inventory remain separate SQLite databases, not a cross-database atomic transaction. Independent inventory completeness audit, signer governance and multi-host HA/fencing remain production blockers.
+
+## 2026-12-24 — Signed dataset provenance enforced in recorded global research runs
+
+Source head: `fbbe9a899779f4550a236b76c213a6c1e5591d0e`.
+
+- `DatasetManifest` can carry a signed provider manifest binding provider ID, dataset ID, snapshot ID, content SHA-256, schema SHA-256, retrieval time, available-through time, signer key ID and signature.
+- The queue accepts an injected independent signature verifier and explicit trusted-provider allowlist. When signed provenance is present, it is verified at enqueue; when the family-inventory recorder is enabled, it is mandatory and is verified again immediately before runner execution.
+- Dataset ID, content hash and point-in-time cutoff must match the signed manifest. The signature manifest is retained in the immutable queue dataset record and copied into the experiment evidence; its manifest digest is bound into the ENQUEUED event and durable experiment start context.
+- Queue job identity/dataset/config/seed/creation fields are now protected against direct SQL update, and queue rows cannot be deleted. Append-only events retain the signed manifest digest.
+- Legacy non-recorded queue jobs remain backward-compatible: absent provenance is permitted only when no family inventory recorder is used, and canonical serialization preserves idempotent replay of pre-provenance jobs.
+- New tests cover untrusted signatures, dataset ID/hash binding, missing provenance, re-verification at execution, queue immutability and provenance digest audit binding.
+- Exact source-head push and PR security/acceptance: **907 backend tests passed**; Python compileall, dependency consistency, pip-audit and production wheel checks passed.
+- Exact source-head push and PR archive validation: SUCCESS.
+
+Limitations: provider signature validity depends on the injected verifier and externally governed trusted-provider/key policy. A valid signature does not prove upstream dataset completeness or truth. Provenance enforcement is mandatory only for queue runs explicitly integrated with the recorder; legacy research-only queue runs remain available without it. Other runners/search paths are not all migrated.
