@@ -1,16 +1,18 @@
 """Combinatorially symmetric cross-validation (CSCV) PBO diagnostic.
 
-This is a research diagnostic, not a profitability guarantee or a substitute for
-nested walk-forward evaluation. Inputs must be aligned candidate return series
-with finite, non-boolean numeric observations.
+Research diagnostic only. It is not a profitability guarantee or a substitute
+for nested walk-forward evaluation. Inputs are aligned candidate return series.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
-from math import comb, fsum, log
+from math import comb, fsum, isfinite
 from numbers import Real
 from typing import Sequence
+
+_MAX_SPLITS = 4096
+_MAX_WORK_UNITS = 10_000_000
 
 
 @dataclass(frozen=True)
@@ -25,10 +27,19 @@ class PBOResult:
 
 def _sharpe(values: Sequence[float]) -> float:
     mean = fsum(values) / len(values)
-    variance = fsum((value - mean) ** 2 for value in values) / (len(values) - 1)
+    try:
+        squared_deviations = fsum((value - mean) ** 2 for value in values)
+    except OverflowError as exc:
+        raise ValueError("CSCV收益数值范围导致方差溢出") from exc
+    variance = squared_deviations / (len(values) - 1)
+    if not isfinite(mean) or not isfinite(variance):
+        raise ValueError("CSCV收益统计量必须为有限数值")
     if variance <= 0.0:
         raise ValueError("CSCV分区收益方差必须大于零")
-    return mean / variance ** 0.5
+    score = mean / variance ** 0.5
+    if not isfinite(score):
+        raise ValueError("CSCV Sharpe统计量必须为有限数值")
+    return score
 
 
 def _average_rank(values: Sequence[float], index: int) -> float:
@@ -65,27 +76,33 @@ def probability_of_backtest_overfitting(
     observations = lengths.pop()
     if observations < 8 or observations % partitions:
         raise ValueError("观测数必须不少于8且可被partitions整除")
+
+    split_count = comb(partitions, partitions // 2)
+    if split_count > _MAX_SPLITS:
+        raise ValueError("CSCV分区组合过多，超过安全计算上限")
+    if len(candidate_returns) * observations * split_count > _MAX_WORK_UNITS:
+        raise ValueError("CSCV计算规模超过安全工作量上限")
+
     rows: list[list[float]] = []
     for row in candidate_returns:
         converted: list[float] = []
         for value in row:
             if isinstance(value, bool) or not isinstance(value, Real):
                 raise ValueError("收益必须为有限实数，且不得为布尔值")
-            number = float(value)
-            if not __import__("math").isfinite(number):
+            try:
+                number = float(value)
+            except (OverflowError, ValueError) as exc:
+                raise ValueError("收益必须为有限实数，且不得为布尔值") from exc
+            if not isfinite(number):
                 raise ValueError("收益必须为有限实数，且不得为布尔值")
             converted.append(number)
         rows.append(converted)
 
     width = observations // partitions
-    blocks = [
-        (start, start + width)
-        for start in range(0, observations, width)
-    ]
+    blocks = [(start, start + width) for start in range(0, observations, width)]
     half = partitions // 2
     below_median = 0
     rank_fractions: list[float] = []
-    split_count = 0
 
     for in_sample_blocks in combinations(range(partitions), half):
         in_set = set(in_sample_blocks)
@@ -97,12 +114,10 @@ def probability_of_backtest_overfitting(
         in_scores = [_sharpe(flatten(row, in_sample_blocks)) for row in rows]
         winner = max(range(len(rows)), key=lambda idx: in_scores[idx])
         out_scores = [_sharpe(flatten(row, out_sample_blocks)) for row in rows]
-        rank = _average_rank(out_scores, winner)
-        fraction = rank / len(rows)
-        rank_fractions.append(fraction)
-        if fraction <= 0.5:
+        rank_fraction = _average_rank(out_scores, winner) / len(rows)
+        rank_fractions.append(rank_fraction)
+        if rank_fraction <= 0.5:
             below_median += 1
-        split_count += 1
 
     pbo = below_median / split_count
     ordered = sorted(rank_fractions)
