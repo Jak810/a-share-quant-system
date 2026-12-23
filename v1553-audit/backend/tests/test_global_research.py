@@ -464,7 +464,14 @@ class GlobalResearchTests(unittest.TestCase):
         # Both actual lease attempts are independent trials in the family-wide
         # multiple-testing inventory, even though the stale queue result is fenced.
         self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 2)
-        actions = [event['action'] for event in self.queue.events('job-fenced')]
+        queue_events = self.queue.events('job-fenced')
+        reclaimed = next(event for event in queue_events if event["action"] == "LEASE_RECLAIMED")
+        previous_experiment_id = reclaimed["payload"]["previous_research_experiment_id"]
+        self.assertEqual(len(previous_experiment_id), 64)
+        previous_start = recorder.get_start_event(previous_experiment_id)
+        self.assertEqual(previous_start["payload"]["execution_context"]["queue_job_id"], "job-fenced")
+        self.assertEqual(previous_start["payload"]["execution_context"]["worker_id"], "shared-worker")
+        actions = [event['action'] for event in queue_events]
         self.assertEqual(actions, ['ENQUEUED', 'CLAIMED', 'LEASE_RECLAIMED', 'SUCCEEDED'])
 
     def test_dataset_licenses_requiring_legal_review_are_blocked(self):
