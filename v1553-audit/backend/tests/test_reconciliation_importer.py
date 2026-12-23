@@ -76,7 +76,7 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
         importer = ReconciliationOnlyImporter()
         with self.assertRaisesRegex(PermissionError, "拒绝任何写入"):
             importer.import_missing_fill(
-                scope=valid_scope(stream_epoch="epoch-1"),
+                scope=valid_scope(stream_epoch="1"),
                 authorization_envelope={"synthetic": True},
                 broker_execution_evidence={"synthetic": True},
             )
@@ -205,6 +205,14 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
                 valid_scope(), requested_quantity=1,
                 now=datetime(2026, 6, 1),
             )
+
+
+    def test_scope_rejects_noncanonical_stream_epoch(self):
+        for value in ("-1", "+1", "01", "epoch-1", "", "１"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "规范的非负十进制"):
+                    valid_scope(stream_epoch=value)
+        self.assertEqual(valid_scope(stream_epoch="0").stream_epoch, "0")
 
 
 if __name__ == "__main__":
