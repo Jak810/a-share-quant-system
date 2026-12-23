@@ -72,6 +72,7 @@ class RiskBudgetLedger:
         self.database = str(database)
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise ValueError("timeout必须为正数")
+        self.timeout = float(timeout)
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as conn:
             conn.executescript("""
@@ -132,7 +133,8 @@ class RiskBudgetLedger:
                 COMMIT;
             """)
 
-    def _connect(self, timeout: float = 10.0) -> sqlite3.Connection:
+    def _connect(self, timeout: float | None = None) -> sqlite3.Connection:
+        timeout = self.timeout if timeout is None else timeout
         conn = sqlite3.connect(self.database, timeout=timeout, isolation_level=None)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
