@@ -220,6 +220,12 @@ class ReconciliationEngine:
         differences: list[str] = []
         hashes: list[str] = []
         report_times = []
+        if self.required_sources is None:
+            # An authenticated signature alone does not establish that the
+            # source is the account's authoritative broker/data source.
+            # Reconciliation may inspect reports, but must never PASS or
+            # unlock an account without an explicit four-book source pin.
+            differences.append("未配置ORDERS/FILLS/POSITIONS/CASH四类权威报告来源策略")
         with self._session() as db:
             reports = {}
             for kind in required:
