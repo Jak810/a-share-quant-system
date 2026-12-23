@@ -248,7 +248,8 @@ class ReconciliationEngine:
     def _local_ledger_snapshot(db: sqlite3.Connection, account_id: str) -> tuple[dict, str]:
         """Deterministic account-scoped PAPER ledger snapshot; caller must hold transaction."""
         required = {"accounting_accounts","accounting_lots","accounting_fills","accounting_events",
-                    "lifecycle_orders","lifecycle_fills","budget_limits","reservations","fills",
+                    "lifecycle_orders","lifecycle_fills","lifecycle_authoritative_reports",
+                    "reconciliation_locks","budget_limits","reservations","fills",
                     "budget_releases","budget_events","unified_fill_commits","fill_portfolio_risk_evidence",
                     "execution_report_evidence","execution_report_quarantine","risk_control_locks","risk_control_events"}
         existing = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -265,6 +266,8 @@ class ReconciliationEngine:
             "accounting_events":("SELECT * FROM accounting_events WHERE account_id=? ORDER BY event_id",(account_id,)),
             "lifecycle_orders":("SELECT * FROM lifecycle_orders WHERE account_id=? ORDER BY order_id",(account_id,)),
             "lifecycle_fills":("SELECT * FROM lifecycle_fills WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id",(account_id,)),
+            "lifecycle_authoritative_reports":("SELECT * FROM lifecycle_authoritative_reports WHERE account_id=? ORDER BY report_id",(account_id,)),
+            "reconciliation_locks":("SELECT * FROM reconciliation_locks WHERE account_id=?",(account_id,)),
             "budget_limits":("SELECT * FROM budget_limits WHERE account_id=? ORDER BY scope,scope_key",(account_id,)),
             "reservations":("SELECT * FROM reservations WHERE account_id=? ORDER BY reservation_id",(account_id,)),
             "fills":("SELECT * FROM fills WHERE reservation_id IN (SELECT reservation_id FROM reservations WHERE account_id=?) ORDER BY fill_id",(account_id,)),
