@@ -35,11 +35,21 @@ class ExecutionReport:
 
 
 class ExecutionReportVerifier(Protocol):
+    """Production adapter backed by an independently governed trust root.
+
+    is_source_authorized is an early account/source scope gate. The verify
+    operation MUST independently re-read current trust state and key status
+    (including expiry and revocation) as part of signature verification. This
+    second check is required to close the revocation race between the two calls.
+    Implementations must use asymmetric broker verification keys held outside
+    this application; test fixtures are not production trust roots.
+    """
+
     def is_source_authorized(self, account_id: str, source_id: str) -> bool:
-        """Resolve the source against an independently governed account trust registry."""
+        """Resolve the source against the current account trust registry."""
 
     def verify(self, report: ExecutionReport) -> bool:
-        """Verify broker identity/key, signature and canonical report body."""
+        """Atomically re-check current source/key trust and verify signed body."""
 
 
 def _decimal(value: str, name: str, *, nonnegative: bool = False) -> Decimal:
