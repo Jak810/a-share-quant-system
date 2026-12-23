@@ -250,6 +250,11 @@ class GlobalResearchTests(unittest.TestCase):
                     "oos_sharpe": 0.7, "max_drawdown": 0.12,
                     "total_return": 0.15, "turnover": 0.4, "cost_bps": 8.0},
             }
+        enqueue_event = self.queue.events("job-recorded")[0]
+        self.assertEqual(
+            enqueue_event["payload"]["dataset_provenance_manifest_sha256"],
+            self.signed_provenance().manifest_sha256,
+        )
         done = self.queue.run_one(
             worker_id="worker-recorded", runner=runner, now=NOW,
             experiment_recorder=recorder,
