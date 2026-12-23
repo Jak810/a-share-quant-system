@@ -143,7 +143,6 @@ class ResearchExperimentRecorder:
         process/lease authority and return the literal False for each ID.
         """
         from datetime import timedelta
-        from .algorithm_research import _time
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("now必须为带时区datetime")
         if not isinstance(minimum_age, timedelta) or minimum_age.total_seconds() <= 0:
