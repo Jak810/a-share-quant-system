@@ -277,5 +277,22 @@ class ReconciliationSecurityTests(unittest.TestCase):
             ).fetchone()[0], 0)
 
 
+    def test_evidence_archive_detects_out_of_band_database_tampering(self):
+        archive = SQLiteImmutableEvidenceArchive(self.db)
+        evidence = b"original broker evidence"
+        digest = archive.put(evidence)
+        # Simulate a database operator or offline file-level attacker who can
+        # bypass the local immutability triggers. The content-addressed read
+        # must still detect that the stored bytes no longer match the digest.
+        with sqlite3.connect(self.db) as db:
+            db.execute("DROP TRIGGER reconciliation_archive_no_update")
+            db.execute(
+                "UPDATE reconciliation_evidence_archive SET payload=? WHERE digest=?",
+                (b"tampered evidence", digest),
+            )
+        with self.assertRaisesRegex(RuntimeError, "完整性校验失败"):
+            archive.get(digest)
+
+
 if __name__ == "__main__":
     unittest.main()
