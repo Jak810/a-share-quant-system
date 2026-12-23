@@ -13,6 +13,7 @@ from qiyun.reconciliation_importer import (
     ReconciliationAuthorizationEnvelope, ReconciliationImportScope,
 )
 from qiyun.reconciliation_recovery_plan import prepare_recovery_plan, _json_safe
+from qiyun.reconciliation_commit_protocol import build_recovery_commit_proposal
 
 
 NOW = datetime(2026, 12, 23, 10, 0, 30, tzinfo=timezone.utc)
@@ -171,6 +172,32 @@ class RecoveryPlanTests(unittest.TestCase):
         self.assertTrue(any("WORM" in item for item in first.blockers))
         self.assertTrue(any("KMS/HSM" in item for item in first.blockers))
         self.assertTrue(any(item.startswith("broker-snapshot:") for item in first.evidence_refs))
+
+    def test_atomic_commit_manifest_is_deterministic_and_non_executable(self):
+        plan = self.plan()
+        first = build_recovery_commit_proposal(plan)
+        second = build_recovery_commit_proposal(plan)
+        self.assertEqual(first.proposal_digest, second.proposal_digest)
+        self.assertFalse(first.commit_enabled)
+        self.assertEqual(first.plan_digest, plan.plan_digest)
+        self.assertEqual(first.ledger_fingerprint, plan.ledger_fingerprint)
+        self.assertIn("accounting_fills", first.write_set)
+        self.assertIn("budget_limits", first.write_set)
+        self.assertIn("authorization_nonces", first.write_set)
+        self.assertIn("recovery_commit_receipts", first.write_set)
+        self.assertTrue(any("WORM" in item for item in first.blockers))
+        self.assertTrue(any("multi-host" in item for item in first.blockers))
+        self.assertTrue(any("same transaction" in item for item in first.invariants))
+        with self.assertRaises(PermissionError):
+            first.reject_commit_attempt()
+
+    def test_commit_manifest_rejects_an_executable_or_malformed_plan(self):
+        from dataclasses import replace
+        plan = self.plan()
+        with self.assertRaises(PermissionError):
+            build_recovery_commit_proposal(replace(plan, executable=True))
+        with self.assertRaises(ValueError):
+            build_recovery_commit_proposal(replace(plan, plan_digest="not-a-digest"))
 
     def test_missing_snapshot_receipt_and_authorization_fail_closed(self):
         plan = self.plan(
