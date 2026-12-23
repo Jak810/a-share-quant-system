@@ -16,7 +16,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from typing import Protocol, Callable
+from typing import Protocol, Callable, Mapping
 
 from .order_lifecycle import OrderLifecycleLedger, OrderRecord, _id
 from .risk_budget import RiskBudgetLedger, _amount, _identity
@@ -166,7 +166,8 @@ class RiskControlledOrderCoordinator:
                      reservation_idempotency_key: str, client_order_id: str,
                      instrument: str, side: str, quantity: int, price,
                      stop_price, snapshot: PortfolioSnapshot,
-                     _paper_authorization_issuer: Callable | None = None) -> OrderRecord:
+                     _paper_authorization_issuer: Callable | None = None,
+                     _paper_approval_binding: Mapping[str, object] | None = None) -> OrderRecord:
         if _paper_authorization_issuer is None:
             raise PermissionError("纸面订单必须经PaperOrderAdmissionService签发PAPER风险授权；禁止绕过准入服务")
         from .paper_order_admission import PaperOrderAdmissionService
@@ -175,6 +176,20 @@ class RiskControlledOrderCoordinator:
         if (not isinstance(issuer_owner, PaperOrderAdmissionService)
                 or issuer_function is not PaperOrderAdmissionService._issue_in_transaction):
             raise PermissionError("纸面订单授权签发者身份无效；必须使用受控PaperOrderAdmissionService")
+        if _paper_approval_binding is not None:
+            if not isinstance(_paper_approval_binding, Mapping):
+                raise ValueError("人工审批绑定必须为映射")
+            required_approval_fields = {
+                "review_id", "approval_digest", "issuer_id", "issuer_role",
+                "strategy_version", "strategy_artifact_sha256", "issued_at",
+                "expires_at", "nonce",
+            }
+            if not required_approval_fields.issubset(_paper_approval_binding):
+                raise PermissionError("PAPER订单缺少完整人工审批绑定")
+            if any(not isinstance(_paper_approval_binding[key], str) or not _paper_approval_binding[key]
+                   for key in ("review_id", "approval_digest", "issuer_id", "issuer_role",
+                               "strategy_version", "strategy_artifact_sha256", "nonce")):
+                raise PermissionError("PAPER人工审批绑定字段无效")
         account_id = _identity(account_id, "account_id")
         strategy_id = _identity(strategy_id, "strategy_id")
         idem = _identity(reservation_idempotency_key, "reservation_idempotency_key")
@@ -400,6 +415,7 @@ class RiskControlledOrderCoordinator:
                     "revaluation_sha256": result.digest,
                     "portfolio_risk_sha256": portfolio_report.evidence_digest,
                     "source_id": snapshot.source_id, "observed_at": float(snapshot.observed_at),
+                    "human_approval": dict(_paper_approval_binding) if _paper_approval_binding is not None else None,
                 })
             db.commit()
         return self.orders.get_order(order_id)
