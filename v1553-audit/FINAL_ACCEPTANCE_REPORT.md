@@ -30,7 +30,7 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 
 - Archive validation run: [#51348321673](https://github.com/Jak810/a-share-quant-system/actions/runs/51348321673) — SUCCESS.
 - Security and acceptance run: [#51348321754](https://github.com/Jak810/a-share-quant-system/actions/runs/51348321754) — SUCCESS.
-- Backend tests: **817 passed**.
+- Backend tests: **821 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
@@ -123,6 +123,7 @@ Additional recovery and trust-boundary safeguards were added without selecting o
 
 - SQLite read-only connections now build file URIs with proper percent-encoding, so filenames containing `#`, `?` or `%` cannot be misinterpreted as URI fragments or query parameters.
 - Backup `pages` and `sleep` parameters are strictly typed and bounded by validity checks; malformed or overflowing values are rejected before destination filesystem access.
+- Directory fsync errors after atomic publication are no longer suppressed on supported platforms; uncertain durability is reported as a recovery failure rather than success.
 - Broker-signed envelope fields and timestamps, plus durable nonce namespaces and nonce values, reject noncanonical padding/control characters before trust or replay checks.
 - Four new regression tests cover URI-significant filenames, backup argument boundaries, signed-envelope identity/timestamps and durable nonce identity.
 
