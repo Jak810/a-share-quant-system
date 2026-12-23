@@ -22,7 +22,11 @@ class ReconciliationTests(unittest.TestCase):
         self.orders = OrderLifecycleLedger(self.db)
         self.verifier = HMACFixtureVerifier({"fixture-broker": b"test-only-fixture-secret"})
         self.approval_verifier = HMACFixtureApprovalVerifier({"risk-a": b"fixture-a", "risk-b": b"fixture-b"})
-        self.engine = ReconciliationEngine(self.db, self.verifier, approval_verifier=self.approval_verifier)
+        self.engine = ReconciliationEngine(
+            self.db, self.verifier, approval_verifier=self.approval_verifier,
+            required_sources={"ORDERS": "fixture-broker", "FILLS": "fixture-broker",
+                              "POSITIONS": "fixture-broker", "CASH": "fixture-broker"},
+        )
         self.as_of = datetime.now(timezone.utc).isoformat()
 
     def tearDown(self): self.tmp.cleanup()
