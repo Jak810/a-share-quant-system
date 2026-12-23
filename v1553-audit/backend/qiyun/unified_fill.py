@@ -46,11 +46,13 @@ class UnifiedFillCoordinator:
                  fill_snapshot_verifier: PortfolioSnapshotVerifier | None = None,
                  execution_report_verifier: ExecutionReportVerifier | None = None,
                  max_fill_snapshot_age_seconds: int = 30, clock=time.time, timeout: float = 10.0):
+        if not isinstance(database, (str, Path)):
+            raise TypeError("统一账本database必须为str或Path")
         raw_database = str(database)
         if not raw_database or not raw_database.strip() or raw_database != raw_database.strip():
             raise ValueError("统一账本必须使用规范的持久化SQLite文件路径")
-        if raw_database == ":memory:" or raw_database.startswith("file::memory:"):
-            raise ValueError("统一账本禁止使用独立连接内存数据库；所有账本必须共享同一持久化SQLite文件")
+        if raw_database == ":memory:" or raw_database.startswith("file:"):
+            raise ValueError("统一账本只接受持久化文件路径，禁止使用内存数据库或SQLite URI")
         self.database = str(Path(raw_database).expanduser().resolve())
         self.timeout = timeout
         self.risk_revaluation_service = risk_revaluation_service
