@@ -288,6 +288,25 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(executed, [])
         self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 0)
 
+    def test_signed_dataset_provenance_is_reverified_at_execution_time(self):
+        recorder = self._experiment_recorder()
+        self.queue.enqueue(
+            job_id="job-revoked-provenance", candidate_id="candidate-queue",
+            dataset=self.manifest(provenance_manifest=self.signed_provenance()),
+            config={"window": 20}, seed=45, created_at=NOW,
+        )
+        self.queue.dataset_provenance_verifier = lambda *_: False
+        executed = []
+        done = self.queue.run_one(
+            worker_id="worker-recorded",
+            runner=lambda **kwargs: executed.append(True) or {},
+            now=NOW, experiment_recorder=recorder,
+        )
+        self.assertEqual(done.status, "FAILED")
+        self.assertEqual(done.error_code, "PermissionError")
+        self.assertEqual(executed, [])
+        self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 0)
+
     def test_queue_records_runner_failure_in_family_inventory(self):
         recorder = self._experiment_recorder()
         self.queue.enqueue(
