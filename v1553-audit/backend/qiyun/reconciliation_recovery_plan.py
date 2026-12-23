@@ -133,7 +133,7 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
         ("accounting_accounts", "account_id"),
         ("accounting_lots", "account_id"),
         ("accounting_fills", "account_id"),
-    ("accounting_events", "account_id"),
+        ("accounting_events", "account_id"),
         ("lifecycle_orders", "account_id"),
         ("lifecycle_fills", "order_id"),
         ("reservations", "account_id"),
@@ -366,20 +366,24 @@ def _cross_ledger_audit(
     if set(event_counts) - expected_ids:
         issues.append("会计事件存在无对应成交的入账记录")
 
+    expected_positions: dict[str, int] = {}
     try:
         initial_cash = Decimal(account["initial_cash"])
         recorded_cash = Decimal(account["cash"])
         calculated_cash = initial_cash
         for row in accounting.values():
             quantity = row["quantity"]
-            if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
-                raise ValueError("fill quantity invalid")
+            if (isinstance(quantity, bool) or not isinstance(quantity, int)
+                    or quantity <= 0 or row["side"] not in {"BUY", "SELL"}):
+                raise ValueError("fill quantity/side invalid")
             price = Decimal(row["price"])
             fees = Decimal(row["fees"])
             if not price.is_finite() or price <= 0 or not fees.is_finite() or fees < 0:
                 raise ValueError("fill price/fees invalid")
             gross = price * quantity
             calculated_cash += (-(gross + fees) if row["side"] == "BUY" else gross - fees)
+            delta = quantity if row["side"] == "BUY" else -quantity
+            expected_positions[row["instrument"]] = expected_positions.get(row["instrument"], 0) + delta
         if (not initial_cash.is_finite() or not recorded_cash.is_finite()
                 or calculated_cash != recorded_cash):
             issues.append("现金账本余额与初始资金及全部成交现金流不一致")
@@ -404,6 +408,13 @@ def _cross_ledger_audit(
             positions[lot["instrument"]] = positions.get(lot["instrument"], 0) + lot["quantity"]
         except Exception:
             issues.append("持仓批次无效或无法关联原始买入成交")
+    normalized_expected_positions = {
+        key: value for key, value in expected_positions.items() if value != 0
+    }
+    if any(value < 0 for value in normalized_expected_positions.values()):
+        issues.append("会计成交累计数量产生负持仓")
+    if normalized_expected_positions != positions:
+        issues.append("持仓批次汇总与全部会计买卖成交数量不一致")
     return tuple(sorted(set(issues))), {
         "cash": str(recorded_cash),
         "positions": dict(sorted(positions.items())),
