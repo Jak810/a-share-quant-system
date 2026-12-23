@@ -79,5 +79,47 @@ class ExecutionEvidenceTests(unittest.TestCase):
             self.verify(report=replace(self.report, content_sha256="not-a-digest"))
 
 
+    def test_equivalent_timezone_offsets_have_same_canonical_digest(self):
+        from datetime import timedelta
+        offset_report = replace(
+            self.report,
+            executed_at=self.when.astimezone(timezone(timedelta(hours=8))),
+            content_sha256="",
+        )
+        offset_report = replace(
+            offset_report,
+            content_sha256=execution_report_sha256(offset_report),
+        )
+        self.assertEqual(execution_report_sha256(offset_report), self.report.content_sha256)
+
+    def test_verifier_must_return_literal_true_not_truthy_value(self):
+        class TruthyVerifier:
+            def verify(self, report):
+                return 1
+
+        with self.assertRaisesRegex(PermissionError, "身份/签名验证失败"):
+            self.verify(verifier=TruthyVerifier())
+
+    def test_verifier_exception_fails_closed(self):
+        class BrokenVerifier:
+            def verify(self, report):
+                raise RuntimeError("synthetic verifier outage")
+
+        with self.assertRaisesRegex(PermissionError, "验证异常"):
+            self.verify(verifier=BrokenVerifier())
+
+    def test_naive_execution_timestamp_is_rejected_before_verification(self):
+        class MustNotRunVerifier:
+            def verify(self, report):
+                raise AssertionError("verifier must not run for malformed timestamp")
+
+        with self.assertRaisesRegex(ValueError, "必须带时区"):
+            self.verify(
+                report=replace(self.report, executed_at=datetime(2026, 12, 21, 10),
+                               content_sha256=""),
+                verifier=MustNotRunVerifier(),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
