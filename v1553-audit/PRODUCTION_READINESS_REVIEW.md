@@ -75,3 +75,10 @@ A future recovery implementation must explicitly extend the single-database tran
 Added `ResearchExperimentRecorder` as an explicit bridge from `AlgorithmResearchRegistry.record_experiment` to the append-only experiment-family inventory. It records successful, failed, abandoned and excluded outcomes. If the second-store mirror fails, the adapter raises `ExperimentInventorySyncError` with the experiment ID; retrying the same ID is idempotent, and family sealing/attestation must wait until the mirror succeeds.
 
 This is deliberately not described as a cross-database atomic transaction. The algorithm registry and family inventory remain separate SQLite stores. Only callers using this adapter are mirrored; upstream runner/search-branch completeness is not established. Production still requires mandatory runner integration, start/termination event capture, independent inventory audit and governed signing keys. The adapter does not grant strategy execution authority.
+
+
+## Research experiment inventory adapter — verified code head 076c0d6
+
+The explicit adapter mirrors completed algorithm experiments to the sealed-family inventory. Six tests cover normal sync, failed/abandoned outcomes, outage/retry, conflicting retries, invalid metadata and concurrent duplicate submission. On exact source head `076c0d64d792381a1cab3a01ed5bfcb84388e590`, push and PR security/acceptance both passed **890 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
+
+The adapter is intentionally not a cross-database atomic commit. It is an explicit integration point, not proof all research execution paths call it. Upstream runner enforcement, start/termination event capture, independent inventory completeness audit, production signer lifecycle and multi-host HA/fencing remain blockers. Research admission still does not authorize execution.
