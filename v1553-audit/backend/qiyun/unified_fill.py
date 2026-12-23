@@ -7,7 +7,7 @@ No broker connectivity or live order submission is provided.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -709,7 +709,7 @@ class UnifiedFillCoordinator:
                 (fill_id, account_id, order_id, execution_report.source_id,
                  execution_report.broker_execution_id, execution_report.source_sequence,
                  execution_report.cumulative_filled_quantity, report_digest,
-                 execution_report.nonce, execution_report.executed_at.isoformat()))
+                 execution_report.nonce, execution_report.executed_at.astimezone(timezone.utc).isoformat()))
             db.execute("INSERT INTO fill_portfolio_risk_evidence(fill_id,account_id,order_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid) VALUES(?,?,?,?,?,1)",
                        (fill_id, account_id, order_id, fill_snapshot.content_sha256, portfolio_report.evidence_digest))
             db.commit()
