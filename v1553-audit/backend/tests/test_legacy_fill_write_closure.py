@@ -77,6 +77,8 @@ class LegacyFillWriteClosureTests(unittest.TestCase):
         class Verifier:
             def verify(self, snapshot): return snapshot.source_signature == "test"
         class ExecutionVerifier:
+            def is_source_authorized(self, account_id, source_id):
+                return account_id == "acct" and source_id == "test-source"
             def verify(self, report): return report.source_signature == "test-execution"
         coordinator = UnifiedFillCoordinator(self.db, risk_revaluation_service=CentralRiskRevaluationService(policy),
             fill_snapshot_verifier=Verifier(), execution_report_verifier=ExecutionVerifier())
