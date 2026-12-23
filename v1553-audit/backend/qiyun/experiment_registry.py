@@ -139,22 +139,6 @@ class AppendOnlyExperimentRegistry:
                 CREATE TRIGGER IF NOT EXISTS experiment_run_events_no_delete
                     BEFORE DELETE ON experiment_run_events
                     BEGIN SELECT RAISE(ABORT,'experiment run events are append-only'); END;
-                CREATE TRIGGER IF NOT EXISTS experiment_active_runs_no_delete
-                    BEFORE DELETE ON experiment_active_runs
-                    BEGIN SELECT RAISE(ABORT,'experiment active-run history is retained'); END;
-                CREATE TRIGGER IF NOT EXISTS experiment_active_runs_identity_no_update
-                    BEFORE UPDATE OF experiment_id,family_id,started_at,context_json ON experiment_active_runs
-                    BEGIN SELECT RAISE(ABORT,'experiment active-run identity is immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS experiment_active_runs_transition_only
-                    BEFORE UPDATE OF active ON experiment_active_runs
-                    WHEN NOT (OLD.active=1 AND NEW.active=0
-                      AND EXISTS(
-                        SELECT 1 FROM experiment_run_events e
-                        WHERE e.experiment_id=OLD.experiment_id
-                          AND e.family_id=OLD.family_id
-                          AND e.action IN ('COMPLETED','CANCELLED_BEFORE_START')
-                      ))
-                    BEGIN SELECT RAISE(ABORT,'active-run closure requires an append-only completion event'); END;
                 CREATE TRIGGER IF NOT EXISTS sealed_family_no_inventory_insert
                 BEFORE INSERT ON experiment_inventory
                 WHEN (SELECT state FROM experiment_families WHERE family_id=NEW.family_id)='SEALED'
@@ -177,6 +161,24 @@ class AppendOnlyExperimentRegistry:
                 db.execute(
                     "ALTER TABLE experiment_active_runs ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1))"
                 )
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS experiment_active_runs_no_delete
+                    BEFORE DELETE ON experiment_active_runs
+                    BEGIN SELECT RAISE(ABORT,'experiment active-run history is retained'); END;
+                CREATE TRIGGER IF NOT EXISTS experiment_active_runs_identity_no_update
+                    BEFORE UPDATE OF experiment_id,family_id,started_at,context_json ON experiment_active_runs
+                    BEGIN SELECT RAISE(ABORT,'experiment active-run identity is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS experiment_active_runs_transition_only
+                    BEFORE UPDATE OF active ON experiment_active_runs
+                    WHEN NOT (OLD.active=1 AND NEW.active=0
+                      AND EXISTS(
+                        SELECT 1 FROM experiment_run_events e
+                        WHERE e.experiment_id=OLD.experiment_id
+                          AND e.family_id=OLD.family_id
+                          AND e.action IN ('COMPLETED','CANCELLED_BEFORE_START')
+                      ))
+                    BEGIN SELECT RAISE(ABORT,'active-run closure requires an append-only completion event'); END;
+            """)
 
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
@@ -230,7 +232,7 @@ class AppendOnlyExperimentRegistry:
                 (eid,),
             ).fetchone()
             if prior is not None:
-                if prior["active"] != 1:
+                if prior[3] != 1:
                     raise PermissionError("实验运行租约已关闭，不得重新启动")
                 if tuple(prior[:3]) != (family, stamp, context_json):
                     raise PermissionError("实验运行租约幂等冲突")
@@ -275,9 +277,9 @@ class AppendOnlyExperimentRegistry:
                 "SELECT family_id,context_json,active FROM experiment_active_runs WHERE experiment_id=?",
                 (eid,),
             ).fetchone()
-            if active is not None and active["family_id"] != family:
+            if active is not None and active[0] != family:
                 raise PermissionError("活动实验租约与结果实验族不匹配")
-            if active is not None and active["active"] != 1 and db.execute(
+            if active is not None and active[2] != 1 and db.execute(
                     "SELECT 1 FROM experiment_inventory WHERE family_id=? AND experiment_id=?",
                     (family, eid),
             ).fetchone() is None:
@@ -290,10 +292,10 @@ class AppendOnlyExperimentRegistry:
                 if existing[0] != payload:
                     raise PermissionError("实验ID已登记且内容不一致")
                 if active is not None:
-                    if active["active"] == 1:
+                    if active[2] == 1:
                         db.execute(
                             "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
-                            (eid, family, active["context_json"], finished_at),
+                            (eid, family, active[1], finished_at),
                         )
                         db.execute("UPDATE experiment_active_runs SET active=0 WHERE experiment_id=?", (eid,))
                 db.commit()
@@ -302,10 +304,10 @@ class AppendOnlyExperimentRegistry:
                 "INSERT INTO experiment_inventory VALUES(?,?,?)",
                 (family, eid, payload),
             )
-            if active is not None and active["active"] == 1:
+            if active is not None and active[2] == 1:
                 db.execute(
                     "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
-                    (eid, family, active["context_json"], finished_at),
+                    (eid, family, active[1], finished_at),
                 )
                 db.execute("UPDATE experiment_active_runs SET active=0 WHERE experiment_id=?", (eid,))
             db.commit()
@@ -387,7 +389,7 @@ class AppendOnlyExperimentRegistry:
             if family[0] != "OPEN":
                 raise PermissionError("实验族已封存")
             active_count = db.execute(
-                "SELECT COUNT(*) FROM experiment_active_runs WHERE family_id=?",
+                "SELECT COUNT(*) FROM experiment_active_runs WHERE family_id=? AND active=1",
                 (family_id,),
             ).fetchone()[0]
             if active_count:
