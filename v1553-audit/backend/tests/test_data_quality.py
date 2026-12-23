@@ -8,7 +8,7 @@ H = "a" * 64
 def evidence(**changes):
     values = dict(
         dataset_sha256=H, observation_count=1000, duplicate_observation_count=0,
-        missing_required_field_count=2, invalid_price_volume_count=0,
+        missing_observation_count=2, invalid_price_volume_count=0,
         timestamp_regression_count=0, future_available_at_count=0,
         security_coverage_ratio=0.995, source_lineage_verified=True,
         corporate_actions_point_in_time=True, trading_calendar_verified=True,
