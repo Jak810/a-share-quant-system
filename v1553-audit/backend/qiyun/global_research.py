@@ -271,11 +271,16 @@ class ResearchExperimentQueue:
                 "available_through": _aware(m.available_through, "available_through"),
                 "signer_key_id": m.signer_key_id, "signature": m.signature,
             }
-        return _json({"dataset_id": d.dataset_id, "content_sha256": d.content_sha256,
+        payload = {"dataset_id": d.dataset_id, "content_sha256": d.content_sha256,
           "cutoff": _aware(d.cutoff, "cutoff"), "license_id": d.license_id,
           "point_in_time": d.point_in_time, "survivorship_free": d.survivorship_free,
           "includes_delisted": d.includes_delisted, "timezone_name": d.timezone_name,
-          "frequency": d.frequency, "provenance_manifest": provenance})
+          "frequency": d.frequency}
+        # Preserve the pre-provenance canonical encoding for legacy jobs so an
+        # identical enqueue replay remains idempotent after this additive schema.
+        if provenance is not None:
+            payload["provenance_manifest"] = provenance
+        return _json(payload)
 
     @staticmethod
     def _dataset_from_json(raw: Mapping) -> DatasetManifest:
