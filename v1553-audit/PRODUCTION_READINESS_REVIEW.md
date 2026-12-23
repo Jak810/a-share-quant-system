@@ -67,3 +67,11 @@ The existing `UnifiedFillCoordinator` posts ordinary verified PAPER fills across
 The reconciliation importer still has no executable quarantined-fill recovery path. The existing standard-fill transaction does not establish atomic recovery of broker quarantine evidence, recovery-specific dual approval, one-time recovery nonce consumption, quarantine-resolution receipts, full-account snapshot revalidation and separate unlock controls. Consequently, the disabled importer and non-executable recovery proposal remain disabled/non-executable. No quarantined fill may be posted, no recovery nonce consumed, no UNKNOWN reservation released, and no account unlocked.
 
 A future recovery implementation must explicitly extend the single-database transaction boundary and pass crash-injection, concurrent replay, idempotency, stale-fingerprint, nonce-replay and all-or-nothing rollback tests before any production-readiness claim. Production trust roots, HA/fencing and independent full-account review remain separate gates.
+
+
+
+## 2026-12-24 Research experiment inventory synchronization adapter
+
+Added `ResearchExperimentRecorder` as an explicit bridge from `AlgorithmResearchRegistry.record_experiment` to the append-only experiment-family inventory. It records successful, failed, abandoned and excluded outcomes. If the second-store mirror fails, the adapter raises `ExperimentInventorySyncError` with the experiment ID; retrying the same ID is idempotent, and family sealing/attestation must wait until the mirror succeeds.
+
+This is deliberately not described as a cross-database atomic transaction. The algorithm registry and family inventory remain separate SQLite stores. Only callers using this adapter are mirrored; upstream runner/search-branch completeness is not established. Production still requires mandatory runner integration, start/termination event capture, independent inventory audit and governed signing keys. The adapter does not grant strategy execution authority.
