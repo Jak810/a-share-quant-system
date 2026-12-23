@@ -200,8 +200,12 @@ class SQLiteImmutableEvidenceArchive:
 
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
+        # Do not mutate journal mode on every process construction: concurrent
+        # workers can race while reopening the same WAL database. The nonce
+        # transaction uses SQLite's default rollback journal and a bounded busy
+        # timeout, which is sufficient for this single-host reference store.
         with sqlite3.connect(self.database, timeout=10) as db:
-            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA busy_timeout=10000")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS reconciliation_evidence_archive (
                     digest TEXT PRIMARY KEY,
