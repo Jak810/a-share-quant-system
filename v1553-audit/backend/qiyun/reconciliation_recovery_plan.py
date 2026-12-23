@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 from typing import Protocol
@@ -71,6 +72,14 @@ def _canonical_json(value: object) -> bytes:
 
 def _sha256(data: bytes) -> str:
     return sha256(data).hexdigest()
+
+
+def _json_safe(value: object):
+    if isinstance(value, bytes):
+        return {"binary_sha256": _sha256(value), "binary_length": len(value)}
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
 
 
 def _aware(value: object, field: str) -> datetime:
@@ -148,7 +157,10 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
                 f'SELECT * FROM "{table}" WHERE "{key}"=? ORDER BY rowid',
                 (account_id,),
             ).fetchall()
-        material[table] = [dict(row) for row in rows]
+        material[table] = [
+            {key: _json_safe(value) for key, value in dict(row).items()}
+            for row in rows
+        ]
         counts[table] = len(rows)
     return _sha256(_canonical_json(material)), counts
 
@@ -183,7 +195,7 @@ def prepare_recovery_plan(
     preview = {}
     row_data = None
 
-    with _read_only_connection(database) as db:
+    with closing(_read_only_connection(database)) as db:
         row = db.execute(
             """SELECT quarantine_id,fill_id,account_id,order_id,source_id,
                       broker_execution_id,source_sequence,cumulative_filled_quantity,
