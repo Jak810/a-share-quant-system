@@ -366,6 +366,33 @@ class OrderLifecycleLedger:
                 raise ValueError("权威订单报告序号倒退，账户已锁定")
             current = conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone()
             if current["status"] not in {"CANCEL_PENDING", "UNKNOWN", "ACKNOWLEDGED", "PARTIALLY_FILLED"}:
+                # A newly verified broker terminal report that contradicts an
+                # already-terminal local state is a reconciliation incident.
+                # In particular, a cancel/reject report arriving after a fill
+                # must not be silently discarded: the account needs an explicit
+                # lock even though the earlier fill transaction committed.
+                if (current["status"] in {"FILLED", "CANCELLED", "REJECTED"}
+                        and (current["status"] != status
+                             or cumulative_filled_quantity != current["filled_quantity"])):
+                    reason = "权威终态报告与本地订单终态或累计成交量冲突"
+                    conn.execute(
+                        "INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) "
+                        "ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                        (order["account_id"], reason),
+                    )
+                    self._event(
+                        conn, oid, order["account_id"], "AUTHORITATIVE_TERMINAL_STATE_CONFLICT",
+                        report_id, {
+                            "reported_status": status,
+                            "local_status": current["status"],
+                            "reported_cumulative": cumulative_filled_quantity,
+                            "ledger_cumulative": current["filled_quantity"],
+                            "source_id": source_id,
+                            "source_sequence": source_sequence,
+                        },
+                    )
+                    conn.commit()
+                    raise ValueError("权威终态报告与本地终态冲突，账户已锁定")
                 conn.rollback()
                 raise ValueError("当前订单状态不允许权威终态报告")
             if cumulative_filled_quantity != current["filled_quantity"]:
