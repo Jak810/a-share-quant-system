@@ -174,6 +174,27 @@ class ReconciliationSecurityTests(unittest.TestCase):
         args["expires_at"] = datetime(2027, 1, 1)
         with self.assertRaisesRegex(ValueError, "带时区"):
             store.consume(**args)
+    def test_consumed_nonce_records_cannot_be_updated_or_deleted(self):
+        store = SQLiteDurableNonceStore(self.db)
+        args = dict(
+            namespace="broker:acct", nonce="immutable-nonce",
+            authorization_digest="e" * 64,
+            expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        )
+        self.assertTrue(store.consume(**args))
+        with sqlite3.connect(self.db) as db:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "UPDATE reconciliation_consumed_nonces SET authorization_digest=? WHERE namespace=? AND nonce=?",
+                    ("f" * 64, args["namespace"], args["nonce"]),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "DELETE FROM reconciliation_consumed_nonces WHERE namespace=? AND nonce=?",
+                    (args["namespace"], args["nonce"]),
+                )
+
 
     def test_concurrent_nonce_consumption_is_exactly_once_across_processes(self):
         SQLiteDurableNonceStore(self.db)
