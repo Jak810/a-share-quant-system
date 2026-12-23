@@ -7,9 +7,12 @@ scope-bound dual-control authorization, immutable evidence storage, stream/epoch
 fencing, and an atomic multi-ledger transaction coordinator. None are supplied
 here. This is not a production recovery mechanism.
 
-The envelope checks below are structural validation only. They do not verify a
-signature, authenticate an approver, establish authorization, consume a nonce,
-or prevent replay.
+The envelope checks below are structural validation only. Separate trust-boundary
+contracts and single-host SQLite reference adapters now exist for signature
+verification, source/account identity lookup, immutable-content archival and
+durable nonce consumption. They are not production trust roots, WORM storage or
+multi-host fencing, and this disabled importer does not invoke them to write a
+ledger or unlock an account.
 """
 from __future__ import annotations
 
@@ -145,13 +148,14 @@ class ReconciliationOnlyImporter:
 
     REQUIRED_PRODUCTION_CONTROLS = (
         "broker-native signature and identity verification",
-        "signed authorization bound to environment/account/order/evidence digest",
-        "independent dual-control approver identities",
-        "one-time authorization nonce consumption",
-        "broker stream namespace/id/epoch fencing",
-        "immutable evidence archive",
-        "atomic order/fill/cash/positions/fees/reservation/budget transaction",
-        "multi-host serialization and crash recovery",
+        "independent account-bound broker source identity registry",
+        "KMS/HSM-backed signed authorization bound to environment/account/order/evidence digest",
+        "independent dual-control approver identities from an authenticated identity provider",
+        "durable one-time authorization nonce consumption with revocation checks",
+        "immutable WORM raw-evidence archive with retention and legal-hold controls",
+        "broker stream namespace/id/epoch authority and reset protocol",
+        "atomic order/fill/cash/positions/lots/fees/reservation/all-budget-tier transaction",
+        "production database HA, multi-host fencing and crash recovery",
         "independent full-account reconciliation before separate dual-control unlock",
     )
 
