@@ -389,7 +389,9 @@ class ResearchExperimentRecorder:
                 except Exception:
                     # Keep the STARTED marker for explicit operator reconciliation.
                     continue
-                self._complete_start(experiment_id, now)
+                self._complete_start(
+                    experiment_id, datetime.fromisoformat(recorded[5])
+                )
                 continue
             finished_at = now
             self.record_completed(
