@@ -448,6 +448,9 @@ class AlgorithmResearchRegistry:
             if row is None: db.rollback(); raise KeyError("算法候选不存在")
             if row["state"] in {"RETIRED"}:
                 db.commit(); return self._record(row)
+            if datetime.fromisoformat(now) < datetime.fromisoformat(row["updated_at"]):
+                db.rollback()
+                raise ValueError("暂停或退役时间不得早于候选最近一次生命周期变更时间")
             db.execute("UPDATE algorithm_candidates SET state=?,updated_at=? WHERE candidate_id=?", (target, now, cid))
             self._event(db, cid, row["state"], target, actor, f"CANDIDATE_{target}", {"reason": why}, now)
             db.commit()
