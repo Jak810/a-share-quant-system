@@ -93,6 +93,20 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
                 created_at=NOW-timedelta(seconds=1))
         self.assertEqual(self.registry.get('alg-1').state, 'APPROVED')
 
+    def test_implementer_cannot_approve_own_candidate(self):
+        self._prepare_validation()
+        with self.assertRaisesRegex(PermissionError, "研究参与者不得批准"):
+            self.registry.approve('alg-1', approver_id='engineer', rationale='self approval',
+                approved_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'VALIDATED')
+
+    def test_experiment_runner_cannot_approve_candidate(self):
+        self._prepare_validation()
+        with self.assertRaisesRegex(PermissionError, "研究参与者不得批准"):
+            self.registry.approve('alg-1', approver_id='runner', rationale='self approval',
+                approved_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'VALIDATED')
+
     def test_full_lifecycle_requires_independent_human_approval_and_never_executable(self):
         r = self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
         self.assertEqual(r.state, 'IMPLEMENTED')
