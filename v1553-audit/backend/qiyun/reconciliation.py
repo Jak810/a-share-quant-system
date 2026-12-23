@@ -430,7 +430,7 @@ class ReconciliationEngine:
             stale_or_wrong_source = False
             now = self.clock().astimezone(timezone.utc)
             for report_type in ("ORDERS", "FILLS", "POSITIONS", "CASH"):
-                report = db.execute("SELECT source_id,account_id,report_type,as_of,sequence,payload_sha256,signature FROM reconciliation_reports WHERE account_id=? AND report_type=? ORDER BY sequence DESC LIMIT 1",
+                report = db.execute("SELECT source_id,account_id,report_type,as_of,sequence,payload,payload_sha256,signature FROM reconciliation_reports WHERE account_id=? AND report_type=? ORDER BY sequence DESC LIMIT 1",
                                     (request["account_id"], report_type)).fetchone()
                 if report is None:
                     current_hashes = []
