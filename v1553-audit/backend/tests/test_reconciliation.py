@@ -289,6 +289,53 @@ class ReconciliationTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_account_lock_status_includes_independent_risk_control_freeze(self):
+        self.engine.lock_account("acct", "reconciliation mismatch")
+        self.assertTrue(self.engine.is_locked("acct"))
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "INSERT INTO risk_control_locks(account_id,locked,reason) VALUES('acct',1,'risk stop')"
+            )
+            db.execute("UPDATE reconciliation_locks SET locked=0 WHERE account_id='acct'")
+        self.assertTrue(self.engine.is_locked("acct"), "风险控制锁仍在时账户不得报告为已解锁")
+
+    def test_reconciliation_unlock_request_rejected_while_risk_control_lock_active(self):
+        self.engine.lock_account("acct", "reconciliation mismatch")
+        self.complete_reports()
+        self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "INSERT INTO risk_control_locks(account_id,locked,reason) VALUES('acct',1,'risk stop')"
+            )
+        with self.assertRaisesRegex(PermissionError, "独立风险控制冻结"):
+            self.engine.request_unlock(account_id="acct")
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_risk_freeze_after_first_unlock_approval_blocks_second_approval(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"})
+        request_id = self.engine.request_unlock(account_id="acct")
+        hashes = self._request_hashes(request_id)
+        message_a = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                                 report_hashes=hashes, approver_id="risk-a")
+        signature_a = self.approval_verifier.sign(approver_id="risk-a", message=message_a)
+        self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=signature_a))
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "INSERT INTO risk_control_locks(account_id,locked,reason) VALUES('acct',1,'new risk stop')"
+            )
+        message_b = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                                 report_hashes=hashes, approver_id="risk-b")
+        signature_b = self.approval_verifier.sign(approver_id="risk-b", message=message_b)
+        with self.assertRaisesRegex(ValueError, "账户锁状态异常"):
+            self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=signature_b)
+        self.assertTrue(self.engine.is_locked("acct"))
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM unlock_approvals WHERE request_id=?", (request_id,)
+            ).fetchone()[0], 1)
+
     def test_unlock_rejected_without_approval_verifier(self):
         self.engine.lock_account("acct", "prior mismatch")
         self.complete_reports()
