@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Code acceptance commit:** `86e638fc629c92798d0a138daf8c264f354993b0`  
+**Acceptance-tested source head:** `ed6db36e65bb4a66c75285d4ac2008d4c81f1630`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,16 +21,16 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 774 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 787 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51343415491](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040833) — SUCCESS.
-- Security and acceptance run: [#51343415477](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040601) — SUCCESS.
-- Backend tests: **774 passed**.
+- Archive validation run: [#51345107013](https://github.com/Jak810/a-share-quant-system/actions/runs/51345107013) — SUCCESS.
+- Security and acceptance run: [#51345107020](https://github.com/Jak810/a-share-quant-system/actions/runs/51345107020) — SUCCESS.
+- Backend tests: **787 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
@@ -58,7 +58,19 @@ The late/conflicting-fill quarantine now retains the complete canonical executio
 
 This closes an evidence-retention gap; it does **not** activate the recovery importer, book a quarantined fill, resolve an UNKNOWN reservation, or unlock an account. Quarantine remains unresolved and reconciliation remains fail-closed until the independently reviewed atomic recovery coordinator and production trust controls exist.
 
-## 6. Production blockers — release must remain closed
+## 6. Non-broker recovery hardening — 2026-12-23
+
+Two additional fail-closed improvements were added and validated without a broker dependency:
+
+- Recovery authorization identity fields now reject leading/trailing whitespace, control characters and overlong approver identifiers. This prevents ambiguous structural identity strings before any future trust-provider verification. It is **not** proof of identity, role separation or authorization.
+- SQLite backup and restore results now include SHA-256 digests. Restore can require an expected digest and rejects a mismatch before publishing a restored database. No-overwrite publication uses an atomic create-if-absent hard link to prevent an exists/replace race from clobbering an existing backup or restore target. Restore also fsyncs the containing directory after atomic publication.
+- New regression coverage: six canonical-identity tests and seven backup/restore digest and no-clobber tests.
+
+Validation at the acceptance-tested source head: **787 backend tests passed**; archive validation, Python compilation, wheel build/content validation, dependency consistency and pip-audit passed. pip-audit reported no known vulnerabilities.
+
+These changes improve generic PAPER/reference recovery safety. They do **not** enable ReconciliationOnlyImporter, authenticate a real broker, book quarantined fills, resolve UNKNOWN reservations, or unlock accounts.
+
+## 7. Production blockers — release must remain closed
 
 1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
 2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
