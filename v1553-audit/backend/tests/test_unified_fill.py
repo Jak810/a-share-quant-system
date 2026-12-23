@@ -1113,7 +1113,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 (self.order.order_id,),
             ).fetchone()[0], 2)
             preserved = db.execute(
-                "SELECT evidence_payload,evidence_payload_sha256,signed_envelope,report_sha256 "
+                "SELECT evidence_payload,evidence_payload_sha256,signed_envelope,signed_envelope_sha256,report_sha256 "
                 "FROM execution_report_quarantine WHERE fill_id=?",
                 ("verified-late-fill-after-cancel-2",),
             ).fetchone()
