@@ -16,6 +16,7 @@ from .models import AuthorizationStage, MAX_ORDER_SHARES
 
 class CheckStatus(str, Enum):
     PASS = "PASS"
+    DEFERRED = "DEFERRED"
     FAIL = "FAIL"
     UNKNOWN = "UNKNOWN"
 
@@ -160,7 +161,12 @@ def build_pretrade_review(
                 blockers.append(f"{name}证据时间在未来")
             elif age > max_evidence_age_seconds:
                 blockers.append(f"{name}证据已过期")
-        if item.status != CheckStatus.PASS:
+        if item.status == CheckStatus.DEFERRED:
+            if stage == AuthorizationStage.PAPER and name in {"central_risk_budget", "exposure_ledgers"}:
+                warnings.append(f"{name}将在PAPER订单准入事务内重新核验")
+            else:
+                blockers.append(f"{name}检查状态为DEFERRED，当前阶段不允许延后核验")
+        elif item.status != CheckStatus.PASS:
             blockers.append(f"{name}检查状态为{item.status.value}，不允许通过")
         if item.detail and isinstance(item.detail, str):
             warnings.append(f"{name}：{item.detail}")
