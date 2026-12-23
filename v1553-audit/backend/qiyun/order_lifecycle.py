@@ -61,7 +61,6 @@ class OrderLifecycleLedger:
                  authoritative_report_verifier=None, max_report_age_seconds: int = 30,
                  clock=time):
         self.database = str(database)
-        self.timeout = float(timeout)
         self.authoritative_report_verifier = authoritative_report_verifier
         if isinstance(max_report_age_seconds, bool) or not isinstance(max_report_age_seconds, int) or max_report_age_seconds <= 0:
             raise ValueError("max_report_age_seconds必须为正整数")
@@ -71,6 +70,7 @@ class OrderLifecycleLedger:
         self.clock = clock
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError("timeout必须为正数")
+        self.timeout = float(timeout)
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as conn:
             conn.executescript("""
