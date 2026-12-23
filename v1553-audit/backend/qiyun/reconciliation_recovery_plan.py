@@ -706,7 +706,7 @@ def prepare_recovery_plan(
             order_ids = [item.get("order_id") for item in snapshot_payload["orders"]]
             if (any(not isinstance(value, str) or not value or value != value.strip()
                     for value in order_ids) or len(order_ids) != len(set(order_ids))):
-                raise ValueError("order identifiers missing/duplicate")
+                raise ValueError("order missing/duplicate or malformed identifiers")
             open_order_ids = [item.get("order_id") for item in snapshot_payload["open_orders"]]
             if (any(not isinstance(value, str) or not value or value != value.strip()
                     for value in open_order_ids) or len(open_order_ids) != len(set(open_order_ids))):
