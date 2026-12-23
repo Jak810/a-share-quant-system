@@ -165,6 +165,7 @@ class ExperimentFamilyAttestationTests(unittest.TestCase):
         live = ExperimentFamilyAttestation(
             family_id="family-live", inventory_sha256="d" * 64,
             experiment_count=2, candidate_set_sha256=candidate_family_digest(items),
+            runner_barrier_sha256="f" * 64,
             signer_id="auditor", issued_at=NOW - timedelta(minutes=1),
             expires_at=NOW + timedelta(minutes=1), signature="signature",
         )
@@ -230,6 +231,8 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
             items = [candidate()]
             proof = attest_sealed_experiment_family(
                 registry, "family-sealed", items, recorder=recorder,
+                runner_barrier=_runner_barrier("family-sealed", sealed.inventory_sha256, sealed.experiment_count),
+                runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
                 signer_id="inventory-signer",
                 signer=lambda **payload: hashlib.sha256(payload["canonical_payload"]).hexdigest(),
                 issued_at=NOW - timedelta(minutes=1), expires_at=NOW + timedelta(minutes=5),
@@ -253,6 +256,10 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 attest_sealed_experiment_family(
                     registry, "missing", [candidate()], recorder=recorder,
+                    runner_barrier=_runner_barrier("missing", "d" * 64, 1),
+                    runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
+                    runner_barrier=_runner_barrier("family-sealed", sealed.inventory_sha256, sealed.experiment_count),
+                    runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
                     signer_id="signer", signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
                 )
@@ -260,8 +267,10 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 attest_sealed_experiment_family(
                     registry, "family-small", [candidate("one"), candidate("two")],
-                    recorder=recorder, signer_id="signer",
-                    signer=lambda **payload: "signature",
+                    recorder=recorder,
+                    runner_barrier=_runner_barrier("family-small", "d" * 64, 1),
+                    runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
+                    signer_id="signer", signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
                 )
 
@@ -369,6 +378,7 @@ class ResearchAdmissionTests(unittest.TestCase):
         proof = ExperimentFamilyAttestation(
             family_id="admission-test-family", inventory_sha256="f" * 64,
             experiment_count=4, candidate_set_sha256=candidate_family_digest(family),
+            runner_barrier_sha256="f" * 64,
             signer_id="test-independent-auditor", issued_at=NOW - timedelta(minutes=1),
             expires_at=NOW + timedelta(minutes=5), signature="signed-test-proof",
         )
