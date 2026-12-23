@@ -24,6 +24,7 @@ class ReconciliationTests(unittest.TestCase):
         self.unified = UnifiedFillCoordinator(self.db)
         self.unified.accounting.open_account("acct", "100000")
         with sqlite3.connect(self.db) as ledger_db:
+            ledger_db.execute("UPDATE accounting_accounts SET cash='90000' WHERE account_id='acct'")
             ledger_db.execute("INSERT INTO accounting_lots(lot_id,account_id,instrument,quantity,unit_cost,bought_on,source_fill_id) VALUES('lot-1','acct','600000.SH',100,'100','2026-12-23','fixture-fill')")
         self.verifier = HMACFixtureVerifier({"fixture-broker": b"test-only-fixture-secret"})
         self.approval_verifier = HMACFixtureApprovalVerifier({"risk-a": b"fixture-a", "risk-b": b"fixture-b"})
@@ -380,6 +381,7 @@ class ReconciliationTests(unittest.TestCase):
 
     def test_local_ledger_fingerprint_is_deterministic_and_account_scoped(self):
         with sqlite3.connect(self.db) as db:
+            db.row_factory = sqlite3.Row
             state_a, digest_a = self.engine._local_ledger_snapshot(db, "acct")
             state_a2, digest_a2 = self.engine._local_ledger_snapshot(db, "acct")
             self.assertEqual(digest_a, digest_a2)
