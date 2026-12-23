@@ -353,18 +353,73 @@ def _cross_ledger_audit(
             issues.append("预算层级数值不可解析:" + limit["scope"] + ":" + limit["scope_key"])
 
     event_rows = db.execute(
-        "SELECT fill_id,event_type FROM accounting_events "
-        "WHERE account_id=? AND event_type='UNIFIED_FILL_POSTED' AND fill_id IS NOT NULL",
-        (account_id,),
+        "SELECT event_id,fill_id,event_type,payload FROM accounting_events "
+        "WHERE account_id=? ORDER BY event_id", (account_id,),
     ).fetchall()
     event_counts: dict[str, int] = {}
+    event_payloads: dict[str, dict] = {}
     for event in event_rows:
+        if event["event_type"] != "UNIFIED_FILL_POSTED" or not event["fill_id"]:
+            issues.append("会计事件包含未知或无效事件类型")
+            continue
         event_counts[event["fill_id"]] = event_counts.get(event["fill_id"], 0) + 1
+        try:
+            payload = json.loads(event["payload"])
+            if not isinstance(payload, dict):
+                raise ValueError
+            event_payloads[event["fill_id"]] = payload
+        except Exception:
+            issues.append("会计成交事件载荷不可解析:" + str(event["fill_id"]))
     for fill_id in expected_ids:
-        if event_counts.get(fill_id, 0) != 1:
+        if event_counts.get(fill_id) != 1:
             issues.append("会计成交缺少唯一不可变入账事件:" + fill_id)
     if set(event_counts) - expected_ids:
         issues.append("会计事件存在无对应成交的入账记录")
+    event_cash = None
+    try:
+        event_cash = Decimal(account["initial_cash"])
+        for fill_id, event in zip(
+            [row["fill_id"] for row in event_rows if row["event_type"] == "UNIFIED_FILL_POSTED"],
+            [row for row in event_rows if row["event_type"] == "UNIFIED_FILL_POSTED"],
+        ):
+            if fill_id not in accounting or fill_id not in event_payloads:
+                continue
+            detail = accounting[fill_id]
+            payload = event_payloads[fill_id]
+            commit = commits.get(fill_id)
+            expected_fields = {
+                "fill_id": fill_id, "quantity": detail["quantity"],
+                "price": detail["price"], "fees": detail["fees"],
+                "executed_at": detail["executed_at"],
+            }
+            for field, expected in expected_fields.items():
+                if payload.get(field) != expected:
+                    issues.append("会计事件与成交明细字段不一致:" + fill_id + ":" + field)
+            if commit is not None:
+                try:
+                    commit_payload = json.loads(commit["result_json"])
+                    for field in ("order_id", "quantity", "price", "fees", "executed_at",
+                                  "risk_amount", "cash_after", "realized_pnl"):
+                        if payload.get(field) != commit_payload.get(field):
+                            issues.append("会计事件与统一提交结果不一致:" + fill_id + ":" + field)
+                except Exception:
+                    issues.append("统一成交提交结果不可解析:" + fill_id)
+            cash_before = Decimal(payload["cash_before"])
+            cash_after = Decimal(payload["cash_after"])
+            gross = Decimal(detail["price"]) * detail["quantity"]
+            fees = Decimal(detail["fees"])
+            calculated_after = (
+                cash_before - gross - fees if detail["side"] == "BUY"
+                else cash_before + gross - fees
+            )
+            if (not cash_before.is_finite() or not cash_after.is_finite()
+                    or cash_before != event_cash or calculated_after != cash_after):
+                issues.append("会计事件现金流水链断裂或金额不一致:" + fill_id)
+            event_cash = cash_after
+        if event_cash != Decimal(account["cash"]):
+            issues.append("会计事件现金流水终值与账户余额不一致")
+    except Exception:
+        issues.append("会计事件现金流水包含无效金额或缺少必要字段")
 
     expected_positions: dict[str, int] = {}
     try:
