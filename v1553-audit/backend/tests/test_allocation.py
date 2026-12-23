@@ -18,6 +18,17 @@ class AllocationTests(unittest.TestCase):
         self.assertLessEqual(sum(x.estimated_risk for x in plan.lines), 40_000)
         self.assertLessEqual(plan.planned_value, 500_000)
 
+    def test_risk_sizing_includes_default_fee_and_slippage_budget(self):
+        account = Account(1_000_000, 1_000_000)
+        plan = allocate_capital(
+            account, [AllocationCandidate("A", 99, 10, 9, "科技")])
+        self.assertTrue(plan.lines)
+        self.assertLessEqual(plan.lines[0].estimated_risk, 20_000)
+        self.assertAlmostEqual(
+            plan.lines[0].estimated_risk,
+            plan.lines[0].shares * (1 + 10 * (0.0003 + 0.001)),
+        )
+
     def test_single_name_cap_is_enforced(self):
         plan = allocate_capital(Account(1_000_000, 1_000_000), [AllocationCandidate("A", 99, 10, 9.5, "科技")])
         self.assertEqual(plan.lines[0].estimated_value, 250_000)
@@ -38,7 +49,7 @@ class AllocationTests(unittest.TestCase):
         account = Account(1_000_000, 900_000, (Position("OLD", 1000, 10, 10),))
         corr = CorrelationPair("OLD", "NEW", 30, .9)
         plan = allocate_capital(account, [AllocationCandidate("NEW", 90, 10, 9, "科技")], correlations=[corr])
-        self.assertEqual(plan.lines[0].shares, 10000)
+        self.assertEqual(plan.lines[0].shares, 9800)
         self.assertTrue(any("折半" in w for w in plan.lines[0].warnings))
 
     def test_correlation_between_new_allocations_is_applied(self):
@@ -46,7 +57,7 @@ class AllocationTests(unittest.TestCase):
         candidates = [AllocationCandidate("A", 99, 10, 9, "科技"), AllocationCandidate("B", 90, 10, 9, "科技")]
         corr = CorrelationPair("A", "B", 30, .9)
         plan = allocate_capital(account, candidates, correlations=[corr])
-        self.assertEqual([line.shares for line in plan.lines], [20000, 10000])
+        self.assertEqual([line.shares for line in plan.lines], [19700, 9800])
         self.assertTrue(any("高相关" in warning for warning in plan.lines[1].warnings))
 
     def test_sector_limit_and_unknown_sector(self):
@@ -58,7 +69,7 @@ class AllocationTests(unittest.TestCase):
     def test_sector_cap_limits_allocation(self):
         account = Account(1_000_000, 1_000_000, ())
         plan = allocate_capital(account, [AllocationCandidate("A", 90, 10, 9, "科技")], max_sector_exposure=.2)
-        self.assertEqual(plan.planned_value, 200_000)
+        self.assertEqual(plan.planned_value, 197_000)
 
     def test_decimal_thresholds_do_not_leak_type_errors(self):
         account = Account(1_000_000, 1_000_000, ())
