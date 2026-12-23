@@ -71,6 +71,7 @@ def canonical_authorization_payload(
         "expires_at": envelope.expires_at,
         "nonce": envelope.nonce,
         "approver_ids": list(envelope.approver_ids),
+        "recovery_plan_digest": envelope.recovery_plan_digest,
     }
     return json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
