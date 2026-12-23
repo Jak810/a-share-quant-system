@@ -472,6 +472,15 @@ class ResearchExperimentQueue:
                             signed_dataset_manifest.manifest_sha256
                             if signed_dataset_manifest is not None else ""
                         ),
+                        "dataset_provenance_provider_id": signed_dataset_manifest.provider_id,
+                        "dataset_provenance_dataset_id": signed_dataset_manifest.dataset_id,
+                        "dataset_provenance_snapshot_id": signed_dataset_manifest.snapshot_id,
+                        "dataset_provenance_dataset_sha256": signed_dataset_manifest.dataset_sha256,
+                        "dataset_provenance_schema_sha256": signed_dataset_manifest.schema_sha256,
+                        "dataset_provenance_retrieved_at": _aware(signed_dataset_manifest.retrieved_at, "retrieved_at"),
+                        "dataset_provenance_available_through": _aware(signed_dataset_manifest.available_through, "available_through"),
+                        "dataset_provenance_signer_key_id": signed_dataset_manifest.signer_key_id,
+                        "dataset_provenance_signature": signed_dataset_manifest.signature,
                     },
                 )
             else:
