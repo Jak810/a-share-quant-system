@@ -3,6 +3,7 @@
 The verifier below is test-only and is not a production broker trust root.
 """
 from datetime import datetime, timezone
+import sqlite3
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -188,6 +189,49 @@ class TerminalReportReplayTests(unittest.TestCase):
                 self.assertEqual(
                     conn.execute(
                         "SELECT COUNT(*) FROM budget_events WHERE event_type='AUTHORITATIVE_TERMINAL_RESERVATION_RELEASED'"
+                    ).fetchone()[0],
+                    1,
+                )
+
+
+    def test_terminal_report_contradicting_local_filled_state_locks_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "terminal-state-conflict.sqlite3"
+            budget, ledger, trusted, reservation, order = self._fixture(db)
+            # Seed the already-terminal local state as a fixture for the
+            # contradiction branch; this does not simulate a broker fill.
+            with sqlite3.connect(db) as conn:
+                conn.execute(
+                    "UPDATE lifecycle_orders SET status='FILLED',filled_quantity=100 WHERE order_id=?",
+                    (order.order_id,),
+                )
+            with self.assertRaisesRegex(ValueError, "终态冲突"):
+                trusted.apply_authoritative_terminal_report(
+                    order.order_id,
+                    source_id="synthetic-source",
+                    source_sequence=21,
+                    status="CANCELLED",
+                    cumulative_filled_quantity=0,
+                    as_of=datetime.now(timezone.utc).isoformat(),
+                    nonce="filled-terminal-conflict-nonce",
+                    signature="synthetic-signature",
+                )
+            self.assertEqual(ledger.get_order(order.order_id).status, "FILLED")
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 30)
+            with ledger._session() as conn:
+                lock = conn.execute(
+                    "SELECT locked,reason FROM reconciliation_locks WHERE account_id=?",
+                    ("acct-replay",),
+                ).fetchone()
+                self.assertEqual(lock["locked"], 1)
+                self.assertIn("终态", lock["reason"])
+                self.assertEqual(
+                    conn.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM lifecycle_events WHERE event_type='AUTHORITATIVE_TERMINAL_STATE_CONFLICT'"
                     ).fetchone()[0],
                     1,
                 )
