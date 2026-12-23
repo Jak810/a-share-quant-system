@@ -72,4 +72,20 @@ class MarketStoreTests(unittest.TestCase):
     def test_empty_provider_rejected(self):
         with self.assertRaisesRegex(ValueError,"未返回"):
             sync_provider(DemoProvider([]),self.request,self.store)
+    def test_partial_requested_code_coverage_rejected_without_writes(self):
+        request=BarRequest(("000001.SZ","000002.SZ"),date(2026,1,1),date(2026,1,31),"raw")
+        with self.assertRaisesRegex(ValueError,"未覆盖全部请求证券:000002.SZ"):
+            sync_provider(DemoProvider([BAR]),request,self.store)
+        self.assertEqual(self.store.load_bars(["000001.SZ","000002.SZ"],date(2026,1,1),date(2026,1,31)),())
+
+    def test_duplicate_provider_bars_rejected_before_write(self):
+        with self.assertRaisesRegex(ValueError,"重复证券与时间"):
+            sync_provider(DemoProvider([BAR,BAR]),self.request,self.store)
+        self.assertEqual(self.store.load_bars(["000001.SZ"],date(2026,1,1),date(2026,1,31)),())
+
+    def test_request_rejects_noncanonical_code_and_datetime(self):
+        with self.assertRaisesRegex(ValueError,"规范化"):
+            BarRequest((" 000001.SZ",),date(2026,1,1),date(2026,1,31))
+        with self.assertRaisesRegex(ValueError,"必须为date"):
+            BarRequest(("000001.SZ",),datetime(2026,1,1,tzinfo=TZ),date(2026,1,31))
 if __name__ == "__main__": unittest.main()
