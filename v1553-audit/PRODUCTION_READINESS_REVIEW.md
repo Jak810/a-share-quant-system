@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `b84247add4c30d59375ddd479015b96cf09b43f0` (documentation updated in later commits)  
+Reviewed implementation/test head: `721a621ba0e563cda17733695b8adb6cff853303` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -490,3 +490,18 @@ At source head `b84247add4c30d59375ddd479015b96cf09b43f0`, the non-broker recove
 All four current-head push and PR workflows passed: security/acceptance #51348314670 and #51348321754; archive validation #51348314692 and #51348321673. The complete backend suite passed **821 tests**. Python compileall, dependency consistency, pip-audit, production wheel build and wheel-content validation passed; no known vulnerabilities were found.
 
 **Scope boundary:** These changes harden local PAPER/reference recovery and the shape of future trust-boundary inputs. They do not supply production KMS/HSM, authenticated identity, WORM storage, broker trust registry, multi-host fencing or an operational missing-fill recovery coordinator. The importer remains disabled; UNKNOWN reservations and quarantine remain locked until an independently reviewed coordinator and production controls exist.
+
+
+## Execution evidence and accounting ledger input hardening — 2026-12-23
+
+At source head `721a621ba0e563cda17733695b8adb6cff853303`:
+
+- Execution-report identity fields, decimal strings and optional signed-envelope bytes are now strictly validated for canonical shape, control characters and bounded size.
+- The booking-side quantity must be a positive non-boolean integer. Both report and requested execution timestamps must be timezone-aware and compare as UTC instants.
+- A receipt-returning verifier must produce a non-null receipt; the legacy verifier path continues to require literal boolean `True`.
+- PAPER accounting-ledger connection timeout is finite, positive, bounded to 300 seconds, and applied consistently to SQLite connection and busy timeout. Account IDs reject control characters.
+- Nine regression tests cover these boundaries.
+
+Push and PR security/acceptance plus archive-validation workflows all passed: #51349415779, #51349415835, #51349430662 and #51349430562. Both security/acceptance runs passed **830 backend tests**. Compileall, dependency consistency, pip-audit, wheel build/content validation and archive integrity passed; no known vulnerabilities were found.
+
+These are PAPER/reference input-contract improvements only. They do not provide broker-native cryptographic verification, production identity, WORM retention, distributed transaction fencing or the missing-fill recovery coordinator.
