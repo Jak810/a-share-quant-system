@@ -61,6 +61,7 @@ class OrderLifecycleLedger:
                  authoritative_report_verifier=None, max_report_age_seconds: int = 30,
                  clock=time):
         self.database = str(database)
+        self.timeout = float(timeout)
         self.authoritative_report_verifier = authoritative_report_verifier
         if isinstance(max_report_age_seconds, bool) or not isinstance(max_report_age_seconds, int) or max_report_age_seconds <= 0:
             raise ValueError("max_report_age_seconds必须为正整数")
@@ -135,11 +136,11 @@ class OrderLifecycleLedger:
 
     @contextmanager
     def _session(self):
-        conn = sqlite3.connect(self.database, timeout=10.0, isolation_level=None)
+        conn = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA synchronous=FULL")
-        conn.execute("PRAGMA busy_timeout=10000")
+        conn.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
         try:
             yield conn
         finally:
