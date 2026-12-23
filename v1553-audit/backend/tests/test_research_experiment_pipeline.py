@@ -278,7 +278,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         def fail_once(entry):
             self.inventory.complete_run = original
             raise OSError("temporary mirror outage")
-        self.inventory.register = fail_once
+        self.inventory.complete_run = fail_once
         started = NOW - timedelta(minutes=10)
         moments = iter((started, NOW))
         executions = []
