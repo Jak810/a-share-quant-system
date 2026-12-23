@@ -84,7 +84,7 @@ class ResearchExperimentRecorder:
             raise ValueError("finished_at必须带时区")
         if finished_at < started_at:
             raise ValueError("finished_at不得早于started_at")
-        if outcome not in {"SUCCEEDED", "FAILED", "ABANDONED", "EXCLUDED"}:
+        if not isinstance(outcome, str) or outcome not in {"SUCCEEDED", "FAILED", "ABANDONED", "EXCLUDED"}:
             raise ValueError("outcome无效")
 
         # First write is idempotent by experiment_id. A failed mirror can be
