@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
 from contextlib import closing
@@ -24,7 +25,8 @@ from .reconciliation_importer import (
 )
 from .reconciliation_security import (
     AuthorizationSignatureVerifier,
-    authorization_digest,
+    BrokerExecutionEvidenceVerifier,
+    verify_broker_execution_evidence,
     verify_authorization_signature,
 )
 
@@ -177,6 +179,7 @@ def prepare_recovery_plan(
     authorization_verifier: AuthorizationSignatureVerifier | None,
     broker_snapshot: bytes | None,
     snapshot_verifier: BrokerAccountSnapshotVerifier | None,
+    broker_evidence_verifier: BrokerExecutionEvidenceVerifier | None,
     now: datetime,
     max_snapshot_age_seconds: int = 60,
 ) -> RecoveryPlan:
@@ -266,6 +269,15 @@ def prepare_recovery_plan(
             fees = report["fees"]
             if not isinstance(price, str) or not isinstance(fees, str):
                 raise ValueError
+            parsed_price = Decimal(price)
+            parsed_fees = Decimal(fees)
+            if (not parsed_price.is_finite() or parsed_price <= 0
+                    or not parsed_fees.is_finite() or parsed_fees < 0):
+                raise ValueError
+            if report.get("side") not in {"BUY", "SELL"}:
+                raise ValueError
+            if not isinstance(report.get("instrument"), str) or not report["instrument"]:
+                raise ValueError
             if _aware(report["executed_at"], "executed_at") > _aware(now.isoformat(), "now"):
                 raise ValueError
             preview["would_add_fill_quantity"] = quantity
@@ -283,6 +295,18 @@ def prepare_recovery_plan(
     else:
         signed_digest = envelope_digest
         evidence_refs.append("quarantine:" + str(quarantine_id) + ":signed-envelope:" + signed_digest)
+        if broker_evidence_verifier is None:
+            blockers.append("缺少独立券商原始成交签名与来源验证器")
+        else:
+            try:
+                verified_digest = verify_broker_execution_evidence(
+                    scope=scope, evidence=envelope, verifier=broker_evidence_verifier
+                )
+                if verified_digest != signed_digest:
+                    raise PermissionError
+                evidence_refs.append("broker-execution-verification:" + signed_digest)
+            except Exception:
+                blockers.append("原始券商成交信封独立签名/来源验证失败")
 
     snapshot_payload = None
     if not isinstance(broker_snapshot, bytes) or not broker_snapshot:
@@ -305,9 +329,11 @@ def prepare_recovery_plan(
                 )
                 verified_at = _aware(getattr(receipt, "verified_at", None), "verified_at")
                 if (getattr(receipt, "snapshot_sha256", None) != snapshot_digest
+                        or getattr(receipt, "source_id", None) != scope.broker_source_id
                         or not getattr(receipt, "key_id", None)
                         or not isinstance(getattr(receipt, "registry_version", None), int)
                         or isinstance(getattr(receipt, "registry_version", None), bool)
+                        or getattr(receipt, "registry_version", 0) <= 0
                         or verified_at > now.astimezone(timezone.utc)):
                     raise PermissionError
                 evidence_refs.append("broker-snapshot:" + snapshot_digest)
@@ -330,13 +356,32 @@ def prepare_recovery_plan(
             if age < -5 or age > max_snapshot_age_seconds:
                 raise ValueError("snapshot stale")
             coverage = snapshot_payload.get("coverage")
-            if not isinstance(coverage, list) or set(coverage) != set(_REQUIRED_SNAPSHOT_COVERAGE):
+            if (not isinstance(coverage, list)
+                    or len(coverage) != len(_REQUIRED_SNAPSHOT_COVERAGE)
+                    or any(not isinstance(item, str) for item in coverage)
+                    or set(coverage) != set(_REQUIRED_SNAPSHOT_COVERAGE)):
                 raise ValueError("coverage incomplete")
             for field in ("cash", "positions", "orders", "open_orders", "fees", "reservations", "risk_budgets"):
                 if field not in snapshot_payload:
                     raise ValueError(field)
-            if not isinstance(snapshot_payload["positions"], list) or not isinstance(snapshot_payload["orders"], list):
-                raise ValueError("account books")
+            cash = Decimal(str(snapshot_payload["cash"]))
+            if not cash.is_finite() or cash < 0:
+                raise ValueError("cash invalid")
+            for field in ("positions", "orders", "open_orders", "fees", "reservations", "risk_budgets"):
+                if not isinstance(snapshot_payload[field], list):
+                    raise ValueError(field + " invalid")
+            position_ids = []
+            for position in snapshot_payload["positions"]:
+                if not isinstance(position, dict):
+                    raise ValueError("position row invalid")
+                instrument = position.get("instrument")
+                quantity = position.get("quantity")
+                if (not isinstance(instrument, str) or not instrument
+                        or isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0):
+                    raise ValueError("position identity/quantity invalid")
+                position_ids.append(instrument)
+            if len(position_ids) != len(set(position_ids)):
+                raise ValueError("duplicate positions")
             matching_orders = [item for item in snapshot_payload["orders"]
                                if isinstance(item, dict) and item.get("order_id") == scope.order_id]
             if len(matching_orders) != 1:
