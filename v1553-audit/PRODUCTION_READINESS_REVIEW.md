@@ -266,3 +266,11 @@ At exact source head `b151273e80633038cd690e71ff0ad3929fc3297a`, sealed-family a
 Push and PR security/acceptance passed **952 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 Residual boundary: the runner barrier is only as complete as the externally governed runner inventory and controller. It cannot prove that every custom/external search path is registered or that all trials were reported. Independent upstream completeness audit, production signer/controller governance, cross-database atomic recovery, HA/fencing, authenticated production market-data/calendar and broker sandbox remain open. PR remains Draft/Open/unmerged; no live-trading authority is enabled.
+
+## Research queue lease-reclaim gate — 2026-12-24
+
+The queue no longer reclaims an expired RUNNING lease solely because its deadline elapsed. Reclaim requires an injected independent worker-state verifier for the exact prior worker ID and lease token, and only the literal boolean `False` permits takeover. Missing verifier, uncertain return values, or verifier exceptions fail closed. The event name `previous_attempt_commit_fenced` explicitly describes queue-commit fencing and does not claim the old process was terminated.
+
+Exact source head `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`: push and PR security/acceptance passed **954 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel verification passed.
+
+This is still dependent on a deployment-supplied trusted liveness authority. The repository does not implement cross-host process termination, durable distributed fencing or HA. Exactly-once execution and production-grade multi-host recovery are not claimed. PR remains Draft/Open/unmerged; live trading and reconciliation importer remain disabled.
