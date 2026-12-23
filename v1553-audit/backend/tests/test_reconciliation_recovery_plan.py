@@ -304,6 +304,25 @@ class RecoveryPlanTests(unittest.TestCase):
 
     def test_broker_cash_and_positions_must_match_local_books_plus_missing_fill(self):
         self.coordinator.accounting.open_account("acct-1", "100000.00")
+        with self.coordinator._session() as db:
+            db.execute(
+                """INSERT INTO reservations
+                   (reservation_id,account_id,idempotency_key,asset_type,strategy_id,
+                    policy_id,policy_version,policy_sha256,amount,remaining,committed,status)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                ("res-1", "acct-1", "idem-1", "STOCK", "strategy-1",
+                 "policy-1", "1", "a" * 64, "1000", "1000", "0", "OPEN"),
+            )
+            db.execute(
+                """INSERT INTO lifecycle_orders
+                   (order_id,account_id,reservation_id,client_order_id,request_sha256,
+                    instrument,side,quantity,filled_quantity,status,policy_id,
+                    policy_version,policy_sha256)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                ("order-1", "acct-1", "res-1", "client-1", "b" * 64,
+                 "600000.SH", "BUY", 100, 0, "CREATED",
+                 "policy-1", "1", "a" * 64),
+            )
         matching = self.plan(broker_snapshot=self.snapshot(
             cash="99742.55",
             positions=[{"instrument": "600000.SH", "quantity": 25}],
