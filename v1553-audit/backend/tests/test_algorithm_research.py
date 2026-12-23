@@ -28,7 +28,9 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
         return {'candidate_id': 'alg-1', 'experiment_id': experiment_id,
             'code_sha256': H, 'dataset_sha256': 'b'*64,
             'config_sha256': 'c'*64, 'report_sha256': report,
-            'checks_sha256': sha256(checks_json.encode('utf-8')).hexdigest()}
+            'checks_sha256': sha256(checks_json.encode('utf-8')).hexdigest(),
+            'multiple_testing_report_sha256': 'f'*64,
+            'multiple_testing_method_version': 'cscv-pbo-v1'}
 
     def _prepare_validation(self):
         self.registry.record_implementation('alg-1', code_sha256=H,
@@ -184,11 +186,29 @@ class AlgorithmResearchRegistryTests(unittest.TestCase):
         checks_json = json.dumps(CHECKS, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
         manifest = {'candidate_id': 'no-verifier', 'experiment_id': 'exp-no-verifier', 'code_sha256': H,
             'dataset_sha256': 'b'*64, 'config_sha256': 'c'*64, 'report_sha256': 'd'*64,
-            'checks_sha256': sha256(checks_json.encode('utf-8')).hexdigest()}
+            'checks_sha256': sha256(checks_json.encode('utf-8')).hexdigest(),
+            'multiple_testing_report_sha256': 'f'*64,
+            'multiple_testing_method_version': 'cscv-pbo-v1'}
         with self.assertRaisesRegex(PermissionError, '独立证据验证器'):
             registry.record_validation('no-verifier', validation_id='val-no-verifier', report_sha256='d'*64,
                 checks=CHECKS, evidence_manifest=manifest, validated_by='validator', validated_at=NOW)
         self.assertEqual(registry.get('no-verifier').state, 'EXPERIMENTED')
+
+    def test_validation_requires_versioned_multiple_testing_evidence(self):
+        self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
+        self.registry.record_experiment('alg-1', experiment_id='exp-time', dataset_sha256='b'*64,
+            dataset_cutoff=NOW-timedelta(days=1), config_sha256='c'*64, result={}, created_by='runner', created_at=NOW)
+        missing = self._manifest('d'*64)
+        del missing['multiple_testing_report_sha256']
+        with self.assertRaisesRegex(ValueError, '字段必须完整'):
+            self.registry.record_validation('alg-1', validation_id='val-no-pbo', report_sha256='d'*64,
+                checks=CHECKS, evidence_manifest=missing, validated_by='validator', validated_at=NOW)
+        unsupported = self._manifest('d'*64)
+        unsupported['multiple_testing_method_version'] = 'unknown-method'
+        with self.assertRaisesRegex(ValueError, '方法版本不受支持'):
+            self.registry.record_validation('alg-1', validation_id='val-bad-pbo-version', report_sha256='d'*64,
+                checks=CHECKS, evidence_manifest=unsupported, validated_by='validator', validated_at=NOW)
+        self.assertEqual(self.registry.get('alg-1').state, 'EXPERIMENTED')
 
     def test_validation_rejects_manifest_not_bound_to_latest_experiment(self):
         self.registry.record_implementation('alg-1', code_sha256=H, implementer_id='engineer', implemented_at=NOW)
