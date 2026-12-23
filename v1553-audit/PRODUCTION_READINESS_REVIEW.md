@@ -545,3 +545,12 @@ Source head `e1a47522fc50b84159dddef95c9d3428e2652c6c` adds:
 One additional regression test was added; nested preview immutability is also asserted. All four workflows passed on that source head: push security/acceptance #51354066052, push archive validation #51354066210, PR security/acceptance #51354086881 and PR archive validation #51354086631. Both security/acceptance runs passed **845 tests**. Compileall, pip check, pip-audit (no known vulnerabilities), wheel build/content verification (68 entries) and archive validation passed.
 
 This remains read-only planning only. No recovery commit, nonce consumption, ledger posting, reservation release, quarantine resolution or account unlock is implemented.
+
+
+## Broker snapshot sequence and lineage fencing — 2026-12-23
+
+At source head `5affbb5840189cc44c394b49de1fde4ac6a5dc61`, the read-only recovery planner additionally requires a positive integer broker snapshot source sequence and a canonical, duplicate-free source-lineage list containing the requested broker source. The snapshot sequence must be at least the quarantined report's source sequence. Verified sequence and lineage are included in the immutable preview and therefore the approval-scope digest.
+
+A regression test covers stale sequence, missing lineage and unrelated lineage. All four workflows passed: push security/acceptance #51354617632, push archive validation #51354617864, PR security/acceptance #51354632875 and PR archive validation #51354632747. Both security/acceptance runs passed **846 backend tests**. Compileall, dependency consistency, pip-audit, wheel build/content validation (68 entries) and archive validation passed; no known vulnerabilities were found.
+
+The planner remains read-only and non-executable. Production broker trust registry, KMS/HSM, authenticated human identity, WORM storage and multi-host fencing remain blockers.
