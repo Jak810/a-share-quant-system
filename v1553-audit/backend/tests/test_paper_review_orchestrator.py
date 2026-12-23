@@ -131,6 +131,33 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
         self.assertEqual(approval_binding["review_id"], self.cycle.review.review_id)
         self.assertEqual(approval_binding["strategy_artifact_sha256"], "f" * 64)
 
+    def test_duplicate_review_check_cannot_hide_failed_status(self):
+        import hashlib
+        import json
+
+        review = self.cycle.review
+        duplicate_checks = (("market_data", CheckStatus.FAIL.value),) + review.checks
+        canonical = {
+            "intent": {str(key): repr(value) for key, value in review.order_intent.items()},
+            "checks": [(name, status) for name, status in duplicate_checks],
+            "created_at": review.created_at.astimezone(timezone.utc).isoformat(),
+        }
+        forged_review = replace(
+            review,
+            checks=duplicate_checks,
+            review_id=hashlib.sha256(json.dumps(
+                canonical, sort_keys=True, ensure_ascii=False, default=str
+            ).encode("utf-8")).hexdigest(),
+        )
+        forged_cycle = replace(self.cycle, review=forged_review)
+        approval = self.make_approval(forged_cycle, self.request)
+
+        with self.assertRaisesRegex(PermissionError, "重复"):
+            self.orchestrator.admit(
+                cycle=forged_cycle, approval=approval, order_request=self.request)
+        self.assertEqual(self.verifier.calls, 0)
+        self.assertEqual(self.admitted, [])
+
     def test_review_blocked_rejects_before_verifier_or_admission(self):
         cycle = self.make_cycle("BLOCKED")
         with self.assertRaises(PermissionError):
