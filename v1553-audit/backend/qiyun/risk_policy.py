@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import json
 import hashlib
 from pathlib import Path
-from typing import Mapping
+from typing import Callable, Mapping
 from types import MappingProxyType
 
 from .models import AuthorizationStage, RiskConfig
@@ -68,12 +68,14 @@ def _parse_timestamp(value: object, field: str) -> datetime:
 
 
 def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
-                     now: datetime | None = None) -> RiskPolicySnapshot:
+                     now: datetime | None = None,
+                     approval_verifier: Callable[[RiskPolicySnapshot], object] | None = None) -> RiskPolicySnapshot:
     """Load and validate a policy for analysis/paper; live stages fail closed.
 
     Draft policies are intentionally usable only for ANALYSIS/PAPER research.
-    MANUAL_LIVE and GUARDED_AUTO require a fully approved, effective policy.
-    This is a policy-document gate, not an order authorization mechanism.
+    MANUAL_LIVE additionally requires an external cryptographic/identity verifier;
+    JSON approval labels and timestamps alone are not an authenticated approval.
+    GUARDED_AUTO remains disabled in this release.
     """
     if not isinstance(stage, AuthorizationStage):
         raise ValueError("授权阶段必须使用AuthorizationStage枚举")
@@ -129,6 +131,9 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
     effective_from = (_parse_timestamp(raw["effective_from"], "effective_from")
                       if raw.get("effective_from") is not None else None)
 
+    if stage == AuthorizationStage.GUARDED_AUTO:
+        raise ValueError("GUARDED_AUTO在当前版本未开放，风险政策文件不得授予自动交易权限")
+
     if status == "approved":
         if not isinstance(approved_by, str) or not approved_by.strip():
             raise ValueError("已批准政策必须记录approved_by")
@@ -146,7 +151,7 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
             raise ValueError("仍有未批准参数，整份政策不得标记为approved")
         if effective_from > current:
             raise ValueError("风险政策尚未到生效时间")
-    elif stage in {AuthorizationStage.MANUAL_LIVE, AuthorizationStage.GUARDED_AUTO}:
+    elif stage == AuthorizationStage.MANUAL_LIVE:
         raise ValueError("未正式批准的风险政策不得用于任何实盘阶段")
 
     if status == "retired":
@@ -156,19 +161,32 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
     }:
         raise ValueError("草案/待审批风险政策仅允许分析或模拟阶段")
 
-    return RiskPolicySnapshot(
+    snapshot = RiskPolicySnapshot(
         policy_id=policy_id, version=version, status=status, config=config,
         effective_from=effective_from, approved_by=approved_by,
         approved_at=approved_at, parameter_status=MappingProxyType(dict(states)),
         content_sha256=hashlib.sha256(raw_bytes).hexdigest(),
     )
+    if stage == AuthorizationStage.MANUAL_LIVE:
+        if not snapshot.fully_approved:
+            raise ValueError("MANUAL_LIVE必须使用完整批准且已生效的风险政策")
+        if approval_verifier is None or not callable(approval_verifier):
+            raise ValueError("MANUAL_LIVE必须注入外部可信审批签名与身份验证器")
+        try:
+            verified = approval_verifier(snapshot)
+        except Exception as exc:
+            raise ValueError("风险政策外部审批验证器执行失败") from exc
+        if verified is not True:
+            raise ValueError("风险政策外部审批签名或审批人身份验证失败")
+    return snapshot
 
 
 def load_runtime_policy(path: str | Path, *, stage: AuthorizationStage,
-                       now: datetime | None = None) -> RiskPolicySnapshot:
+                       now: datetime | None = None,
+                       approval_verifier: Callable[[RiskPolicySnapshot], object] | None = None) -> RiskPolicySnapshot:
     """Single supported application entry point for a versioned risk policy.
 
     Call once during process startup and inject the returned immutable snapshot
     into every risk-consuming service. This helper deliberately has no defaults.
     """
-    return load_risk_policy(path, stage=stage, now=now)
+    return load_risk_policy(path, stage=stage, now=now, approval_verifier=approval_verifier)
