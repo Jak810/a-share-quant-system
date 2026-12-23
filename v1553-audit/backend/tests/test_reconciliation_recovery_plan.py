@@ -148,7 +148,7 @@ class RecoveryPlanTests(unittest.TestCase):
             scope=self.scope(), authorization_envelope=self.authorization(),
             authorization_verifier=AcceptAuthorization(),
             broker_snapshot=self.snapshot(), snapshot_verifier=AcceptSnapshot(),
-            now=NOW,
+            broker_evidence_verifier=AcceptBrokerEvidence(), now=NOW,
         )
         args.update(overrides)
         return prepare_recovery_plan(**args)
