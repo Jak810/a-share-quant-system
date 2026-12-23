@@ -53,6 +53,9 @@ class ReconciliationImportScope:
                 or len(self.evidence_digest) != 64
                 or any(c not in "0123456789abcdef" for c in self.evidence_digest)):
             raise ValueError("evidence_digest必须为64位小写SHA-256十六进制摘要")
+        if (not self.stream_epoch.isascii() or not self.stream_epoch.isdecimal()
+                or str(int(self.stream_epoch)) != self.stream_epoch):
+            raise ValueError("stream_epoch必须为规范的非负十进制整数文本")
 
 
 @dataclass(frozen=True)
