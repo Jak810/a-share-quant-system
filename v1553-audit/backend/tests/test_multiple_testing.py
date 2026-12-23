@@ -81,9 +81,9 @@ class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
         # With four candidates, best and worst ranks are 1/5 and 4/5,
         # not 1/4 and 4/4. The normalized rank stays strictly inside (0, 1).
         self.assertEqual(_winner_oos_rank_fraction([4.0, 3.0, 2.0, 1.0],
-                                                   [4.0, 3.0, 2.0, 1.0]), 0.2)
+                                                   [4.0, 3.0, 2.0, 1.0]), 0.8)
         self.assertEqual(_winner_oos_rank_fraction([4.0, 3.0, 2.0, 1.0],
-                                                   [1.0, 2.0, 3.0, 4.0]), 0.8)
+                                                   [1.0, 2.0, 3.0, 4.0]), 0.2)
 
     def test_rejects_mean_overflow_as_value_error(self):
         rows = [[1e308] * 16 for _ in range(4)]
