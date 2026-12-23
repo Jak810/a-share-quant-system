@@ -421,7 +421,7 @@ The generic recovery surface received two fail-closed improvements that do not r
 - `backup_database` and `restore_database` now return a SHA-256 digest. Restore optionally pins the expected digest and rejects a mismatch before publication. No-overwrite publication uses an atomic same-directory hard link rather than a check-then-replace sequence, closing a destination-clobber race. The restore path fsyncs its containing directory after publication.
 - Added 13 regression tests covering canonical identity fields, digest pinning, mismatch rejection, existing-target preservation and atomic no-clobber publication.
 
-Latest acceptance-tested head: `ed6db36e65bb4a66c75285d4ac2008d4c81f1630`; 787 backend tests passed, and archive validation, compilation, wheel build/content checks, dependency consistency and vulnerability scanning passed.
+At source head `ed6db36e65bb4a66c75285d4ac2008d4c81f1630`; 787 backend tests passed, and archive validation, compilation, wheel build/content checks, dependency consistency and vulnerability scanning passed.
 
 **Boundary:** these improvements do not implement broker evidence authentication, production key management, multi-host fencing, active fill recovery, UNKNOWN reservation resolution or account unlock. The importer remains disabled and production readiness remains blocked.
 
@@ -444,3 +444,14 @@ Research dossiers now require literal booleans for all quality gates, finite non
 At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed** in push and pull-request acceptance workflows; compilation, wheel build/content checks, dependency consistency and pip-audit passed with no known vulnerabilities. Archive validation passed on the push workflow.
 
 These are input-integrity and research-governance improvements only. They do not authenticate the underlying evidence or runner, validate statistical methodology independently, change production strategy weights, or grant execution permission. Human review and the separate two-person research admission process remain mandatory.
+
+
+## Additional strategy scorecard and research dossier hardening — 2026-12-23
+
+The strategy scorecard path now rejects boolean-as-number and non-integer trade counts, non-finite metrics, out-of-range drawdown, noncanonical strategy IDs and invalid weight-proposal inputs. A zero-loss sample no longer yields an infinite profit factor; overflowing ratios are treated as unavailable and cannot trigger an increase proposal.
+
+The research dossier now validates literal boolean quality gates, finite numeric metrics, unique canonical evidence references and candidate IDs. Its A-share constraint mapping is copied into an immutable view after validation, preventing mutation of nested evidence after construction. The review function rejects unvalidated objects and continues to return non-executable research status only.
+
+At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed**; archive validation, compilation, production wheel build/content checks, dependency consistency and pip-audit passed in push and pull-request workflows. No known vulnerabilities were found.
+
+These checks harden research evidence handling and metric edge cases. They do not prove strategy profitability, independent data truth, or production authorization.
