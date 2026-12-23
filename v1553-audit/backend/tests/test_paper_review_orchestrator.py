@@ -41,7 +41,8 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
             self.admission, approval_verifier=self.verifier, clock=lambda: 1000.0)
         self.request = {
             "account_id": "acct-1", "asset_type": "STOCK",
-            "strategy_id": "alpha-v3", "instrument": "600000.SH",
+            "strategy_id": "alpha-v3", "reservation_idempotency_key": "reserve-1",
+            "client_order_id": "client-1", "instrument": "600000.SH",
             "side": "BUY", "quantity": 100, "price": "10",
             "stop_price": "9", "snapshot": SimpleNamespace(content_sha256="c" * 64),
         }
@@ -74,6 +75,8 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
             "risk_policy_sha256": cycle.risk_policy_sha256,
             "account_id": request["account_id"],
             "strategy_id": request["strategy_id"],
+            "reservation_idempotency_key": request["reservation_idempotency_key"],
+            "client_order_id": request["client_order_id"],
             "asset_type": request["asset_type"],
             "instrument": request["instrument"],
             "side": request["side"],
