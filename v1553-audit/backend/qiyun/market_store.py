@@ -39,6 +39,10 @@ class BarRequest:
             raise ValueError("复权口径仅允许raw/forward/backward")
 
 
+class ProviderTransportError(RuntimeError):
+    """Explicit provider transport failure eligible for ordered failover."""
+
+
 class MarketDataProvider(Protocol):
     """Provider contract. Implementations must return normalized, sourced bars."""
     @property
