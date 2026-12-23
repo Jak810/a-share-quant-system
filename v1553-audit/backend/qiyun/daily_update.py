@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import math
 import sqlite3
 import time
 import uuid
@@ -144,9 +145,10 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
             or not isinstance(market_store, SQLiteMarketStore)
             or not isinstance(run_store, UpdateRunStore)
             or isinstance(max_attempts, bool) or not isinstance(max_attempts, int)
-            or max_attempts < 1 or isinstance(retry_delay_seconds, bool)
+            or max_attempts < 1 or max_attempts > 10 or isinstance(retry_delay_seconds, bool)
             or not isinstance(retry_delay_seconds, (int, float))
-            or retry_delay_seconds < 0 or not isinstance(run_label, str)):
+            or not math.isfinite(retry_delay_seconds) or retry_delay_seconds < 0
+            or not isinstance(run_label, str) or not callable(now)):
         raise ValueError("请求、存储、供应商、重试次数或重试间隔无效")
     if (not isinstance(expected_sessions, Sequence)
             or isinstance(expected_sessions, (str, bytes)) or not expected_sessions):
