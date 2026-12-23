@@ -11,6 +11,30 @@ class RiskPolicyRuntimeTests(unittest.TestCase):
         self.assertFalse(result.allowed)
         self.assertIn("中央风险政策", result.reason)
 
+    def test_plaintext_approved_snapshot_is_not_live_authenticated(self):
+        from datetime import datetime, timezone
+        from types import MappingProxyType
+        from qiyun.models import AuthorizationStage, RiskConfig
+        from qiyun.risk_policy import RiskPolicySnapshot
+        snapshot = RiskPolicySnapshot(
+            policy_id="forged-policy", version="1", status="approved",
+            config=RiskConfig(), effective_from=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            approved_by="claimed-reviewer",
+            approved_at=datetime(2025, 12, 31, tzinfo=timezone.utc),
+            parameter_status=MappingProxyType({
+                "risk_per_trade":"approved", "max_single_name":"approved",
+                "max_total_exposure":"approved", "max_stop_distance":"approved",
+                "max_daily_loss":"approved", "max_drawdown":"approved", "lot_size":"approved",
+            }), content_sha256="a" * 64,
+        )
+        self.assertTrue(snapshot.fully_approved)
+        self.assertFalse(snapshot.live_approved)
+        account = Account(100000, 100000, (), 0, 100000)
+        result = RiskEngine(policy=snapshot).evaluate_buy(
+            account, "600000", 10, 9, authorization="manual_live")
+        self.assertFalse(result.allowed)
+        self.assertIn("完整批准", result.reason)
+
 
 if __name__ == "__main__":
     unittest.main()
