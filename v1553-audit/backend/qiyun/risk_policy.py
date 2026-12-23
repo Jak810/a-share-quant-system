@@ -46,6 +46,15 @@ class RiskPolicySnapshot:
                 and self.effective_from is not None)
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"JSON包含重复字段：{key}")
+        result[key] = value
+    return result
+
+
 def _parse_timestamp(value: object, field: str) -> datetime:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field}必须是带时区的ISO-8601时间")
@@ -70,11 +79,15 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
         raise ValueError("授权阶段必须使用AuthorizationStage枚举")
     try:
         raw_bytes = Path(path).read_bytes()
-        raw = json.loads(raw_bytes.decode("utf-8"))
+        raw = json.loads(raw_bytes.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"风险政策文件不可读取或格式错误：{exc}") from exc
     if not isinstance(raw, dict):
         raise ValueError("风险政策根节点必须是对象")
+    allowed_root = {"schema_version", "policy_id", "version", "status",
+                    "effective_from", "approval", "parameters", "notes"}
+    if set(raw) - allowed_root:
+        raise ValueError("风险政策包含未知顶层字段")
     if raw.get("schema_version") != 1:
         raise ValueError("风险政策schema_version缺失或不受支持")
     policy_id, version, status = raw.get("policy_id"), raw.get("version"), raw.get("status")
@@ -108,6 +121,8 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
         approval = {}
     if not isinstance(approval, dict):
         raise ValueError("approval必须是对象")
+    if set(approval) - {"approved_by", "approved_at", "approval_reference"}:
+        raise ValueError("approval包含未知字段")
     approved_by = approval.get("approved_by")
     approved_at = (_parse_timestamp(approval["approved_at"], "approval.approved_at")
                    if approval.get("approved_at") is not None else None)
@@ -119,12 +134,17 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
             raise ValueError("已批准政策必须记录approved_by")
         if approved_at is None or effective_from is None:
             raise ValueError("已批准政策必须记录审批时间和生效时间")
-        if any(state != "approved" for state in states.values()):
-            raise ValueError("仍有未批准参数，整份政策不得标记为approved")
         current = now or datetime.now(timezone.utc)
         if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
             raise ValueError("now必须是带时区的时间")
-        if effective_from > current.astimezone(timezone.utc):
+        current = current.astimezone(timezone.utc)
+        if approved_at > current:
+            raise ValueError("风险政策审批时间不得晚于当前时间")
+        if approved_at > effective_from:
+            raise ValueError("风险政策审批时间不得晚于生效时间")
+        if any(state != "approved" for state in states.values()):
+            raise ValueError("仍有未批准参数，整份政策不得标记为approved")
+        if effective_from > current:
             raise ValueError("风险政策尚未到生效时间")
     elif stage in {AuthorizationStage.MANUAL_LIVE, AuthorizationStage.GUARDED_AUTO}:
         raise ValueError("未正式批准的风险政策不得用于任何实盘阶段")
