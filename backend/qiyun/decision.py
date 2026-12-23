@@ -2,11 +2,23 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Sequence
+from decimal import Decimal
+from math import isfinite
+from numbers import Real
+from typing import Mapping, Sequence
 
 from .models import Account, AuthorizationStage, Quote, RiskConfig
 from .risk import RiskEngine
 from .strategy import StrategyInputError, StrategyPlan, build_plan
+
+
+def _finite_number(value: object) -> bool:
+    if not isinstance(value, (Real, Decimal)) or isinstance(value, bool):
+        return False
+    try:
+        return isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 @dataclass(frozen=True)
@@ -20,21 +32,56 @@ class MarketState:
     risk_multiplier: float
     reasons: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        values = (
+            self.benchmark_close, self.sma20, self.sma60, self.return20,
+            self.volatility20, self.risk_multiplier,
+        )
+        if not all(_finite_number(value) for value in values):
+            raise ValueError("市场状态包含非有限数值")
+        numeric_values = tuple(float(value) for value in values)
+        if (not isinstance(self.label, str) or not self.label
+                or not isinstance(self.reasons, (tuple, list))
+                or any(not isinstance(reason, str) for reason in self.reasons)):
+            raise ValueError("市场状态标签或说明无效")
+        benchmark_close, sma20, sma60, return20, volatility20, risk_multiplier = numeric_values
+        if (benchmark_close <= 0 or sma20 <= 0 or sma60 <= 0
+                or return20 < -1 or volatility20 < 0 or not 0 <= risk_multiplier <= 1):
+            raise ValueError("市场状态指标超出有效范围")
+        for field_name, value in zip(
+                ("benchmark_close", "sma20", "sma60", "return20", "volatility20", "risk_multiplier"),
+                numeric_values):
+            object.__setattr__(self, field_name, value)
+        object.__setattr__(self, "reasons", tuple(self.reasons))
+
 
 def classify_market(bars: Sequence[dict]) -> MarketState:
     """Simple transparent benchmark regime proxy; not a substitute for breadth/flow."""
-    if len(bars) < 61:
+    if (not isinstance(bars, Sequence) or isinstance(bars, (str, bytes))
+            or len(bars) < 61):
         raise ValueError("市场状态识别至少需要61根按时间升序排列的基准日K")
-    closes = [float(x["close"]) for x in bars]
-    if any(x <= 0 for x in closes):
-        raise ValueError("基准收盘价必须为正数")
-    last = closes[-1]
-    sma20 = sum(closes[-20:]) / 20
-    sma60 = sum(closes[-60:]) / 60
-    ret20 = last / closes[-21] - 1
-    daily_returns = [closes[i] / closes[i-1] - 1 for i in range(len(closes)-20, len(closes))]
-    mean = sum(daily_returns) / len(daily_returns)
-    vol = (sum((x-mean)**2 for x in daily_returns) / len(daily_returns)) ** 0.5
+    closes = []
+    for row in bars:
+        if not isinstance(row, Mapping) or "close" not in row:
+            raise ValueError("基准K线缺少有效收盘价")
+        raw = row["close"]
+        if not _finite_number(raw):
+            raise ValueError("基准收盘价必须为有限正数")
+        closes.append(float(raw))
+    if any(not isfinite(x) or x <= 0 for x in closes):
+        raise ValueError("基准收盘价必须为有限正数")
+    try:
+        last = closes[-1]
+        sma20 = sum(closes[-20:]) / 20
+        sma60 = sum(closes[-60:]) / 60
+        ret20 = last / closes[-21] - 1
+        daily_returns = [closes[i] / closes[i-1] - 1 for i in range(len(closes)-20, len(closes))]
+        mean = sum(daily_returns) / len(daily_returns)
+        vol = (sum((x-mean)**2 for x in daily_returns) / len(daily_returns)) ** 0.5
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise ValueError("市场状态指标计算结果无效") from exc
+    if not all(isfinite(value) for value in (sma20, sma60, ret20, mean, vol)):
+        raise ValueError("市场状态指标计算结果无效")
     if last < sma20 and sma20 < sma60 and ret20 < 0:
         label, mult = "risk_off", 0.0
         reasons = ("基准指数低于20日均线", "20日均线低于60日均线", "近20日收益为负")
@@ -77,7 +124,22 @@ class DecisionPipeline:
             return UnifiedDecision(code, "REJECTED", state, plan, False, 0, msg)
         if stage == AuthorizationStage.GUARDED_AUTO:
             return deny("当前版本未实现自动执行授权，禁止进入自动交易阶段")
-        if quote.code != code or quote.price <= 0:
+        if not isinstance(stage, AuthorizationStage):
+            return deny("授权阶段无效")
+        if not isinstance(quote, Quote) or not isinstance(account, Account):
+            return deny("行情或账户对象类型无效")
+        if (not isinstance(now, datetime) or not isinstance(quote.timestamp, datetime)
+                or isinstance(max_quote_age_seconds, bool)
+                or not isinstance(max_quote_age_seconds, int)
+                or max_quote_age_seconds <= 0):
+            return deny("行情有效期或时间戳参数无效")
+        try:
+            valid_price = (isinstance(quote.price, (Real, Decimal))
+                           and not isinstance(quote.price, bool)
+                           and isfinite(float(quote.price)) and quote.price > 0)
+        except (TypeError, ValueError, OverflowError):
+            valid_price = False
+        if quote.code != code or not valid_price:
             return deny("证券代码或现价不匹配")
         if quote.delayed is not False:
             return deny("行情延迟状态未知或为延迟行情，拒绝形成交易候选")

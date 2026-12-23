@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timezone, timedelta
 from qiyun.models import Account, AuthorizationStage, Market, Position, Quote
-from qiyun.decision import DecisionPipeline, classify_market
+from qiyun.decision import DecisionPipeline, MarketState, classify_market
 
 
 def rising_bars(n=70, start=10.0, step=0.02):
@@ -22,6 +22,19 @@ class DecisionPipelineTests(unittest.TestCase):
         state=classify_market(rising_bars())
         self.assertEqual(state.label, "risk_on")
         self.assertEqual(state.risk_multiplier, 1.0)
+
+    def test_non_finite_benchmark_close_is_rejected(self):
+        bars=rising_bars()
+        bars[-1]["close"]=float("nan")
+        with self.assertRaisesRegex(ValueError, "有限正数"):
+            classify_market(bars)
+    def test_string_market_values_are_rejected(self):
+        bars=rising_bars()
+        bars[-1]["close"]="11.4"
+        with self.assertRaises(ValueError):
+            classify_market(bars)
+        with self.assertRaises(ValueError):
+            MarketState("neutral", "10", 10, 10, 0, 0, .5, ())
 
     def test_analysis_stage_never_returns_shares(self):
         result=self.pipeline.evaluate("600000", rising_bars(), rising_bars(), self.quote,

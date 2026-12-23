@@ -2,10 +2,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
+from math import isfinite
+from numbers import Real
 from typing import Mapping, Sequence
 
 from .models import Account, RiskConfig
 from .portfolio import CorrelationPair
+
+
+def _finite(value) -> bool:
+    if not isinstance(value, (Real, Decimal)) or isinstance(value, bool):
+        return False
+    try:
+        return isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 @dataclass(frozen=True)
@@ -47,17 +59,30 @@ def assess_portfolio_risk(
     high_correlation_threshold: float = 0.80,
 ) -> PortfolioRiskReport:
     """按账户总资产计算持仓、行业和相关性风险；未知行业不会被归入虚构行业。"""
-    cfg = config or RiskConfig()
-    if not 0 < max_sector_exposure <= 1:
+    cfg = RiskConfig() if config is None else config
+    if not isinstance(cfg, RiskConfig):
+        raise ValueError("风控配置类型无效")
+    if not _finite(max_sector_exposure) or not 0 < max_sector_exposure <= 1:
         raise ValueError("行业敞口上限必须在(0, 1]范围内")
-    if not -1 <= high_correlation_threshold <= 1:
+    if not _finite(high_correlation_threshold) or not -1 <= high_correlation_threshold <= 1:
         raise ValueError("相关性阈值必须在[-1, 1]范围内")
+    max_sector_exposure = float(max_sector_exposure)
+    high_correlation_threshold = float(high_correlation_threshold)
+    if not isinstance(account, Account):
+        return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (),
+                                   ("账户类型无效",))
+    if not isinstance(sector_by_code, Mapping):
+        return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (),
+                                   ("行业映射类型无效",))
+    if not isinstance(correlations, Sequence) or isinstance(correlations, (str, bytes)):
+        return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (),
+                                   ("相关性列表类型无效",))
 
     blockers: list[str] = []
     warnings: list[str] = []
-    if account.total_asset is None or account.total_asset <= 0:
+    if account.total_asset is None or not _finite(account.total_asset) or account.total_asset <= 0:
         blockers.append("总资产未知或非正数")
-    if account.cash is None or account.cash < 0:
+    if account.cash is None or not _finite(account.cash) or account.cash < 0:
         blockers.append("现金未知或为负数")
     if blockers:
         return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (), tuple(blockers))
@@ -74,16 +99,42 @@ def assess_portfolio_risk(
             blockers.append(f"持仓证券代码为空或重复：{p.code!r}")
             continue
         seen.add(p.code)
-        if p.shares <= 0 or p.market_price is None or p.market_price <= 0:
+        if (not _finite(p.shares) or not _finite(p.cost) or p.shares <= 0
+                or p.cost <= 0 or p.market_price is None
+                or not _finite(p.market_price) or p.market_price <= 0):
             blockers.append(f"持仓 {p.code} 股数或现价缺失/异常")
             continue
         values[p.code] = float(p.shares) * float(p.market_price)
+        if not _finite(values[p.code]):
+            blockers.append(f"持仓 {p.code} 市值计算结果无效")
+            del values[p.code]
+
+    valid_correlations: list[CorrelationPair] = []
+    for pair in correlations:
+        if (not isinstance(pair, CorrelationPair)
+                or not isinstance(pair.left, str) or not pair.left.strip()
+                or not isinstance(pair.right, str) or not pair.right.strip()
+                or pair.left == pair.right or not _finite(pair.correlation)
+                or not -1 <= float(pair.correlation) <= 1):
+            blockers.append("相关性数据无效")
+            continue
+        valid_correlations.append(pair)
 
     market_value = sum(values.values())
-    if account.cash + market_value > total * 1.05:
+    asset_value = account.cash + market_value
+    if (not _finite(market_value) or not _finite(asset_value)
+            or not _finite(total * 0.05)):
+        blockers.append("组合市值或资产口径计算结果无效")
+        return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (),
+                                   tuple(blockers))
+    if asset_value - total > total * 0.05:
         blockers.append("现金与持仓市值之和明显超过总资产，疑似口径冲突")
     exposure = market_value / total
     cash_weight = account.cash / total
+    if not _finite(exposure) or not _finite(cash_weight):
+        blockers.append("组合敞口或现金权重计算结果无效")
+        return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (),
+                                   tuple(blockers))
     if exposure > cfg.max_total_exposure + 1e-12:
         blockers.append(f"组合总敞口 {exposure:.1%} 超过上限 {cfg.max_total_exposure:.1%}")
 
@@ -91,7 +142,14 @@ def assess_portfolio_risk(
         PositionExposure(code, round(value, 2), round(value / total, 6))
         for code, value in sorted(values.items(), key=lambda item: item[1], reverse=True)
     )
-    hhi = sum((value / total) ** 2 for value in values.values()) if values else 0.0
+    try:
+        hhi = sum((value / total) ** 2 for value in values.values()) if values else 0.0
+    except OverflowError:
+        hhi = float("inf")
+    if not _finite(hhi):
+        blockers.append("持仓集中度计算结果无效")
+        return PortfolioRiskReport(False, False, None, None, (), (), None, (), (), (),
+                                   tuple(blockers))
 
     sector_values: dict[str, float] = {}
     sector_symbols: dict[str, list[str]] = {}
@@ -116,7 +174,7 @@ def assess_portfolio_risk(
         warnings.append("部分持仓缺少可信行业分类，行业集中度统计不完整")
 
     high_pairs = tuple(sorted(
-        (pair for pair in correlations if pair.correlation >= high_correlation_threshold
+        (pair for pair in valid_correlations if pair.correlation >= high_correlation_threshold
          and pair.left in values and pair.right in values),
         key=lambda pair: pair.correlation, reverse=True,
     ))
