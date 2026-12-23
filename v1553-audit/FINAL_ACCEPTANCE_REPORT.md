@@ -373,3 +373,10 @@ Latest tested branch head: `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`.
 - Runner quiescence proof and family attestation changes remain included: independent signed zero-active-run barrier, exact sealed inventory binding, 15-minute maximum validity, and barrier digest bound into the family signature.
 
 This is a test-fixture correction plus exact-head revalidation; it does not relax the queue's default recorder requirement or any production safety boundary.
+
+## 2026-12-24 Unified-ledger database identity hardening
+
+- Source commit `3ba8d98d8e5efd056c6e59d4cf0f37ecb6ca6233`: `UnifiedFillCoordinator` now rejects `:memory:` / per-connection in-memory database configurations and canonicalizes the supplied persistent SQLite path before constructing budget, order and accounting ledgers. This closes a configuration that could not satisfy the documented shared-database transaction invariant.
+- Test commit `3eef74acf16ff9982305a0274ed2ed8d114ed463`: added tests proving memory databases fail closed and all child ledgers receive the same canonical database path.
+- Exact tested head `679a4b937579a324642436c989d28d5fb60a61d2`: push and PR security/acceptance passed **956 backend tests**; push and PR archive validation passed. Existing runner-quiescence hardening is included.
+- Scope boundary: this hardens the existing PAPER unified-fill transaction's database identity only. It does not implement the disabled reconciliation recovery commit coordinator, does not create or consume recovery receipts/nonces for missing fills, and does not authorize quarantine resolution or account unlock. Cross-host HA/fencing and independent full-account review remain open.
