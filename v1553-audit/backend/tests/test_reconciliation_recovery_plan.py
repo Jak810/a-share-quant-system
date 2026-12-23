@@ -265,6 +265,8 @@ class RecoveryPlanTests(unittest.TestCase):
         plan = self.plan()
         with self.assertRaises(TypeError):
             plan.ledger_impact_preview["would_unlock_account"] = True
+        with self.assertRaises(TypeError):
+            plan.ledger_impact_preview["ledger_counts"]["fills"] = 999
 
     def test_read_only_plan_does_not_consume_nonce_but_detects_replay(self):
         first = self.plan()
