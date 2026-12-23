@@ -73,3 +73,19 @@ Exact-head verification:
 - Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
 
 This strengthens local SQLite append-only enforcement but does not prove that an upstream runner submitted every experiment. External signer/key lifecycle, runner integration, independent inventory completeness audit and multi-host HA/fencing remain outstanding.
+
+
+## 2026-12-24 — Research experiment inventory bridge acceptance
+
+Source head: `076c0d64d792381a1cab3a01ed5bfcb84388e590`.
+
+- Added `ResearchExperimentRecorder` to mirror algorithm research experiment records into the append-only experiment-family inventory, including SUCCEEDED, FAILED, ABANDONED and EXCLUDED outcomes.
+- Inventory mirror failures are explicit and retryable by the same experiment ID; family sealing/attestation must not proceed until the mirror is complete.
+- Added six regression tests, including concurrent duplicate submissions across both registries, retry after mirror outage, conflicting retry, failed/abandoned outcomes and timestamp/outcome validation.
+- Push security/acceptance #51379952908: SUCCESS — **890 backend tests passed**.
+- PR security/acceptance #51379972020: SUCCESS — **890 backend tests passed**.
+- Push archive validation #51379953082: SUCCESS.
+- PR archive validation #51379972031: SUCCESS.
+- Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
+
+Scope limitation: algorithm registry and inventory remain separate SQLite stores; this adapter is not a cross-database atomic transaction and only mirrors callers that use it. It does not certify upstream runner/search-branch completeness. Mandatory runner integration, complete lifecycle capture, independent inventory audit, governed signing keys and multi-host HA/fencing remain open. This does not grant strategy execution authority.
