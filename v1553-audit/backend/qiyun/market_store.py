@@ -22,10 +22,17 @@ class BarRequest:
     adjustment_basis: str = "raw"
 
     def __post_init__(self) -> None:
-        if not self.codes or any(not c.strip() for c in self.codes):
-            raise ValueError("证券代码列表不能为空")
+        import re
+        if (not isinstance(self.codes, tuple) or not self.codes
+                or any(not isinstance(code, str) or not code
+                       or code != code.strip() or len(code) > 32
+                       or re.fullmatch(r"[A-Za-z0-9._-]+", code) is None
+                       for code in self.codes)):
+            raise ValueError("证券代码列表必须为规范化非空标识元组")
         if len(set(self.codes)) != len(self.codes):
             raise ValueError("证券代码列表不能重复")
+        if type(self.start) is not date or type(self.end) is not date:
+            raise ValueError("行情请求起止日期必须为date，不得传入datetime")
         if self.end < self.start:
             raise ValueError("结束日期不能早于开始日期")
         if self.adjustment_basis not in {"raw", "forward", "backward"}:
@@ -163,20 +170,35 @@ class SQLiteMarketStore:
 
 def sync_provider(provider: MarketDataProvider, request: BarRequest,
                   store: SQLiteMarketStore) -> SyncReport:
-    if not provider.provider_id.strip():
-        raise ValueError("供应商标识不能为空")
+    provider_id = getattr(provider, "provider_id", None)
+    if (not isinstance(provider_id, str) or not provider_id
+            or provider_id != provider_id.strip() or len(provider_id) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in provider_id)):
+        raise ValueError("供应商标识必须为规范化非空字符串")
     bars = tuple(provider.fetch_bars(request))
     if not bars:
         raise ValueError("供应商未返回行情数据")
-    if any(b.source != provider.provider_id for b in bars):
+    if any(not isinstance(bar, OHLCVBar) for bar in bars):
+        raise TypeError("供应商必须返回OHLCVBar序列")
+    keys = [(bar.code, bar.timestamp) for bar in bars]
+    if len(set(keys)) != len(keys):
+        raise ValueError("供应商返回重复证券与时间记录")
+    if any(bar.source != provider_id for bar in bars):
         raise ValueError("行情来源与供应商标识不一致")
-    if any(b.code not in request.codes or not (request.start <= b.timestamp.date() <= request.end)
-           or b.adjustment_basis != request.adjustment_basis for b in bars):
+    if any(bar.code not in request.codes
+           or not (request.start <= bar.timestamp.date() <= request.end)
+           or bar.adjustment_basis != request.adjustment_basis for bar in bars):
         raise ValueError("供应商返回了请求范围之外或复权口径不符的数据")
+    received_codes = {bar.code for bar in bars}
+    missing_codes = tuple(sorted(set(request.codes) - received_codes))
+    if missing_codes:
+        raise ValueError("供应商未覆盖全部请求证券:" + ",".join(missing_codes))
     import hashlib
-    canonical = "\n".join("|".join(map(str, store._bar_values(b, "")[:-1])) for b in sorted(bars, key=lambda x:(x.timestamp,x.code)))
+    ordered = tuple(sorted(bars, key=lambda bar: (bar.timestamp, bar.code)))
+    canonical = "\n".join(
+        "|".join(map(str, store._bar_values(bar, "")[:-1])) for bar in ordered
+    )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    batch = DataBatch(tuple(sorted(bars,key=lambda x:(x.timestamp,x.code))), provider.provider_id,
-                      digest, len(bars), request.adjustment_basis)
+    batch = DataBatch(ordered, provider_id, digest, len(ordered), request.adjustment_basis)
     inserted, unchanged = store.write_batch(batch)
-    return SyncReport(provider.provider_id, len(request.codes), len(bars), inserted, unchanged, digest)
+    return SyncReport(provider_id, len(request.codes), len(ordered), inserted, unchanged, digest)
