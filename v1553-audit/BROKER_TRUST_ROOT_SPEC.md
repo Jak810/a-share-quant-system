@@ -184,3 +184,8 @@ This local SQLite mechanism is single-host containment only. It does not replace
 ### Repeated late-report idempotency
 
 Quarantined FILLS reports participate in the source-sequence monotonicity fence. A later distinct report may be retained as additional quarantine evidence only when its source sequence is strictly newer. Repeated containment must not multiply the same order's risk reserve: compare the target uncommitted reservation remainder with the reservation's already-held remainder and add only the positive shortfall to ACCOUNT, ASSET and STRATEGY budgets. The quarantine record and append-only event must preserve each report identity, while the reserve re-hold remains idempotent per order. A duplicate or non-monotonic report is quarantined/fenced without creating another reserve charge. Regression tests must cover two unique late reports, duplicate source sequence, and replay of the same report identity.
+
+
+### Recovery implementation gate
+
+The current `ReconciliationOnlyImporter` is an intentionally disabled contract scaffold. It rejects all write attempts and is not an operational late-fill recovery path. A broker-reported late fill that remains quarantined must cause the full-account reconciliation result to remain MISMATCH until an independently reviewed coordinator can safely apply the evidence to orders, fills, cash, positions, lots, fees and every hierarchical budget tier in one fenced transaction. The separate two-person unlock is permitted only after the reconciliation engine records a fresh PASS bound to the unchanged local-ledger fingerprint and revalidates all four report sources and current trust at final approval. Do not unlock around an unresolved quarantine or UNKNOWN reservation.
