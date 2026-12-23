@@ -12,7 +12,7 @@ from datetime import datetime
 from hashlib import sha256
 import json
 import sqlite3
-from typing import Mapping
+from typing import Callable, Mapping
 
 from .algorithm_research import AlgorithmResearchRegistry
 from .experiment_registry import (
@@ -119,6 +119,80 @@ class ResearchExperimentRecorder:
         except Exception as exc:
             raise ExperimentInventorySyncError(experiment_id) from exc
         return candidate
+
+
+    def run_experiment(
+        self,
+        candidate_id: str,
+        *,
+        execute: Callable[[], Mapping],
+        clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+        family_id: str,
+        experiment_id: str,
+        dataset_sha256: str,
+        dataset_cutoff: datetime,
+        config_sha256: str,
+        artifact_sha256: str,
+        created_by: str,
+    ):
+        """Execute one research trial and record success/failure before returning.
+
+        Exceptions from the experiment body are re-raised after a FAILED record
+        is mirrored. The exception message itself is not persisted; only its
+        type and SHA-256 digest are recorded as failure evidence.
+        """
+        if not callable(execute) or not callable(clock):
+            raise TypeError("execute和clock必须可调用")
+        started_at = clock()
+        if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
+            raise ValueError("runner开始时间必须为带时区datetime")
+        try:
+            result = execute()
+        except Exception as exc:
+            finished_at = clock()
+            if not isinstance(finished_at, datetime) or finished_at.tzinfo is None or finished_at.utcoffset() is None:
+                raise ValueError("runner结束时间必须为带时区datetime") from exc
+            failure_material = f"{type(exc).__name__}:{exc}".encode("utf-8", errors="replace")
+            self.record_completed(
+                candidate_id, family_id=family_id, experiment_id=experiment_id,
+                dataset_sha256=dataset_sha256, dataset_cutoff=dataset_cutoff,
+                config_sha256=config_sha256,
+                result={
+                    "failure_type": type(exc).__name__,
+                    "failure_sha256": sha256(failure_material).hexdigest(),
+                },
+                outcome="FAILED", artifact_sha256=artifact_sha256,
+                created_by=created_by, started_at=started_at,
+                finished_at=finished_at,
+            )
+            raise
+        finished_at = clock()
+        if not isinstance(finished_at, datetime) or finished_at.tzinfo is None or finished_at.utcoffset() is None:
+            raise ValueError("runner结束时间必须为带时区datetime")
+        if not isinstance(result, Mapping):
+            failure_material = b"runner returned a non-mapping result"
+            self.record_completed(
+                candidate_id, family_id=family_id, experiment_id=experiment_id,
+                dataset_sha256=dataset_sha256, dataset_cutoff=dataset_cutoff,
+                config_sha256=config_sha256,
+                result={
+                    "failure_type": "InvalidResult",
+                    "failure_sha256": sha256(failure_material).hexdigest(),
+                },
+                outcome="FAILED", artifact_sha256=artifact_sha256,
+                created_by=created_by, started_at=started_at,
+                finished_at=finished_at,
+            )
+            raise TypeError("实验执行结果必须为映射；失败结果已登记")
+        self.record_completed(
+            candidate_id, family_id=family_id, experiment_id=experiment_id,
+            dataset_sha256=dataset_sha256, dataset_cutoff=dataset_cutoff,
+            config_sha256=config_sha256, result=result,
+            outcome="SUCCEEDED", artifact_sha256=artifact_sha256,
+            created_by=created_by, started_at=started_at,
+            finished_at=finished_at,
+        )
+        return result
 
     def verify_family_inventory_parity(self, family_id: str) -> int:
         """Point-in-time parity check; it does not seal or attest the family.
