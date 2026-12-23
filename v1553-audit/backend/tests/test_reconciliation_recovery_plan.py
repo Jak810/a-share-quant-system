@@ -73,6 +73,13 @@ class RecoveryPlanTests(unittest.TestCase):
             self.quarantine_id = db.execute(
                 "SELECT quarantine_id FROM execution_report_quarantine"
             ).fetchone()[0]
+        baseline = prepare_recovery_plan(
+            database=self.database, quarantine_id=self.quarantine_id,
+            scope=self.scope(), authorization_envelope=None,
+            authorization_verifier=None, broker_snapshot=self.snapshot(),
+            snapshot_verifier=AcceptSnapshot(), now=NOW,
+        )
+        self.recovery_scope_digest = baseline.authorization_scope_digest
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -97,6 +104,7 @@ class RecoveryPlanTests(unittest.TestCase):
             not_before="2026-12-23T09:00:00Z",
             expires_at="2026-12-23T11:00:00Z", nonce="approval-nonce-1",
             approver_ids=("alice", "bob"), signature=b"approved-test",
+            recovery_plan_digest=self.recovery_scope_digest,
         )
 
     def snapshot(self, **overrides):
@@ -168,6 +176,7 @@ class RecoveryPlanTests(unittest.TestCase):
 
     def test_tampered_raw_payload_is_blocked(self):
         with self.coordinator._session() as db:
+            db.execute("DROP TRIGGER execution_report_quarantine_no_update")
             db.execute(
                 "UPDATE execution_report_quarantine SET evidence_payload=? WHERE quarantine_id=?",
                 (b'{"tampered":true}', self.quarantine_id),
@@ -214,6 +223,20 @@ class RecoveryPlanTests(unittest.TestCase):
             ).fetchone()[0], before_locks)
         self.assertFalse(plan.ledger_impact_preview["ledger_writes_performed"])
         self.assertFalse(plan.ledger_impact_preview["would_unlock_account"])
+
+    def test_authorization_is_bound_to_exact_plan_digest(self):
+        envelope = self.authorization()
+        wrong = type(envelope)(
+            **(envelope.__dict__ | {"recovery_plan_digest": "f" * 64})
+        )
+        plan = self.plan(authorization_envelope=wrong)
+        self.assertTrue(any("计划摘要" in item for item in plan.blockers))
+        self.assertIsNone(plan.authorization_digest)
+
+    def test_preview_is_immutable(self):
+        plan = self.plan()
+        with self.assertRaises(TypeError):
+            plan.ledger_impact_preview["would_unlock_account"] = True
 
     def test_unknown_quarantine_id_is_not_guessed(self):
         with self.assertRaises(KeyError):
