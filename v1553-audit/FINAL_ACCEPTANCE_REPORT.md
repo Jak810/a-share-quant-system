@@ -362,3 +362,14 @@ The barrier proves only what the trusted runner controller attests about its reg
 - 回归测试覆盖无验证器拒绝接管、非字面值`False`拒绝接管、确认停止后允许接管，以及原Worker仍运行时拒绝抢占。
 - 精确提交`10a89dd0dc7b2bd42ecd92c0931457768ce7631f`：Push/PR安全验收均通过，后端**954项测试通过**；Push/PR归档验证均通过；依赖一致性、pip-audit、compileall、生产wheel构建及72项wheel内容验证通过。
 - 限制：验证器必须由部署环境提供可信、独立的Worker/租约状态权威；当前仓库不提供跨主机进程终止或HA fencing 服务。SQLite单机边界不变，不能据此宣称exactly-once或生产级多主机恢复。PR #2仍Draft/Open/unmerged；实盘交易与对账恢复导入器保持关闭。
+
+
+## 2026-12-24 — Final queue test correction and exact-head revalidation
+
+Latest tested branch head: `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`.
+
+- Corrected two legacy queue tests to configure explicit untracked compatibility mode on the queue instance, rather than passing a constructor option to `run_one`. Runtime default remains recorder-required and fail-closed.
+- Exact-head push and PR security/acceptance both passed **954 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+- Runner quiescence proof and family attestation changes remain included: independent signed zero-active-run barrier, exact sealed inventory binding, 15-minute maximum validity, and barrier digest bound into the family signature.
+
+This is a test-fixture correction plus exact-head revalidation; it does not relax the queue's default recorder requirement or any production safety boundary.
