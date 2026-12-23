@@ -214,8 +214,8 @@ class ReconciliationSecurityTests(unittest.TestCase):
             expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
             now=datetime(2026, 6, 1, tzinfo=timezone.utc),
         )
-        for field, value in (("namespace", " broker:acct"), ("namespace", "broker:acct\\n"),
-                             ("nonce", " nonce-1"), ("nonce", "nonce-1\\x00")):
+        for field, value in (("namespace", " broker:acct"), ("namespace", "broker:acct\n"),
+                             ("nonce", " nonce-1"), ("nonce", "nonce-1\x00")):
             args = dict(base, namespace="broker:acct", nonce="nonce-1")
             args[field] = value
             with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, "规范化"):
