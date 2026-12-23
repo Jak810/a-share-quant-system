@@ -21,7 +21,18 @@ The current regression suite exercises these invariants:
 
 All verifiers in these tests are synthetic fixtures. They are not broker keys, production identity providers, or evidence of a real broker protocol.
 
-## 2. Transaction fault injection
+## 2. Execution-report evidence canonicalization
+
+The execution-report evidence contract additionally verifies:
+- timestamps with different timezone offsets but the same instant produce the same canonical UTC digest;
+- persisted execution evidence timestamps are normalized to UTC;
+- verifier acceptance requires the literal boolean `True` (truthy integers/objects are rejected);
+- verifier exceptions fail closed;
+- naive execution timestamps are rejected before invoking the verifier.
+
+These tests validate canonicalization and the injected verifier boundary only. Synthetic verifiers do not establish broker identity, signature trust roots, or production evidence authenticity.
+
+## 3. Transaction fault injection
 
 The terminal-report posting transaction is tested with failures injected at two separate write points:
 
@@ -38,7 +49,7 @@ For each injected failure, assertions require rollback of:
 
 These tests validate the local SQLite transaction boundary only. They do not prove distributed transaction semantics, multi-host serialization, or crash recovery on a production database.
 
-## 3. Reconciliation authorization envelope — structural checks only
+## 4. Reconciliation authorization envelope — structural checks only
 
 The disabled reconciliation importer scaffold has tests for:
 - exact environment, broker, account, order, evidence digest and stream binding;
@@ -51,7 +62,7 @@ The disabled reconciliation importer scaffold has tests for:
 
 The envelope validator is not a cryptographic verifier. It does not authenticate the signature, establish approver identity, consume a nonce in durable storage, validate broker epoch authority, or authorize a ledger write. The importer remains permanently disabled in this release and rejects every import and unlock attempt.
 
-## 4. Remaining acceptance gates
+## 5. Remaining acceptance gates
 
 Before production use, separate implementation and independent acceptance are still required for:
 - broker-native signed evidence and production trust roots;
