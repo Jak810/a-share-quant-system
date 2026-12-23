@@ -1080,6 +1080,10 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             fees="5", executed_at=self.when, cumulative=100,
             fill_id="verified-late-fill-after-cancel-2", sequence=2,
         )
+        second_report = ExecutionReport(**(
+            second_report.__dict__ | {"signed_envelope": b"broker-signed-late-fill-envelope"}
+        ))
+        self.c.execution_report_verifier = AcceptTestExecutionReportWithReceipt()
         with self.assertRaisesRegex(RuntimeError, "等待独立对账"):
             self.post(
                 fill_id="verified-late-fill-after-cancel-2",
@@ -1121,7 +1125,11 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             self.assertEqual(preserved["evidence_payload"], expected_payload)
             self.assertEqual(preserved["evidence_payload_sha256"], hashlib.sha256(expected_payload).hexdigest())
             self.assertEqual(preserved["report_sha256"], hashlib.sha256(expected_payload).hexdigest())
-            self.assertIsNone(preserved["signed_envelope"])
+            self.assertEqual(preserved["signed_envelope"], b"broker-signed-late-fill-envelope")
+            self.assertEqual(
+                preserved["signed_envelope_sha256"],
+                hashlib.sha256(b"broker-signed-late-fill-envelope").hexdigest(),
+            )
             self.assertEqual(db.execute(
                 "SELECT COUNT(*) FROM budget_events WHERE event_type='LATE_FILL_QUARANTINE_RISK_REHELD'"
             ).fetchone()[0], 1)
