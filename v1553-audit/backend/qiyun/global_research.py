@@ -357,6 +357,12 @@ class ResearchExperimentQueue:
                     dataset_sha256=ds.content_sha256, dataset_cutoff=ds.cutoff,
                     config_sha256=row["config_sha256"],
                     artifact_sha256=candidate.code_sha256, created_by=worker,
+                    execution_context={
+                        "queue_job_id": row["job_id"],
+                        "worker_id": worker,
+                        "lease_token_sha256": sha256(lease_token.encode()).hexdigest(),
+                        "lease_until": lease_until,
+                    },
                 )
             else:
                 result = execute_validated()
