@@ -475,3 +475,18 @@ SQLite read-only file URIs now use path-aware percent-encoding, and backup page/
 At source head `b84247add4c30d59375ddd479015b96cf09b43f0`, 821 backend tests passed; archive validation, compileall, wheel build/content checks, dependency consistency and pip-audit passed in both push and PR workflows.
 
 This is generic trust-contract and local database-recovery hardening only. It does not establish a broker connection, authenticate a production trust registry, provide production key lifecycle, or enable the reconciliation importer.
+
+
+## Additional SQLite recovery and broker-trust boundary hardening — 2026-12-23
+
+At source head `b84247add4c30d59375ddd479015b96cf09b43f0`, the non-broker recovery surface received further defensive checks:
+
+- SQLite read-only file URIs are generated with proper URI encoding to handle reserved filename characters.
+- Backup page count is a positive integer and sleep interval is a finite non-negative real; bool, string, negative, non-finite and oversized values fail before filesystem work.
+- Directory fsync failures are surfaced after atomic publication on platforms that support directory fsync, rather than being silently ignored.
+- Broker-signed envelope identifiers and timestamps, as well as durable nonce namespace/value fields, reject padding and ASCII control characters.
+- Four new regression tests cover URI-significant filenames, parameter boundaries and canonical trust/nonce identifiers.
+
+All four current-head push and PR workflows passed: security/acceptance #51348314670 and #51348321754; archive validation #51348314692 and #51348321673. The complete backend suite passed **821 tests**. Python compileall, dependency consistency, pip-audit, production wheel build and wheel-content validation passed; no known vulnerabilities were found.
+
+**Scope boundary:** These changes harden local PAPER/reference recovery and the shape of future trust-boundary inputs. They do not supply production KMS/HSM, authenticated identity, WORM storage, broker trust registry, multi-host fencing or an operational missing-fill recovery coordinator. The importer remains disabled; UNKNOWN reservations and quarantine remain locked until an independently reviewed coordinator and production controls exist.
