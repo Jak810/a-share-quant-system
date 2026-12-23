@@ -364,10 +364,21 @@ class AlgorithmResearchRegistry:
                 db.rollback(); raise PermissionError("批准时独立证据复核异常，验证失败关闭") from exc
             if approval_verified is not True:
                 db.rollback(); raise PermissionError("批准时独立证据复核未通过，禁止人工批准")
-            if actor in {row["discovered_by"]}:
-                db.rollback(); raise PermissionError("发现者不能单独批准自己的算法候选")
-            if actor == db.execute("SELECT validated_by FROM algorithm_validations WHERE candidate_id=? ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()[0]:
-                db.rollback(); raise PermissionError("验证者不能单独批准自己验证的算法候选")
+            # Approval must be independent from every actor who performed
+            # substantive research work on this candidate, not only its
+            # discoverer and validator. Actor strings are audit labels, not
+            # authenticated identities; production IAM remains a separate gate.
+            prior_research_actors = {
+                item[0] for item in db.execute(
+                    "SELECT DISTINCT actor_id FROM algorithm_events "
+                    "WHERE candidate_id=? AND event_type IN "
+                    "('CANDIDATE_REGISTERED','IMPLEMENTATION_RECORDED','EXPERIMENT_RECORDED','VALIDATION_PASSED')",
+                    (cid,)
+                ).fetchall()
+            }
+            if actor in prior_research_actors:
+                db.rollback()
+                raise PermissionError("研究参与者不得批准自己参与研究的算法候选，必须由独立审批人批准")
             approval_evidence_hash = sha256(f"{cid}|{row['code_sha256']}|{row['validation_sha256']}|{actor}|{why}".encode()).hexdigest()
             db.execute("INSERT INTO algorithm_approvals(candidate_id,approver_id,decision,rationale,evidence_sha256,created_at) VALUES(?,?,?,?,?,?)",
                        (cid, actor, "APPROVE", why, approval_evidence_hash, now))
