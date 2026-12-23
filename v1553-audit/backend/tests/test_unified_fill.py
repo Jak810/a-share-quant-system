@@ -140,7 +140,71 @@ def _multiprocess_terminal_report_worker(database, order_id, barrier, queue):
         queue.put(("terminal_error", type(exc).__name__, str(exc)))
 
 
+def _unified_schema_init_worker(database, barrier, queue):
+    try:
+        barrier.wait(timeout=20)
+        coordinator = UnifiedFillCoordinator(
+            database, risk_revaluation_service=make_service(),
+            fill_snapshot_verifier=AcceptTestSnapshot(),
+            execution_report_verifier=AcceptTestExecutionReport(), timeout=30,
+        )
+        with coordinator._session() as db:
+            tables = {row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            triggers = {row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )}
+        expected_tables = {
+            "unified_fill_commits", "risk_control_locks", "risk_control_events",
+            "fill_snapshot_nonces", "fill_portfolio_risk_evidence",
+            "execution_report_evidence", "execution_report_quarantine",
+            "budget_limits", "lifecycle_orders", "accounting_accounts",
+        }
+        expected_triggers = {
+            "risk_control_events_no_update", "risk_control_events_no_delete",
+            "fill_snapshot_nonces_no_update", "fill_snapshot_nonces_no_delete",
+            "fill_portfolio_risk_evidence_no_update",
+            "fill_portfolio_risk_evidence_no_delete",
+            "execution_report_evidence_no_update",
+            "execution_report_evidence_no_delete",
+            "execution_report_quarantine_no_update",
+            "execution_report_quarantine_no_delete",
+            "unified_fill_commits_no_update", "unified_fill_commits_no_delete",
+        }
+        if not expected_tables.issubset(tables) or not expected_triggers.issubset(triggers):
+            raise AssertionError("统一成交账本schema或不可变触发器缺失")
+        queue.put(("ok",))
+    except Exception as exc:
+        queue.put(("error", type(exc).__name__, str(exc)))
+
+
 class UnifiedFillCoordinatorTests(unittest.TestCase):
+
+    def test_concurrent_fresh_database_unified_schema_initialization(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = str(Path(tmp) / "fresh-unified.sqlite3")
+            ctx = multiprocessing.get_context("fork")
+            workers = 8
+            barrier = ctx.Barrier(workers)
+            queue = ctx.Queue()
+            processes = [
+                ctx.Process(target=_unified_schema_init_worker,
+                            args=(database, barrier, queue))
+                for _ in range(workers)
+            ]
+            for process in processes:
+                process.start()
+            results = [queue.get(timeout=60) for _ in processes]
+            for process in processes:
+                process.join(timeout=60)
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+                    self.fail("并发统一成交schema初始化进程未能退出")
+                self.assertEqual(process.exitcode, 0)
+            self.assertEqual(results, [("ok",)] * workers)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = str(Path(self.tmp.name) / 'all.sqlite3')
