@@ -208,10 +208,12 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
 
 
     def test_scope_rejects_noncanonical_stream_epoch(self):
-        for value in ("-1", "+1", "01", "epoch-1", "", "１"):
+        for value in ("-1", "+1", "01", "epoch-1", "１"):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "规范的非负十进制"):
                     valid_scope(stream_epoch=value)
+        with self.assertRaisesRegex(ValueError, "非空字符串"):
+            valid_scope(stream_epoch="")
         self.assertEqual(valid_scope(stream_epoch="0").stream_epoch, "0")
 
 
