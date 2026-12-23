@@ -369,6 +369,10 @@ class ResearchExperimentQueue:
             raise PermissionError(
                 "研究队列默认要求ResearchExperimentRecorder；未登记到实验族库存的运行不得执行"
             )
+        if experiment_recorder is not None:
+            from .research_experiment_pipeline import ResearchExperimentRecorder
+            if not isinstance(experiment_recorder, ResearchExperimentRecorder):
+                raise TypeError("experiment_recorder必须为ResearchExperimentRecorder实例")
         from datetime import timedelta
         lease_until = _aware(now + timedelta(seconds=lease_seconds), "lease_until")
         lease_token = secrets.token_hex(32)
@@ -453,10 +457,8 @@ class ResearchExperimentQueue:
                 return bound_result
 
             if experiment_recorder is not None:
-                run_method = getattr(experiment_recorder, "run_experiment", None)
-                algorithm_registry = getattr(experiment_recorder, "algorithm_registry", None)
-                if not callable(run_method) or algorithm_registry is None:
-                    raise TypeError("experiment_recorder必须为ResearchExperimentRecorder兼容实例")
+                run_method = experiment_recorder.run_experiment
+                algorithm_registry = experiment_recorder.algorithm_registry
                 candidate = algorithm_registry.get(row["candidate_id"])
                 if not isinstance(candidate.code_sha256, str) or not candidate.code_sha256:
                     raise ValueError("研究候选缺少已登记代码摘要，禁止登记实验")
