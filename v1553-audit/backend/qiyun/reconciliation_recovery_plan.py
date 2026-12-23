@@ -133,6 +133,7 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
         ("accounting_accounts", "account_id"),
         ("accounting_lots", "account_id"),
         ("accounting_fills", "account_id"),
+    ("accounting_events", "account_id"),
         ("lifecycle_orders", "account_id"),
         ("lifecycle_fills", "order_id"),
         ("reservations", "account_id"),
@@ -198,7 +199,155 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
             key=_canonical_json,
         )
         counts[table] = len(rows)
+
     return _sha256(_canonical_json(material)), counts, tuple(schema_blockers)
+
+
+def _cross_ledger_audit(
+    db: sqlite3.Connection, account_id: str,
+) -> tuple[tuple[str, ...], dict | None]:
+    """Read-only reconciliation of fill, order, budget and accounting books."""
+    issues: list[str] = []
+    account = db.execute(
+        "SELECT initial_cash,cash FROM accounting_accounts WHERE account_id=?",
+        (account_id,),
+    ).fetchone()
+    if account is None:
+        return ("会计账户不存在，无法验证现金与持仓账本",), None
+
+    accounting = {
+        row["fill_id"]: row for row in db.execute(
+            "SELECT fill_id,instrument,side,quantity,price,fees,payload_sha256 "
+            "FROM accounting_fills WHERE account_id=?", (account_id,)
+        ).fetchall()
+    }
+    lifecycle_rows = db.execute(
+        "SELECT lf.fill_id,lf.quantity,lf.payload_sha256,lf.order_id,lo.filled_quantity "
+        "FROM lifecycle_fills lf JOIN lifecycle_orders lo ON lo.order_id=lf.order_id "
+        "WHERE lo.account_id=?", (account_id,)
+    ).fetchall()
+    lifecycle = {row["fill_id"]: row for row in lifecycle_rows}
+    risk_rows = db.execute(
+        "SELECT f.fill_id,f.payload_sha256,f.risk_amount,f.reservation_id "
+        "FROM fills f JOIN reservations r ON r.reservation_id=f.reservation_id "
+        "WHERE r.account_id=?", (account_id,)
+    ).fetchall()
+    risk_fills = {row["fill_id"]: row for row in risk_rows}
+    commits = {
+        row["fill_id"]: row for row in db.execute(
+            "SELECT c.fill_id,c.order_id,c.payload_sha256 "
+            "FROM unified_fill_commits c JOIN lifecycle_orders o ON o.order_id=c.order_id "
+            "WHERE o.account_id=?", (account_id,)
+        ).fetchall()
+    }
+
+    books = {
+        "会计": set(accounting),
+        "订单生命周期": set(lifecycle),
+        "风险预算": set(risk_fills),
+        "统一成交提交": set(commits),
+    }
+    expected_ids = set(accounting)
+    for name, ids in books.items():
+        if ids != expected_ids:
+            issues.append(
+                "跨账本成交ID不一致:" + name
+                + ":missing=" + str(len(expected_ids - ids))
+                + ",extra=" + str(len(ids - expected_ids))
+            )
+
+    for fill_id in sorted(expected_ids & set(lifecycle)):
+        if accounting[fill_id]["quantity"] != lifecycle[fill_id]["quantity"]:
+            issues.append("会计与订单生命周期成交数量不一致:" + fill_id)
+    for fill_id in sorted(expected_ids & set(commits) & set(lifecycle)):
+        if commits[fill_id]["order_id"] != lifecycle[fill_id]["order_id"]:
+            issues.append("统一提交与订单生命周期订单归属不一致:" + fill_id)
+
+    order_rows = db.execute(
+        "SELECT order_id,filled_quantity FROM lifecycle_orders WHERE account_id=?",
+        (account_id,),
+    ).fetchall()
+    for order in order_rows:
+        actual = sum(
+            row["quantity"] for row in lifecycle_rows
+            if row["order_id"] == order["order_id"]
+        )
+        if actual != order["filled_quantity"]:
+            issues.append("订单累计成交数量与成交明细不一致:" + order["order_id"])
+
+    reservations = db.execute(
+        "SELECT reservation_id,committed FROM reservations WHERE account_id=?",
+        (account_id,),
+    ).fetchall()
+    for reservation in reservations:
+        try:
+            recorded = Decimal(reservation["committed"])
+            calculated = sum(
+                (Decimal(row["risk_amount"]) for row in risk_rows
+                 if row["reservation_id"] == reservation["reservation_id"]),
+                Decimal("0"),
+            )
+            if not recorded.is_finite() or not calculated.is_finite() or recorded != calculated:
+                issues.append("预留账本已提交风险额与成交明细不一致:" + reservation["reservation_id"])
+        except Exception:
+            issues.append("预留账本提交风险额无效:" + reservation["reservation_id"])
+
+    event_rows = db.execute(
+        "SELECT fill_id,event_type FROM accounting_events "
+        "WHERE account_id=? AND event_type='UNIFIED_FILL_POSTED' AND fill_id IS NOT NULL",
+        (account_id,),
+    ).fetchall()
+    event_counts: dict[str, int] = {}
+    for event in event_rows:
+        event_counts[event["fill_id"]] = event_counts.get(event["fill_id"], 0) + 1
+    for fill_id in expected_ids:
+        if event_counts.get(fill_id, 0) != 1:
+            issues.append("会计成交缺少唯一不可变入账事件:" + fill_id)
+    if set(event_counts) - expected_ids:
+        issues.append("会计事件存在无对应成交的入账记录")
+
+    try:
+        initial_cash = Decimal(account["initial_cash"])
+        recorded_cash = Decimal(account["cash"])
+        calculated_cash = initial_cash
+        for row in accounting.values():
+            quantity = row["quantity"]
+            if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+                raise ValueError("fill quantity invalid")
+            price = Decimal(row["price"])
+            fees = Decimal(row["fees"])
+            if not price.is_finite() or price <= 0 or not fees.is_finite() or fees < 0:
+                raise ValueError("fill price/fees invalid")
+            gross = price * quantity
+            calculated_cash += (-(gross + fees) if row["side"] == "BUY" else gross - fees)
+        if (not initial_cash.is_finite() or not recorded_cash.is_finite()
+                or calculated_cash != recorded_cash):
+            issues.append("现金账本余额与初始资金及全部成交现金流不一致")
+    except Exception:
+        issues.append("现金账本包含无效初始资金、成交价格、费用或数量")
+
+    positions: dict[str, int] = {}
+    lots = db.execute(
+        "SELECT instrument,quantity,unit_cost,source_fill_id FROM accounting_lots "
+        "WHERE account_id=?", (account_id,)
+    ).fetchall()
+    for lot in lots:
+        try:
+            cost = Decimal(lot["unit_cost"])
+            source = accounting.get(lot["source_fill_id"])
+            if (not isinstance(lot["instrument"], str) or not lot["instrument"]
+                    or isinstance(lot["quantity"], bool) or not isinstance(lot["quantity"], int)
+                    or lot["quantity"] <= 0 or not cost.is_finite() or cost <= 0
+                    or source is None or source["side"] != "BUY"
+                    or source["instrument"] != lot["instrument"]):
+                raise ValueError
+            positions[lot["instrument"]] = positions.get(lot["instrument"], 0) + lot["quantity"]
+        except Exception:
+            issues.append("持仓批次无效或无法关联原始买入成交")
+    return tuple(sorted(set(issues))), {
+        "cash": str(recorded_cash),
+        "positions": dict(sorted(positions.items())),
+    }
 
 
 def prepare_recovery_plan(
@@ -251,6 +400,8 @@ def prepare_recovery_plan(
         row_data = dict(row)
         fingerprint, counts, schema_blockers = _ledger_fingerprint(db, scope.account_id)
         blockers.extend(schema_blockers)
+        consistency_issues, local_account_state = _cross_ledger_audit(db, scope.account_id)
+        blockers.extend(consistency_issues)
         if authorization_envelope is not None:
             table_exists = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reconciliation_consumed_nonces'"
@@ -265,6 +416,7 @@ def prepare_recovery_plan(
                 ).fetchone()
                 nonce_state = "CONSUMED" if consumed is not None else "UNUSED"
         preview["ledger_counts"] = counts
+        preview["local_account_state_before_recovery"] = local_account_state
         preview["current_ledger_fingerprint"] = fingerprint
         preview["would_add_fill_quantity"] = None
         preview["would_book_price"] = None
@@ -477,6 +629,39 @@ def prepare_recovery_plan(
             preview["broker_snapshot_source_sequence"] = snapshot_sequence
             preview["broker_snapshot_source_lineage"] = tuple(lineage)
             preview["broker_order_status"] = order.get("status")
+            if local_account_state is not None and report is not None:
+                expected_cash = Decimal(local_account_state["cash"])
+                expected_positions = dict(local_account_state["positions"])
+                gross = Decimal(report["price"]) * report["quantity"]
+                fees = Decimal(report["fees"])
+                if report["side"] == "BUY":
+                    expected_cash -= gross + fees
+                    expected_positions[report["instrument"]] = (
+                        expected_positions.get(report["instrument"], 0) + report["quantity"]
+                    )
+                else:
+                    expected_cash += gross - fees
+                    remaining_position = (
+                        expected_positions.get(report["instrument"], 0) - report["quantity"]
+                    )
+                    if remaining_position < 0:
+                        raise ValueError("local position insufficient for quarantined sell")
+                    if remaining_position:
+                        expected_positions[report["instrument"]] = remaining_position
+                    else:
+                        expected_positions.pop(report["instrument"], None)
+                broker_positions = {
+                    item["instrument"]: item["quantity"]
+                    for item in snapshot_payload["positions"]
+                }
+                if Decimal(str(snapshot_payload["cash"])) != expected_cash:
+                    raise ValueError("broker cash differs from local ledger plus quarantined fill")
+                if broker_positions != expected_positions:
+                    raise ValueError("broker positions differ from local ledger plus quarantined fill")
+                preview["expected_account_state_after_recovery"] = {
+                    "cash": str(expected_cash),
+                    "positions": dict(sorted(expected_positions.items())),
+                }
         except Exception as exc:
             blockers.append("券商账户快照不完整、过期或与订单不匹配:" + str(exc))
 
