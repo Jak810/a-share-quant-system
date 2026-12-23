@@ -115,6 +115,28 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             self.record(artifact_sha256="d" * 64)
         self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
 
+    def test_sealed_family_rejects_new_runner_start_before_execution(self):
+        self.record()
+        self.assertFalse(self.inventory.is_sealed("momentum"))
+        self.inventory.seal("momentum", now=NOW + timedelta(minutes=1))
+        self.assertTrue(self.inventory.is_sealed("momentum"))
+        executed = []
+        with self.assertRaisesRegex(PermissionError, "实验族已封存"):
+            self.recorder.run_experiment(
+                "candidate-1", execute=lambda: executed.append(True) or {"sharpe": 1.0},
+                clock=lambda: NOW + timedelta(minutes=2),
+                family_id="momentum", experiment_id="after-seal",
+                dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+                config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            )
+        self.assertEqual(executed, [])
+        with sqlite3.connect(self.algorithm.database) as db:
+            row = db.execute(
+                "SELECT 1 FROM research_experiment_starts WHERE experiment_id=?",
+                ("after-seal",),
+            ).fetchone()
+        self.assertIsNone(row)
+
     def test_runner_persists_start_event_before_calling_experiment_body(self):
         moments = iter((NOW - timedelta(minutes=1), NOW))
         def execute():
