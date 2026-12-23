@@ -117,6 +117,7 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
                     source_sequence INTEGER NOT NULL)""")
                 conn.execute("INSERT INTO execution_report_evidence VALUES(?,?,?)",
                              ("acct", "broker-primary", 2))
+                conn.commit()
             with self.assertRaises(ValueError):
                 self._apply(ledger, order, seq=1)
             self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
