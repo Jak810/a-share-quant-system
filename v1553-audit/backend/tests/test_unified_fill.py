@@ -532,6 +532,28 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 100)
         self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
 
+    def test_fill_sequence_is_fenced_by_newer_terminal_report(self):
+        with self.c._session() as db:
+            db.execute(
+                """INSERT INTO lifecycle_authoritative_reports(
+                    report_id,order_id,account_id,source_id,source_sequence,status,
+                    cumulative_filled_quantity,as_of,nonce,payload_sha256,signature
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                ("terminal-report-2", self.order.order_id, "acct",
+                 "test-execution-source", 2, "CANCELLED", 0,
+                 self.when.isoformat(), "terminal-nonce-2", "a"*64, "test-signature"))
+        with self.assertRaises(RuntimeError):
+            self.post()
+        self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 0)
+        self.assertEqual(self.c.accounting.snapshot("acct").positions, {})
+        with self.c._session() as db:
+            self.assertEqual(db.execute(
+                "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+            ).fetchone()[0], 1)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM execution_report_evidence"
+            ).fetchone()[0], 0)
+
     def test_mismatched_accounting_account_rolls_back(self):
         # Existing order account cannot be silently posted to a different account.
         with self.c._session() as db:
