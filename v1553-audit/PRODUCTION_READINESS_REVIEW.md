@@ -319,3 +319,11 @@ The internal account audit now cross-checks each persisted signed terminal ORDER
 ## Additional G-013/G-024 review — signed-envelope lifetime bound
 
 The broker envelope verifier now rejects signed validity intervals longer than 600 seconds by default. Both FILLS and ORDERS adapter constructors expose this as a validated policy parameter so a production profile may select a stricter bound after broker sandbox testing. Regression coverage rejects oversized validity windows and invalid boolean configuration values. This is a replay-window reduction only; nonce/sequence checks, key revocation and external trust governance remain required.
+
+## 2026-12-23 — Signed ORDERS terminal-report evidence
+
+The terminal order lifecycle now has a separate broker-signed ORDERS verifier, distinct from FILLS verification. It binds the canonical report payload to account, order, source sequence, terminal status, cumulative filled quantity, report ID, nonce and as-of timestamp. The adapter returns a per-report trust receipt; the lifecycle transaction rechecks trust after acquiring the SQLite write lock before it can release any remaining reservation. The original signed envelope and receipt metadata are persisted atomically with the terminal report and budget release.
+
+A new local audit cross-checks terminal-report identity digests, envelope SHA-256, receipt shape and the append-only terminal-confirmation event. A tampering test bypasses the SQLite update trigger, changes the persisted trust-registry version and confirms that the audit returns MISMATCH and locks the account. Legacy PAPER terminal reports without signed envelopes remain identifiable as legacy records, not production-authenticated evidence.
+
+**Boundary:** this is local evidence-integrity checking, not a replacement for independent broker reconciliation, a separately operated trust service, trusted time, KMS/HSM key governance or WORM retention. The single-host SQLite lifecycle coordinator remains a reference implementation. Live trading remains disabled.
