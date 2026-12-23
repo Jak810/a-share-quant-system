@@ -160,7 +160,7 @@ class UnifiedFillCoordinator:
             exists = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             required = {"budget_limits", "reservations", "fills", "lifecycle_orders", "lifecycle_fills",
                         "accounting_accounts", "accounting_lots", "accounting_fills", "unified_fill_commits",
-                        "fill_portfolio_risk_evidence", "execution_report_evidence",
+                        "fill_portfolio_risk_evidence", "execution_report_evidence", "execution_report_quarantine",
                         "lifecycle_authoritative_reports", "lifecycle_events"}
             missing = sorted(required - exists)
             if missing:
@@ -192,11 +192,23 @@ class UnifiedFillCoordinator:
                 terminal_events = db.execute("""SELECT order_id,event_key,payload FROM lifecycle_events
                     WHERE account_id=? AND event_type='AUTHORITATIVE_TERMINAL_CONFIRMED' ORDER BY event_id""",
                     (account_id,)).fetchall()
+                # Quarantine rows are immutable evidence. Until an independently
+                # reviewed append-only resolution ledger exists, every row remains
+                # unresolved and must keep the internal account audit from PASS.
+                quarantined_rows = db.execute(
+                    "SELECT quarantine_id,fill_id,order_id,report_sha256 FROM execution_report_quarantine "
+                    "WHERE account_id=? ORDER BY quarantine_id", (account_id,)
+                ).fetchall()
                 counts = {"orders":len(orders),"reservations":len(reservations),"lifecycle_fills":len(fills),
                           "budget_fills":len(budget_fills),"accounting_fills":len(accounting_fills),
                           "unified_commits":len(commit_rows),"portfolio_risk_evidence":len(portfolio_rows),
                           "execution_report_evidence":len(execution_rows),
+                          "unresolved_quarantine":len(quarantined_rows),
                           "terminal_report_evidence":len(terminal_rows)}
+                if quarantined_rows:
+                    differences.append(
+                        f"存在未解决的隔离成交证据:{len(quarantined_rows)}条"
+                    )
                 order_ids = {r["order_id"] for r in orders}
                 for order in orders:
                     qty = db.execute("SELECT COALESCE(SUM(quantity),0) FROM lifecycle_fills WHERE order_id=?", (order["order_id"],)).fetchone()[0]
