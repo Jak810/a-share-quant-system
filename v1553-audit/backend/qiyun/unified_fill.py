@@ -128,6 +128,32 @@ class UnifiedFillCoordinator:
                 reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_update BEFORE UPDATE ON execution_report_quarantine BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_delete BEFORE DELETE ON execution_report_quarantine BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END""")
+            # Append-only receipt contract for a future recovery coordinator.
+            # A receipt is not sufficient to clear quarantine: the account audit
+            # continues to treat every quarantine row as unresolved until a
+            # separately reviewed coordinator and independent audit are shipped.
+            db.execute("""CREATE TABLE IF NOT EXISTS execution_report_quarantine_resolutions(
+                resolution_id TEXT PRIMARY KEY,
+                quarantine_id INTEGER NOT NULL UNIQUE,
+                fill_id TEXT NOT NULL UNIQUE,
+                account_id TEXT NOT NULL,
+                order_id TEXT NOT NULL,
+                report_sha256 TEXT NOT NULL CHECK(length(report_sha256)=64 AND report_sha256 NOT GLOB '*[^0-9a-f]*'),
+                authorization_digest TEXT NOT NULL CHECK(length(authorization_digest)=64 AND authorization_digest NOT GLOB '*[^0-9a-f]*'),
+                broker_evidence_digest TEXT NOT NULL CHECK(length(broker_evidence_digest)=64 AND broker_evidence_digest NOT GLOB '*[^0-9a-f]*'),
+                approval_receipt_digest TEXT NOT NULL CHECK(length(approval_receipt_digest)=64 AND approval_receipt_digest NOT GLOB '*[^0-9a-f]*'),
+                ledger_fingerprint TEXT NOT NULL CHECK(length(ledger_fingerprint)=64 AND ledger_fingerprint NOT GLOB '*[^0-9a-f]*'),
+                resolution_type TEXT NOT NULL CHECK(resolution_type='RECOVERED_FILL'),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(quarantine_id) REFERENCES execution_report_quarantine(quarantine_id),
+                FOREIGN KEY(fill_id) REFERENCES unified_fill_commits(fill_id)
+            )""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_resolutions_no_update
+                BEFORE UPDATE ON execution_report_quarantine_resolutions
+                BEGIN SELECT RAISE(ABORT,'quarantine resolution receipts are immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_resolutions_no_delete
+                BEFORE DELETE ON execution_report_quarantine_resolutions
+                BEGIN SELECT RAISE(ABORT,'quarantine resolution receipts are immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_update BEFORE UPDATE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_delete BEFORE DELETE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END""")
             db.execute("COMMIT")
@@ -161,6 +187,7 @@ class UnifiedFillCoordinator:
             required = {"budget_limits", "reservations", "fills", "lifecycle_orders", "lifecycle_fills",
                         "accounting_accounts", "accounting_lots", "accounting_fills", "unified_fill_commits",
                         "fill_portfolio_risk_evidence", "execution_report_evidence", "execution_report_quarantine",
+                        "execution_report_quarantine_resolutions",
                         "lifecycle_authoritative_reports", "lifecycle_events"}
             missing = sorted(required - exists)
             if missing:
