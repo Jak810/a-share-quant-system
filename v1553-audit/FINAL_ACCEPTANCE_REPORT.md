@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Code acceptance commit:** `f910b7dd13c88574a2f8c12843ad6008bfd2d8df`  
+**Code acceptance commit:** `86e638fc629c92798d0a138daf8c264f354993b0`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -28,8 +28,8 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51342040833](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040833) — SUCCESS.
-- Security and acceptance run: [#51342040601](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040601) — SUCCESS.
+- Archive validation run: [#51343415491](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040833) — SUCCESS.
+- Security and acceptance run: [#51343415477](https://github.com/Jak810/a-share-quant-system/actions/runs/51342040601) — SUCCESS.
 - Backend tests: **774 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
@@ -52,7 +52,13 @@ The test suite includes:
 
 These are deterministic local/PAPER tests with injected verifiers and synthetic evidence. They do not prove production broker interoperability.
 
-## 5. Production blockers — release must remain closed
+## 5. Quarantine evidence hardening — 2026-12-23
+
+The late/conflicting-fill quarantine now retains the complete canonical execution-report payload, its SHA-256 digest, the exact original broker-signed envelope bytes when supplied, and a separate digest of those signed bytes. Existing SQLite databases are migrated additively. All three quarantine paths (non-monotonic source sequence, duplicate execution identity/nonce, and fill after confirmed cancellation) write the evidence in the same transaction as the quarantine and account lock. The internal audit checks payload and signed-envelope digests. Regression coverage verifies byte-identical evidence retention for a late fill with an injected PAPER verifier receipt.
+
+This closes an evidence-retention gap; it does **not** activate the recovery importer, book a quarantined fill, resolve an UNKNOWN reservation, or unlock an account. Quarantine remains unresolved and reconciliation remains fail-closed until the independently reviewed atomic recovery coordinator and production trust controls exist.
+
+## 6. Production blockers — release must remain closed
 
 1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
 2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
