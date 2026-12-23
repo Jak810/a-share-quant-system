@@ -412,8 +412,25 @@ def prepare_recovery_plan(
             age = (now.astimezone(timezone.utc) - observed).total_seconds()
             if age < -5 or age > max_snapshot_age_seconds:
                 raise ValueError("snapshot stale")
-            if report is not None and _aware(report.get("executed_at"), "executed_at") > observed:
-                raise ValueError("snapshot predates reported execution")
+            snapshot_sequence = snapshot_payload.get("source_sequence")
+            if (isinstance(snapshot_sequence, bool) or not isinstance(snapshot_sequence, int)
+                    or snapshot_sequence <= 0):
+                raise ValueError("snapshot source sequence invalid")
+            lineage = snapshot_payload.get("source_lineage")
+            if (not isinstance(lineage, list) or not lineage
+                    or any(not isinstance(item, str) or not item or item != item.strip()
+                           or any(ord(char) < 32 or ord(char) == 127 for char in item)
+                           for item in lineage)
+                    or len(lineage) != len(set(lineage))
+                    or scope.broker_source_id not in lineage):
+                raise ValueError("snapshot source lineage invalid")
+            if report is not None:
+                if _aware(report.get("executed_at"), "executed_at") > observed:
+                    raise ValueError("snapshot predates reported execution")
+                report_sequence = row_data["source_sequence"]
+                if (isinstance(report_sequence, bool) or not isinstance(report_sequence, int)
+                        or report_sequence <= 0 or snapshot_sequence < report_sequence):
+                    raise ValueError("snapshot source sequence predates quarantined execution")
             coverage = snapshot_payload.get("coverage")
             if (not isinstance(coverage, list)
                     or len(coverage) != len(_REQUIRED_SNAPSHOT_COVERAGE)
@@ -457,6 +474,8 @@ def prepare_recovery_plan(
                         or filled_quantity < row_data["cumulative_filled_quantity"]):
                     raise ValueError("order terms/cumulative fill mismatch")
             preview["broker_snapshot_observed_at"] = observed.isoformat()
+            preview["broker_snapshot_source_sequence"] = snapshot_sequence
+            preview["broker_snapshot_source_lineage"] = tuple(lineage)
             preview["broker_order_status"] = order.get("status")
         except Exception as exc:
             blockers.append("券商账户快照不完整、过期或与订单不匹配:" + str(exc))
