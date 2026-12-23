@@ -83,6 +83,23 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
             with sqlite3_connect(db) as conn:
                 self.assertEqual(conn.execute("SELECT locked FROM reconciliation_locks WHERE account_id='acct'").fetchone()[0], 1)
 
+    def test_unknown_order_with_unposted_broker_fill_stays_frozen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            ledger.mark_unknown(order.order_id, reason="broker outcome ambiguous")
+            with self.assertRaises(ValueError):
+                self._apply(ledger, order, cumulative=1, nonce="unknown-missing-fill")
+            self.assertEqual(ledger.get_order(order.order_id).status, "UNKNOWN")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+            self.assertEqual(budget.get_reservation(order.reservation_id).status, "UNKNOWN")
+            with sqlite3_connect(db) as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+                ).fetchone()[0], 1)
+                self.assertEqual(conn.execute(
+                    "SELECT COUNT(*) FROM lifecycle_authoritative_reports"
+                ).fetchone()[0], 0)
+
     def test_existing_account_reconciliation_lock_blocks_terminal_budget_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             db, budget, ledger, order = self._setup(tmp)
