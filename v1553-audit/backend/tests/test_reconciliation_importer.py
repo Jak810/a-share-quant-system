@@ -1,6 +1,6 @@
 """Fail-closed contract tests for the non-operational reconciliation importer."""
 import unittest
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from datetime import datetime, timezone
 
 from qiyun.reconciliation_importer import (
@@ -59,6 +59,8 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
         required = set(readiness["missing_controls"])
         self.assertIn("broker-native signature and identity verification", required)
         self.assertIn("independent dual-control approver identities", required)
+        self.assertIn("one-time authorization nonce consumption", required)
+        self.assertIn("broker stream namespace/id/epoch fencing", required)
         self.assertIn("immutable evidence archive", required)
         self.assertIn("multi-host serialization and crash recovery", required)
         self.assertIn(
@@ -79,6 +81,19 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
                 broker_execution_evidence={"synthetic": True},
             )
 
+    def test_repeated_same_nonce_attempts_remain_denied(self):
+        importer = ReconciliationOnlyImporter()
+        envelope = valid_envelope()
+        scope = valid_scope()
+        for _ in range(2):
+            with self.assertRaisesRegex(PermissionError, "拒绝任何写入"):
+                importer.import_missing_fill(
+                    scope=scope,
+                    authorization_envelope=envelope,
+                    broker_execution_evidence=b"synthetic-evidence",
+                )
+        # This proves fail-closed behavior only; it does NOT implement nonce storage/replay defense.
+
     def test_importer_cannot_release_reconciliation_lock(self):
         importer = ReconciliationOnlyImporter()
         with self.assertRaisesRegex(PermissionError, "无权解除对账锁"):
@@ -97,9 +112,13 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
         envelope = valid_envelope()
         self.assertEqual(envelope.quantity_limit, 10)
         self.assertEqual(envelope.stream_epoch, 3)
-        # Synthetic bytes are accepted as shape only, never as trusted signature.
         self.assertEqual(envelope.signature, b"synthetic-signature-not-trusted")
         self.assertFalse(ReconciliationOnlyImporter().readiness["operational"])
+
+    def test_authorization_envelope_is_immutable(self):
+        envelope = valid_envelope()
+        with self.assertRaises(FrozenInstanceError):
+            envelope.nonce = "changed"
 
     def test_authorization_envelope_rejects_wrong_operation(self):
         with self.assertRaisesRegex(ValueError, "operation"):
