@@ -200,7 +200,12 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
             status = "success"
             break
         except Exception as exc:
-            error = f"{type(exc).__name__}: {exc}"
+            safe_message = (
+                isinstance(exc, (ValueError, TypeError, PermissionError))
+                or (isinstance(exc, RuntimeError)
+                    and str(exc).startswith("所有行情供应商均获取失败"))
+            )
+            error = f"{type(exc).__name__}: {exc}" if safe_message else type(exc).__name__
             # Contract/data-quality errors are not retryable. Retry only provider
             # fetch exhaustion; sync_with_failover gives this explicit prefix.
             if not str(exc).startswith("所有行情供应商均获取失败") or attempt == max_attempts:
