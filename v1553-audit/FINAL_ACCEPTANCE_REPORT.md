@@ -106,3 +106,18 @@ Exact source head: `a19c58f021265beddac1fe40d84257a13d9ddb4a`.
 - Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
 
 Remaining limitation: this is still an explicit adapter and point-in-time parity check over two separate local SQLite registries. It does not enforce all upstream runner/search paths, establish an atomic freeze across both stores, certify provider data, or grant strategy execution authority. Production runner integration, independent inventory audit, signer governance and HA/fencing remain open.
+
+
+## 2026-12-24 — Runner wrapper acceptance
+
+Exact source head: `ebdaf67ff987f12bb304ac529f0f93a35f7de75a`.
+
+- Added `ResearchExperimentRecorder.run_experiment`: executes a supplied research callable, records SUCCEEDED results before returning, and records FAILED outcomes before re-raising the original exception. Non-mapping results are recorded as FAILED and rejected. Failure details are stored as exception type plus SHA-256 digest; raw exception messages are not persisted.
+- Eight focused integration tests now cover runner success/failure capture, invalid results, inventory mirror retry, concurrent duplicate submission, parity mismatch and artifact binding.
+- Push security/acceptance #51381394515: SUCCESS — **895 backend tests passed**.
+- PR security/acceptance #51381415238: SUCCESS — **895 backend tests passed**.
+- Push archive validation #51381394589: SUCCESS.
+- PR archive validation #51381415195: SUCCESS.
+- Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
+
+The wrapper is an opt-in entry point, not proof all existing runner/search branches use it. Process termination/power loss before the wrapper records completion is not yet captured as ABANDONED. Mandatory runner migration, durable start-event capture, independent inventory completeness audit, signer governance and HA/fencing remain open.
