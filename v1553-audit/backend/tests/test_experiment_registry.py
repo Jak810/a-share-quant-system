@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import math
 import sqlite3
 import tempfile
 import unittest
@@ -61,6 +62,12 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
             entry(started_at=datetime(2026, 12, 23))
         with self.assertRaises(ValueError):
             entry(outcome="UNKNOWN")
+
+    def test_timeout_rejects_boolean_nonfinite_and_excessive_values(self):
+        for value in (True, 0, -1, math.nan, math.inf, 301):
+            with self.subTest(timeout=value):
+                with self.assertRaises(ValueError):
+                    AppendOnlyExperimentRegistry(self.db, timeout=value)
 
     def test_configured_timeout_controls_sqlite_busy_timeout(self):
         registry = AppendOnlyExperimentRegistry(self.db, timeout=0.25)
