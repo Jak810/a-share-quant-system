@@ -280,7 +280,7 @@ def _cross_ledger_audit(
         commit = commits[fill_id]
         life = lifecycle[fill_id]
         if (commit["order_id"] != life["order_id"]
-                or risk_fills.get(fill_id, {}).get("reservation_id") != life["reservation_id"]):
+                or (risk_fills[fill_id]["reservation_id"] if fill_id in risk_fills else None) != life["reservation_id"]):
             issues.append("统一提交/预算成交与订单预留关联不一致:" + fill_id)
         try:
             payload = json.loads(commit["result_json"])
