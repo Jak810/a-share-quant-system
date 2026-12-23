@@ -254,6 +254,11 @@ class ResearchAdmissionLedger:
             raise PermissionError("必须提供两份独立人工审批")
         if any(not isinstance(item.role, str) or not item.role for item in approvals):
             raise PermissionError("审批角色无效")
+        for item in approvals:
+            try:
+                _canonical_identifier(item.approver_id, "approver_id", limit=256)
+            except ValueError as exc:
+                raise PermissionError("approver_id无效") from exc
         if {item.role for item in approvals} != set(self.REQUIRED_ROLES):
             raise PermissionError("必须分别由研究审批人与风险审批人批准")
         if len({item.approver_id for item in approvals}) != 2:
