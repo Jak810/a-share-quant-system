@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
@@ -83,6 +84,13 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         with self.assertRaises(ExperimentInventorySyncError):
             self.record(outcome="FAILED")
         self.assertEqual(self.inventory.seal("family-1", now=NOW).experiment_count, 1)
+
+    def test_concurrent_duplicate_submission_is_exactly_once_in_both_registries(self):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self.record(), range(8)))
+        self.assertTrue(all(item.latest_experiment_id == "trial-1" for item in results))
+        sealed = self.inventory.seal("family-1", now=NOW)
+        self.assertEqual(sealed.experiment_count, 1)
 
     def test_invalid_time_or_outcome_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "outcome"):
