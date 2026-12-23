@@ -8,17 +8,30 @@ fencing, and an atomic multi-ledger transaction coordinator. None are supplied
 here. This is not a production recovery mechanism.
 
 The envelope checks below are structural validation only. They do not verify a
-signature, authenticate an approver, establish authorization, or prevent replay.
+signature, authenticate an approver, establish authorization, consume a nonce,
+or prevent replay.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 def _required_text(value: object, field: str, *, max_length: int = 256) -> None:
     if not isinstance(value, str) or not value.strip() or len(value) > max_length:
         raise ValueError(f"{field}必须为非空字符串且长度不超过{max_length}")
+
+
+def _parse_aware(value: object, field: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field}必须为带时区的ISO-8601时间")
+    try:
+        instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"{field}必须为带时区的ISO-8601时间") from None
+    if instant.tzinfo is None or instant.utcoffset() is None:
+        raise ValueError(f"{field}必须为带时区的ISO-8601时间")
+    return instant.astimezone(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -78,19 +91,9 @@ class ReconciliationAuthorizationEnvelope:
         if (isinstance(self.stream_epoch, bool)
                 or not isinstance(self.stream_epoch, int) or self.stream_epoch < 0):
             raise ValueError("stream_epoch必须为非负整数")
-        parsed = []
-        for field in ("not_before", "expires_at"):
-            value = getattr(self, field)
-            if not isinstance(value, str):
-                raise ValueError(f"{field}必须为带时区的ISO-8601时间")
-            try:
-                instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            except ValueError:
-                raise ValueError(f"{field}必须为带时区的ISO-8601时间") from None
-            if instant.tzinfo is None or instant.utcoffset() is None:
-                raise ValueError(f"{field}必须为带时区的ISO-8601时间")
-            parsed.append(instant)
-        if parsed[1] <= parsed[0]:
+        start = _parse_aware(self.not_before, "not_before")
+        end = _parse_aware(self.expires_at, "expires_at")
+        if end <= start:
             raise ValueError("expires_at必须晚于not_before")
         if (not isinstance(self.approver_ids, tuple) or len(self.approver_ids) < 2
                 or any(not isinstance(x, str) or not x.strip() for x in self.approver_ids)
@@ -98,6 +101,38 @@ class ReconciliationAuthorizationEnvelope:
             raise ValueError("approver_ids必须是至少两个互不相同的身份标识")
         if not isinstance(self.signature, bytes) or not 1 <= len(self.signature) <= 8192:
             raise ValueError("signature必须为1至8192字节")
+
+    def validate_scope(self, scope: ReconciliationImportScope, *,
+                       requested_quantity: int, now: datetime) -> None:
+        """Check exact envelope binding and time window; this is NOT authorization."""
+        if not isinstance(scope, ReconciliationImportScope):
+            raise TypeError("scope必须为ReconciliationImportScope")
+        if (isinstance(requested_quantity, bool) or not isinstance(requested_quantity, int)
+                or requested_quantity <= 0):
+            raise ValueError("requested_quantity必须为正整数")
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now必须为带时区的datetime")
+        fields = (
+            ("environment", scope.environment),
+            ("broker_source_id", scope.broker_source_id),
+            ("account_id", scope.account_id),
+            ("order_id", scope.order_id),
+            ("evidence_digest", scope.evidence_digest),
+            ("stream_namespace", scope.stream_namespace),
+            ("stream_id", scope.stream_id),
+            ("stream_epoch", scope.stream_epoch),
+        )
+        for field, actual in fields:
+            expected = str(self.stream_epoch) if field == "stream_epoch" else getattr(self, field)
+            if actual != expected:
+                raise PermissionError(f"授权范围与请求不匹配:{field}")
+        if requested_quantity > self.quantity_limit:
+            raise PermissionError("请求数量超过授权上限")
+        instant = now.astimezone(timezone.utc)
+        if instant < _parse_aware(self.not_before, "not_before"):
+            raise PermissionError("授权尚未生效")
+        if instant >= _parse_aware(self.expires_at, "expires_at"):
+            raise PermissionError("授权已过期")
 
 
 class ReconciliationOnlyImporter:
