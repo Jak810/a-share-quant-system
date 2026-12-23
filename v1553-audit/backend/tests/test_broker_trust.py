@@ -177,6 +177,21 @@ class BrokerTrustTests(unittest.TestCase):
         self.assertIn(b"nonce-17", message)
         self.assertIn(b"2026-12-23T11:59:30Z", message)
 
+    def test_identity_fields_and_timestamps_reject_padding_and_controls(self):
+        for field, value in (
+            ("broker_source_id", " broker-a"),
+            ("key_id", "key-7 "),
+            ("account_id", "acct-1\\n"),
+            ("report_id", "report-17\\x00"),
+            ("nonce", " nonce-17"),
+            ("signature_algorithm", "ED25519\\t"),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "envelope field"):
+                self.verify(envelope=make_envelope(**{field: value}))
+        for field in ("issued_at", "expires_at", "as_of"):
+            with self.subTest(timestamp=field), self.assertRaisesRegex(ValueError, "canonical ISO"):
+                self.verify(envelope=make_envelope(**{field: " 2026-12-23T11:59:30Z"}))
+
 
     def test_execution_report_adapter_verifies_raw_envelope_and_exact_business_payload(self):
         from dataclasses import replace
