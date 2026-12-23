@@ -1078,23 +1078,38 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertIn(order.status, {"FILLED", "CANCELLED"})
         self.assertEqual(fill_rows, evidence_rows)
         self.assertIn(fill_rows, (0, 1))
-        self.assertEqual(reservation.remaining, Decimal("0"))
-        for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "s1")):
-            self.assertEqual(
-                self.c.budget.get_state("acct", scope, key).reserved,
-                Decimal("0"),
-            )
         if order.status == "FILLED":
             self.assertEqual(fill_rows, 1)
             self.assertEqual(account.positions, {"600000.SH": 100})
             self.assertEqual(reservation.status, "COMPLETED")
+            self.assertEqual(reservation.remaining, Decimal("0"))
             self.assertEqual(reservation.committed, Decimal("101.3000"))
+            for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "s1")):
+                self.assertEqual(
+                    self.c.budget.get_state("acct", scope, key).reserved,
+                    Decimal("0"),
+                )
             self.assertTrue(any(item[0] == "terminal_error" for item in results))
         else:
+            # The cancel won the write-lock race. A subsequently verified fill
+            # is quarantined and its released reserve is re-held as UNKNOWN.
+            # The account remains locked; zero reserved risk would be unsafe.
             self.assertEqual(fill_rows, 0)
             self.assertEqual(account.positions, {})
-            self.assertEqual(reservation.status, "CANCELLED")
+            self.assertEqual(reservation.status, "UNKNOWN")
+            self.assertEqual(reservation.remaining, Decimal("250"))
             self.assertEqual(reservation.committed, Decimal("0"))
+            for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "s1")):
+                self.assertEqual(
+                    self.c.budget.get_state("acct", scope, key).reserved,
+                    Decimal("250"),
+                )
+            with sqlite3.connect(self.db) as db:
+                quarantined = db.execute(
+                    "SELECT COUNT(*) FROM execution_report_quarantine WHERE order_id=?",
+                    (self.order.order_id,),
+                ).fetchone()[0]
+                self.assertEqual(quarantined, 1)
             self.assertTrue(any(item[0] == "terminal_ok" for item in results))
 
 
