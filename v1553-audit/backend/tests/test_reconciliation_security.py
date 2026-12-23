@@ -16,6 +16,8 @@ from qiyun.reconciliation_security import (
     SQLiteImmutableEvidenceArchive,
     authorization_digest,
     canonical_authorization_payload,
+    authorize_reconciliation_attempt,
+    archive_and_verify_broker_evidence,
     verify_authorization_signature,
     verify_broker_execution_evidence,
 )
@@ -190,6 +192,68 @@ class ReconciliationSecurityTests(unittest.TestCase):
                 db.execute("SELECT COUNT(*) FROM reconciliation_consumed_nonces").fetchone()[0],
                 1,
             )
+
+
+    def test_authorization_composition_consumes_nonce_once_after_scope_and_signature(self):
+        envelope = _envelope(signature=b"accepted-fixture")
+        store = SQLiteDurableNonceStore(self.db)
+        now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        digest = authorize_reconciliation_attempt(
+            envelope=envelope, scope=_scope(), requested_quantity=50, now=now,
+            verifier=AcceptAuthorization(), nonce_store=store,
+        )
+        self.assertEqual(digest, authorization_digest(envelope))
+        with self.assertRaisesRegex(PermissionError, "已消费或发生重放"):
+            authorize_reconciliation_attempt(
+                envelope=envelope, scope=_scope(), requested_quantity=50, now=now,
+                verifier=AcceptAuthorization(), nonce_store=store,
+            )
+
+    def test_scope_mismatch_does_not_consume_authorization_nonce(self):
+        envelope = _envelope(signature=b"accepted-fixture")
+        store = SQLiteDurableNonceStore(self.db)
+        with self.assertRaisesRegex(PermissionError, "scope|不匹配"):
+            authorize_reconciliation_attempt(
+                envelope=envelope, scope=ReconciliationImportScope(
+                    environment="paper", broker_source_id="synthetic-broker",
+                    account_id="other-account", order_id="order",
+                    evidence_digest="a" * 64, stream_namespace="orders",
+                    stream_id="stream-1", stream_epoch="2"),
+                requested_quantity=1,
+                now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+                verifier=AcceptAuthorization(), nonce_store=store,
+            )
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM reconciliation_consumed_nonces"
+            ).fetchone()[0], 0)
+
+    def test_raw_evidence_is_archived_and_verified_against_scope_digest(self):
+        evidence = b"broker-evidence"
+        digest = hashlib.sha256(evidence).hexdigest()
+        scope = ReconciliationImportScope(
+            environment="paper", broker_source_id="synthetic-broker",
+            account_id="acct", order_id="order", evidence_digest=digest,
+            stream_namespace="orders", stream_id="stream-1", stream_epoch="2")
+        archive = SQLiteImmutableEvidenceArchive(self.db)
+        self.assertEqual(
+            archive_and_verify_broker_evidence(
+                scope=scope, evidence=evidence, archive=archive,
+                verifier=AcceptBrokerEvidence()),
+            digest,
+        )
+        self.assertEqual(archive.get(digest), evidence)
+
+    def test_raw_evidence_digest_mismatch_is_rejected_before_archive(self):
+        archive = SQLiteImmutableEvidenceArchive(self.db)
+        with self.assertRaisesRegex(PermissionError, "摘要与授权范围不匹配"):
+            archive_and_verify_broker_evidence(
+                scope=_scope(), evidence=b"not-the-authorized-evidence",
+                archive=archive, verifier=AcceptBrokerEvidence())
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM reconciliation_evidence_archive"
+            ).fetchone()[0], 0)
 
 
 if __name__ == "__main__":
