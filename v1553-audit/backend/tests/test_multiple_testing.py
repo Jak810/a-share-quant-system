@@ -53,6 +53,21 @@ class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "方差必须大于零"):
             probability_of_backtest_overfitting(rows, partitions=4)
 
+    def test_rejects_excessive_split_combinations(self):
+        rows = self._matrix(periods=18)
+        with self.assertRaisesRegex(ValueError, "组合过多"):
+            probability_of_backtest_overfitting(rows, partitions=18)
+
+    def test_rejects_excessive_candidate_workload(self):
+        rows = self._matrix(count=100, periods=1000)
+        with self.assertRaisesRegex(ValueError, "工作量上限"):
+            probability_of_backtest_overfitting(rows, partitions=8)
+
+    def test_rejects_overflowing_return_statistics(self):
+        rows = [[1e308, -1e308] * 4 for _ in range(4)]
+        with self.assertRaises(ValueError):
+            probability_of_backtest_overfitting(rows, partitions=4)
+
     def test_is_deterministic(self):
         rows = self._matrix()
         self.assertEqual(
