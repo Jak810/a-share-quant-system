@@ -50,14 +50,30 @@ class ResearchExperimentRecorder:
         # Durable start journal lives beside the algorithm registry. A STARTED
         # row is committed before user code executes, so process loss is visible.
         with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
-            db.execute("""
+            db.executescript("""
                 CREATE TABLE IF NOT EXISTS research_experiment_starts (
                     experiment_id TEXT PRIMARY KEY,
                     payload_json TEXT NOT NULL,
                     status TEXT NOT NULL CHECK(status IN ('STARTED','COMPLETED')),
                     started_at TEXT NOT NULL,
                     completed_at TEXT
-                )
+                );
+                CREATE TRIGGER IF NOT EXISTS research_experiment_starts_insert_guard
+                BEFORE INSERT ON research_experiment_starts
+                WHEN NEW.status != 'STARTED' OR NEW.completed_at IS NOT NULL
+                BEGIN SELECT RAISE(ABORT,'experiment start journal must begin STARTED'); END;
+                CREATE TRIGGER IF NOT EXISTS research_experiment_starts_identity_no_update
+                BEFORE UPDATE OF experiment_id,payload_json,started_at
+                ON research_experiment_starts
+                BEGIN SELECT RAISE(ABORT,'experiment start identity is immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS research_experiment_starts_transition_guard
+                BEFORE UPDATE ON research_experiment_starts
+                WHEN OLD.status != 'STARTED' OR NEW.status != 'COMPLETED'
+                     OR OLD.completed_at IS NOT NULL OR NEW.completed_at IS NULL
+                BEGIN SELECT RAISE(ABORT,'experiment start journal permits only STARTED to COMPLETED'); END;
+                CREATE TRIGGER IF NOT EXISTS research_experiment_starts_no_delete
+                BEFORE DELETE ON research_experiment_starts
+                BEGIN SELECT RAISE(ABORT,'experiment start journal is retained for audit'); END;
             """)
 
     def start_experiment(
