@@ -256,3 +256,13 @@ At exact source head `47303db34e0aebaa2bf1ad166d5a3ce8cfca48de`, the global rese
 Push and PR security/acceptance both passed **950 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 Remaining production gaps are unchanged: this is not proof every upstream runner uses the recorder; independent upstream experiment-family completeness and provider/key governance are outstanding; cross-database atomic recovery, production multi-host HA/fencing, authenticated production market-data provider/calendar and broker sandbox/deployment remain unverified. PR remains Draft/Open/unmerged; no live-trading authority is enabled.
+
+
+
+## Signed runner quiescence barrier — 2026-12-24
+
+At exact source head `b151273e80633038cd690e71ff0ad3929fc3297a`, sealed-family attestation creation now requires an independently signed runner-controller barrier bound to the exact sealed experiment inventory digest/count and registered runner inventory digest. The proof requires zero active runs, a valid independent signature, and a maximum 15-minute lifetime. Its digest is included in the family attestation's signed canonical payload.
+
+Push and PR security/acceptance passed **952 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+Residual boundary: the runner barrier is only as complete as the externally governed runner inventory and controller. It cannot prove that every custom/external search path is registered or that all trials were reported. Independent upstream completeness audit, production signer/controller governance, cross-database atomic recovery, HA/fencing, authenticated production market-data/calendar and broker sandbox remain open. PR remains Draft/Open/unmerged; no live-trading authority is enabled.
