@@ -272,6 +272,25 @@ class ReconciliationTests(unittest.TestCase):
         self.assertTrue(result.locked)
         self.assertTrue(any("未配置" in item for item in result.differences))
 
+    def test_non_authoritative_source_sequence_cannot_eclipse_pinned_reports(self):
+        self.complete_reports()
+        self.verifier.keys["other-source"] = b"other-test-only-secret"
+        stamp = datetime.now(timezone.utc).isoformat()
+        payload = {"orders": [{"order_id": "untrusted-high-sequence"}]}
+        signature = self.verifier.sign(
+            source_id="other-source", account_id="acct", report_type="ORDERS",
+            as_of=stamp, sequence=999999, payload=payload,
+        )
+        self.engine.import_report(
+            source_id="other-source", account_id="acct", report_type="ORDERS",
+            as_of=stamp, sequence=999999, payload=payload, signature=signature,
+        )
+
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "PASS")
+        self.assertFalse(result.locked)
+        self.assertEqual(len(result.report_hashes), 4)
+
     def test_configured_report_source_policy_is_enforced(self):
         self.complete_reports()
         strict = ReconciliationEngine(self.db, self.verifier, approval_verifier=self.approval_verifier,
