@@ -122,6 +122,6 @@ All trust administration events, verifier decisions, registry versions, key IDs,
 
 ## 10. Release gates and implementation ownership
 
-The current repository supplies verifier protocols, fail-closed call sites, deterministic test fixtures and regression tests. It does **not** supply the production registry, broker signing keys, asymmetric verification service, certificate lifecycle, KMS/HSM integration, independent approver identity service, WORM archive or broker adapter.
+The repository now also supplies an application-side signed-envelope verification primitive in `backend/qiyun/broker_trust.py`. It strictly parses the envelope, validates scope/time/key metadata against one injected trust snapshot, canonicalizes the signed fields, and delegates asymmetric verification to an injected backend. It does **not** supply the production registry, broker signing keys, asymmetric verification backend, certificate lifecycle, KMS/HSM integration, independent approver identity service, WORM archive or broker adapter. The primitive is not yet wired into the existing `ExecutionReport` / `UnifiedFillCoordinator` fill-ingestion contract; that integration is a separate release gate.
 
 Production implementation must be delivered as separately reviewed components with named operational owners, threat model, deployment architecture, recovery procedures, key-compromise runbook and broker-sandbox evidence. No production order permission may be granted until G-001/G-002/G-013/G-024 pass independent review and all applicable release gates are approved.
