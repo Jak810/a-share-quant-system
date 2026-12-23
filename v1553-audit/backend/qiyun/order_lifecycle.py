@@ -324,8 +324,27 @@ class OrderLifecycleLedger:
                 self._event(conn, oid, order["account_id"], "AUTHORITATIVE_REPORT_NONCE_REPLAY", report_id, {"source_id": source_id, "nonce": nonce})
                 conn.commit()
                 raise ValueError("权威报告nonce重复，账户已锁定")
-            latest = conn.execute("SELECT MAX(source_sequence) AS n FROM lifecycle_authoritative_reports WHERE source_id=? AND account_id=?",
-                                  (source_id, order["account_id"])).fetchone()["n"]
+            # Broker sequence numbers are scoped to (source, account), not to
+            # a report table. Fence terminal reports against already-posted fills
+            # as well, otherwise a stale cancel acknowledgement could release the
+            # remaining reservation after a newer execution report was accepted.
+            has_fill_evidence = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_report_evidence'"
+            ).fetchone() is not None
+            if has_fill_evidence:
+                latest = conn.execute(
+                    """SELECT MAX(source_sequence) AS n FROM (
+                           SELECT source_sequence FROM lifecycle_authoritative_reports
+                           WHERE source_id=? AND account_id=?
+                           UNION ALL
+                           SELECT source_sequence FROM execution_report_evidence
+                           WHERE source_id=? AND account_id=?
+                       )""",
+                    (source_id, order["account_id"], source_id, order["account_id"])).fetchone()["n"]
+            else:
+                latest = conn.execute(
+                    "SELECT MAX(source_sequence) AS n FROM lifecycle_authoritative_reports WHERE source_id=? AND account_id=?",
+                    (source_id, order["account_id"])).fetchone()["n"]
             if latest is not None and source_sequence <= latest:
                 conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
                              (order["account_id"], "权威订单报告序号倒退"))
