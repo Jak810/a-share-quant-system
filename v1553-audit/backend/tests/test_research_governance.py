@@ -160,11 +160,26 @@ class ResearchAdmissionTests(unittest.TestCase):
                                       "valid-signature"),
         )
 
+    def _admit(self, item, approvals, ranking):
+        family = [item]
+        proof = ExperimentFamilyAttestation(
+            family_id="admission-test-family", inventory_sha256="f" * 64,
+            experiment_count=4, candidate_set_sha256=candidate_family_digest(family),
+            signer_id="test-independent-auditor", issued_at=NOW - timedelta(minutes=1),
+            expires_at=NOW + timedelta(minutes=5), signature="signed-test-proof",
+        )
+        return self.ledger.admit(
+            item, approvals, now=NOW, ranking=ranking,
+            family_candidates=family, family_attestation=proof,
+            family_verifier=lambda **payload: payload["signer_id"] == "test-independent-auditor"
+                and payload["signature"] == "signed-test-proof",
+        )
+
     def tearDown(self):
         self.tmp.cleanup()
 
     def test_requires_two_distinct_roles_and_persists_admission(self):
-        digest = self.ledger.admit(self.item, self.approvals, now=NOW, ranking=self.ranking)
+        digest = self._admit(self.item, self.approvals, self.ranking)
         self.assertEqual(len(digest), 64)
         with self.assertRaises(PermissionError):
             self.ledger.admit(self.item, self.approvals, now=NOW, ranking=self.ranking)
@@ -173,25 +188,25 @@ class ResearchAdmissionTests(unittest.TestCase):
         duplicate = (self.approvals[0], ResearchAdmissionApproval(
             "person-a", "RISK_APPROVER", "nonce-c", NOW, NOW + timedelta(minutes=5), "valid-signature"))
         with self.assertRaises(PermissionError):
-            self.ledger.admit(self.item, duplicate, now=NOW, ranking=self.ranking)
+            self._admit(self.item, duplicate, self.ranking)
 
     def test_rejects_failed_signature_and_expired_approval(self):
         bad = (self.approvals[0], ResearchAdmissionApproval(
             "person-b", "RISK_APPROVER", "nonce-b", NOW, NOW + timedelta(minutes=5), "bad"))
         with self.assertRaises(PermissionError):
-            self.ledger.admit(self.item, bad, now=NOW, ranking=self.ranking)
+            self._admit(self.item, bad, self.ranking)
         expired = (self.approvals[0], ResearchAdmissionApproval(
             "person-b", "RISK_APPROVER", "nonce-b", NOW - timedelta(minutes=10),
             NOW - timedelta(minutes=1), "valid-signature"))
         with self.assertRaises(PermissionError):
-            self.ledger.admit(self.item, expired, now=NOW, ranking=self.ranking)
+            self._admit(self.item, expired, self.ranking)
 
     def test_rejects_non_boolean_ranking_authority_flags(self):
         from dataclasses import replace
         for forged in (replace(self.ranking, eligible=1),
                        replace(self.ranking, executable=0)):
             with self.subTest(forged=forged), self.assertRaises(PermissionError):
-                self.ledger.admit(self.item, self.approvals, now=NOW, ranking=forged)
+                self._admit(self.item, self.approvals, forged)
 
     def test_rejects_malformed_rank_metric_types(self):
         from dataclasses import replace
@@ -205,7 +220,7 @@ class ResearchAdmissionTests(unittest.TestCase):
     def test_rejects_ranking_reused_for_modified_candidate(self):
         modified = candidate(oos_sharpe=9.9)
         with self.assertRaises(PermissionError):
-            self.ledger.admit(modified, self.approvals, now=NOW, ranking=self.ranking)
+            self._admit(modified, self.approvals, self.ranking)
 
     def test_rejects_forged_eligible_rank_for_failed_local_quality_gate(self):
         from dataclasses import replace
@@ -213,16 +228,15 @@ class ResearchAdmissionTests(unittest.TestCase):
         forged = replace(self.ranking, candidate_id=bad.candidate_id, pbo=bad.pbo,
                          oos_sharpe=bad.oos_sharpe, blockers=())
         with self.assertRaises(PermissionError):
-            self.ledger.admit(bad, self.approvals, now=NOW, ranking=forged)
+            self._admit(bad, self.approvals, forged)
 
     def test_cannot_admit_blocked_or_executable_candidate(self):
         blocked = _rank([candidate(point_in_time=False)])[0]
         with self.assertRaises(PermissionError):
-            self.ledger.admit(candidate(point_in_time=False), self.approvals,
-                              now=NOW, ranking=blocked)
+            self._admit(candidate(point_in_time=False), self.approvals, blocked)
         executable = type(self.ranking)(**{**self.ranking.__dict__, "executable": True})
         with self.assertRaises(PermissionError):
-            self.ledger.admit(self.item, self.approvals, now=NOW, ranking=executable)
+            self._admit(self.item, self.approvals, executable)
 
 
 if __name__ == "__main__":
