@@ -92,18 +92,19 @@ def make_windows(n: int, train_size: int, validation_size: int, test_size: int,
 def _metrics(values: Sequence[float]) -> ReturnMetrics:
     if not values:
         raise ValueError("收益序列不能为空")
+    normalized = [_finite_real(value, "每期收益") for value in values]
+    if any(value <= -1 for value in normalized):
+        raise ValueError("每期收益必须大于-100%")
     equity = peak = 1.0
     max_dd = 0.0
-    for r in values:
-        if isinstance(r, bool) or not isinstance(r, Real) or not isfinite(r) or r <= -1:
-            raise ValueError("每期收益必须为有限数值且大于-100%")
+    for r in normalized:
         equity *= 1.0 + r
         if not isfinite(equity):
             raise ValueError("复利权益计算溢出，拒绝生成无效回测指标")
         peak = max(peak, equity)
         max_dd = max(max_dd, (peak - equity) / peak if peak else 0.0)
-    volatility = pstdev(values)
-    sharpe = mean(values) / volatility * sqrt(252) if volatility > 0 else None
+    volatility = pstdev(normalized)
+    sharpe = mean(normalized) / volatility * sqrt(252) if volatility > 0 else None
     if not isfinite(max_dd) or (sharpe is not None and not isfinite(sharpe)):
         raise ValueError("回测统计指标溢出或非有限，拒绝生成结果")
     return ReturnMetrics(len(values), equity - 1.0, max_dd, sharpe,
@@ -136,6 +137,8 @@ def evaluate_walk_forward(timestamps: Sequence[datetime], gross_returns: Sequenc
     gross_values = tuple(_finite_real(x, "毛收益") for x in gross_returns)
     if any(x <= -1 for x in gross_values):
         raise ValueError("毛收益必须为有限数值且大于-100%")
+    turnover = turnover_values
+    gross_returns = gross_values
     max_test_drawdown = _finite_real(max_test_drawdown, "最大测试回撤阈值")
     if not 0 <= max_test_drawdown <= 1:
         raise ValueError("最大测试回撤阈值必须为0到1之间的有限数值")
