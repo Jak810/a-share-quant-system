@@ -61,6 +61,12 @@ class MarketStoreTests(unittest.TestCase):
     def test_calendar_duplicate_date_rejected(self):
         with self.assertRaisesRegex(ValueError,"不能重复"):
             self.store.write_calendar("SSE",[(date(2026,1,5),True),(date(2026,1,5),False)],"x","a"*64)
+    def test_calendar_rejects_nonhex_digest_and_non_date_rows(self):
+        with self.assertRaisesRegex(ValueError,"批次哈希"):
+            self.store.write_calendar("SSE",[(date(2026,1,5),True)],"calendar_x","g"*64)
+        with self.assertRaisesRegex(ValueError,"必须为date"):
+            self.store.write_calendar("SSE",[("2026-01-05",True)],"calendar_x","a"*64)
+
     def test_calendar_idempotent_and_conflict_protected(self):
         rows=[(date(2026,1,5),True)]
         self.assertEqual(self.store.write_calendar("SSE",rows,"calendar_x","a"*64),1)
