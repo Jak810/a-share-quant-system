@@ -62,6 +62,14 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             entry(outcome="UNKNOWN")
 
+    def test_configured_timeout_controls_sqlite_busy_timeout(self):
+        registry = AppendOnlyExperimentRegistry(self.db, timeout=0.25)
+        db = registry._connect()
+        try:
+            self.assertEqual(db.execute("PRAGMA busy_timeout").fetchone()[0], 250)
+        finally:
+            db.close()
+
     def test_out_of_band_inventory_tampering_is_detected_after_seal(self):
         self.registry.register(entry())
         self.registry.seal("family-a", now=NOW)
