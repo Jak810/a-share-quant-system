@@ -83,6 +83,11 @@ class ExperimentFamilyAttestationTests(unittest.TestCase):
                 [candidate("alpha"), candidate("beta", p_value=0.03)], proof, now=NOW,
                 verifier=lambda **kwargs: True,
             )
+        with self.assertRaises(PermissionError):
+            verify_experiment_family_attestation(
+                [candidate("alpha", oos_sharpe=9.9), candidate("beta", p_value=0.02)],
+                proof, now=NOW, verifier=lambda **kwargs: True,
+            )
 
     def test_attestation_rejects_expired_or_unverified_signature(self):
         from qiyun.research_governance import (
