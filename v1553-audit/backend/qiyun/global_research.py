@@ -396,6 +396,10 @@ class ResearchExperimentQueue:
                         sha256(prior_token.encode()).hexdigest()
                         if isinstance(prior_token, str) and prior_token else None
                     ),
+                    "previous_research_experiment_id": (
+                        sha256(f"{row['job_id']}|{prior_token}".encode("utf-8")).hexdigest()
+                        if isinstance(prior_token, str) and prior_token else None
+                    ),
                     "previous_attempt_fenced": True,
                 })
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
