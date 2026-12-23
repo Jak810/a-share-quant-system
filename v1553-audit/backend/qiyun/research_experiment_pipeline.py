@@ -164,9 +164,32 @@ class ResearchExperimentRecorder:
                     (experiment_id,),
                 ).fetchone()
             if existing:
+                # Resume an interrupted cross-database mirror from the immutable
+                # algorithm record; never rerun the experiment body.
+                with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+                    recorded = db.execute(
+                        "SELECT dataset_sha256,dataset_cutoff,config_sha256,result_json,created_by,created_at "
+                        "FROM algorithm_experiments WHERE experiment_id=?",
+                        (experiment_id,),
+                    ).fetchone()
                 try:
-                    self.verify_family_inventory_parity(payload["family_id"])
-                except PermissionError:
+                    result_payload = json.loads(recorded[3])
+                    outcome = result_payload["outcome"]
+                    if result_payload.get("candidate_id") != payload["candidate_id"]:
+                        raise ValueError("candidate mismatch")
+                    self.record_completed(
+                        payload["candidate_id"], family_id=payload["family_id"],
+                        experiment_id=experiment_id,
+                        dataset_sha256=recorded[0],
+                        dataset_cutoff=datetime.fromisoformat(recorded[1]),
+                        config_sha256=recorded[2], result=result_payload,
+                        outcome=outcome, artifact_sha256=payload["artifact_sha256"],
+                        created_by=recorded[4],
+                        started_at=datetime.fromisoformat(payload["started_at"]),
+                        finished_at=datetime.fromisoformat(recorded[5]),
+                    )
+                except Exception:
+                    # Keep the STARTED marker for explicit operator reconciliation.
                     continue
                 self._complete_start(experiment_id, now)
                 continue
