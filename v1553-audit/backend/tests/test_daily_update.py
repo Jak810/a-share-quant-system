@@ -92,7 +92,7 @@ class DailyUpdateTests(unittest.TestCase):
         ))
 
     def test_forged_daily_update_report_cannot_be_signed(self):
-        report = self.run_task([Provider("akshare",[make_bar()])])
+        report = self.run_task([Provider("akshare",[make_bar("akshare")])])
         forged = DailyUpdateReport(
             report.run_id,report.run_key,"success",report.attempts,
             report.provider,report.inserted_bars,report.unchanged_bars,
