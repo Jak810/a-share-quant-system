@@ -89,3 +89,20 @@ Source head: `076c0d64d792381a1cab3a01ed5bfcb84388e590`.
 - Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
 
 Scope limitation: algorithm registry and inventory remain separate SQLite stores; this adapter is not a cross-database atomic transaction and only mirrors callers that use it. It does not certify upstream runner/search-branch completeness. Mandatory runner integration, complete lifecycle capture, independent inventory audit, governed signing keys and multi-host HA/fencing remain open. This does not grant strategy execution authority.
+
+
+## 2026-12-24 — Experiment inventory parity gate and concurrent retry acceptance
+
+Exact source head: `a19c58f021265beddac1fe40d84257a13d9ddb4a`.
+
+- `ResearchExperimentRecorder` now binds each inventory artifact hash to the algorithm candidate's registered code hash and embeds candidate ID/outcome in the canonical experiment result evidence.
+- Added a read-only `verify_family_inventory_parity` check comparing recorded algorithm experiments with inventory rows before an external sealing process. It rejects unmirrored or malformed algorithm records and mismatched experiment evidence.
+- The parity check is deliberately NOT a sealing authority: the two SQLite databases are read independently, and upstream runner activity may be missing. A runner quiescence barrier and independent completeness audit remain mandatory; the method does not claim cross-database atomicity.
+- Eight regression tests cover normal sync, failure/abandonment, retry after mirror outage, conflicting replay, 8-way concurrent duplicate submission, missing inventory mirror, code-artifact binding and invalid metadata.
+- Push security/acceptance #51380766575: SUCCESS — **892 backend tests passed**.
+- PR security/acceptance #51380781084: SUCCESS — **892 backend tests passed**.
+- Push archive validation #51380766671: SUCCESS.
+- PR archive validation #51380780841: SUCCESS.
+- Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
+
+Remaining limitation: this is still an explicit adapter and point-in-time parity check over two separate local SQLite registries. It does not enforce all upstream runner/search paths, establish an atomic freeze across both stores, certify provider data, or grant strategy execution authority. Production runner integration, independent inventory audit, signer governance and HA/fencing remain open.
