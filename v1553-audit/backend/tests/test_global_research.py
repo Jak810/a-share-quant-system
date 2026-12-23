@@ -334,6 +334,16 @@ class GlobalResearchTests(unittest.TestCase):
             ).fetchone()
         import json
         self.assertEqual(json.loads(row[0])["outcome"], "FAILED")
+        experiment_id = self.queue.events("job-recorded-failure")[-1]["payload"]["research_experiment_id"]
+        with sqlite3.connect(recorder.algorithm_registry.database) as db:
+            result_json = db.execute(
+                "SELECT result_json FROM algorithm_experiments WHERE experiment_id=?",
+                (experiment_id,),
+            ).fetchone()[0]
+        execution_context = json.loads(result_json)["_experiment_execution_context"]
+        self.assertEqual(execution_context["dataset_provenance_provider_id"], "provider-a")
+        self.assertEqual(execution_context["dataset_provenance_signature"], "trusted-signature")
+        self.assertEqual(len(execution_context["dataset_provenance_manifest_sha256"]), 64)
 
     def test_empty_queue_returns_none(self):
         self.assertIsNone(self.queue.run_one(worker_id='worker', runner=lambda **_: {}, now=NOW))
