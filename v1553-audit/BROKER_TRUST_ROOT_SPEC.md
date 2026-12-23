@@ -1,0 +1,127 @@
+# Broker Trust Root and Execution Evidence Integration Specification
+
+Status: design specification; **not implemented as a production service**.
+Scope: G-001, G-002, G-013 and G-024 trust boundary for A-share broker evidence.
+Applies to: production adapter design, sandbox acceptance, and release review.
+
+## 1. Security objectives
+
+The system must establish that each imported order, fill, position and cash report:
+
+1. was produced by the broker/source registered for the exact account and environment;
+2. was signed by a currently trusted key belonging to that source;
+3. has not expired, been revoked, replayed, reordered, or altered;
+4. is bound to the expected report type, account, source, schema, sequence and observation time;
+5. remains verifiable at the time of final reconciliation approval, not merely at ingestion.
+
+A caller-supplied Python object, database row, HMAC test fixture, local snapshot, or successful CI run is not an independent trust root.
+
+## 2. Trust domains and separation
+
+- **Broker/source domain:** owns report signing keys and execution/report generation. Private keys never enter this repository or application runtime.
+- **Trust administration domain:** approves source-to-account/environment bindings, key enrollment, rotation, suspension and revocation. It is separately authenticated and audited.
+- **Application domain:** receives signed reports and public verification material; it cannot enroll its own trusted broker keys or override revocation.
+- **Human approval domain:** authenticates two distinct authorized approvers independently of the application database. Application user IDs alone are not proof of identity.
+- **Research/CI/PAPER domains:** use fixture identities only and have no production trust-admin permissions or production credentials.
+
+Production trust administration and broker evidence verification must be hosted and operated in the approved China production security boundary, subject to broker, legal, and regulatory requirements. Development and CI must use separate keys, endpoints, accounts and trust registries.
+
+## 3. Canonical signed report envelope
+
+Every report must be a versioned envelope containing at minimum:
+
+- schema_version and canonicalization_profile;
+- environment (sandbox or production);
+- broker_source_id and key_id;
+- account_id and report_type (ORDERS, FILLS, POSITIONS or CASH);
+- source_sequence and report_id;
+- as_of timestamp, issued_at timestamp and expiry;
+- nonce or unique report identifier suitable for replay detection;
+- payload_sha256 and the exact payload;
+- signature_algorithm and signature bytes.
+
+The signature must cover every security-relevant envelope field and the canonical payload. The implementation must define one canonical byte representation and reject duplicate JSON keys, non-finite numbers, ambiguous encodings, unknown critical fields and unsupported schema versions. Canonicalization and signature profiles must be versioned and fixed by the integration contract; no implicit algorithm negotiation is allowed.
+
+The report parser must preserve the exact received raw bytes for archival and compute a digest before parsing. A parsed/re-serialized object is not a substitute for the original signed bytes.
+
+## 4. Trust registry data model
+
+The independently administered registry must bind:
+
+- source_id -> broker/legal entity and source service identity;
+- source_id + account_id + environment -> permitted report types and account scope;
+- key_id -> source_id, public key/certificate, algorithm profile, not_before, not_after, status and registry version;
+- source/account binding -> status, effective dates and permitted schema/profile versions.
+
+Key and binding states are explicit: PENDING, ACTIVE, SUSPENDED, REVOKED, EXPIRED and RETIRED. Only ACTIVE records within their validity interval may verify new reports. Unknown, missing, ambiguous, stale or unavailable registry state fails closed.
+
+The application must not infer account authorization from a valid signature alone. A valid key for one account or environment must never authorize another.
+
+## 5. Rotation, suspension and revocation
+
+1. Enroll a new public key only after out-of-band broker identity and ownership verification, dual administrative approval, and an immutable audit event.
+2. Support a bounded overlap window where old and new keys are both active, with explicit start/end times and sequence cutover rules. Never silently accept indefinite overlap.
+3. Record the registry version and key ID used for every verification.
+4. Revocation and suspension take effect according to a defined authoritative timestamp and monotonic registry version. Emergency revocation must invalidate cached trust promptly.
+5. A verifier must not accept a cached ACTIVE state beyond its short, explicitly configured freshness bound. If the registry cannot be refreshed within that bound, verification fails closed.
+6. A report signed before revocation is not automatically acceptable after revocation; acceptance policy must be explicit and report-specific, with immutable audit evidence.
+7. Key compromise requires immediate revocation, account freeze, evidence quarantine, affected-report discovery, and controlled re-reconciliation. Rotation is not a substitute for incident response.
+
+## 6. Atomic verification contract
+
+The production verifier must perform one logically atomic verification decision against a single current trust snapshot:
+
+- resolve the source/account/environment/report-type binding;
+- resolve key_id and current key state;
+- check validity interval, revocation, registry version and profile;
+- verify the signature over the exact canonical envelope;
+- validate report time, expiry, schema and source sequence policy;
+- return the registry version, key ID and verification decision for audit.
+
+The existing application protocol separates an early is_source_authorized lookup from verify(report). The second operation MUST independently re-read and enforce current trust. It must not trust or reuse the earlier boolean result. The implementation must document its consistency guarantee and maximum revocation propagation delay. If it cannot guarantee a current enough trust snapshot, it returns failure.
+
+The verifier returns literal boolean True only for a complete success. Exceptions, timeouts, unknown states, stale registry versions, partial validation, or truthy non-booleans are rejection conditions.
+
+## 7. Replay, ordering and recovery
+
+Replay controls are scoped at least by environment, source, account and report stream. Persist unique report IDs/nonces and source sequence numbers under an atomic transaction. Duplicate IDs, reused nonces, sequence rollback, conflicting duplicate payloads, and unexplained gaps must be quarantined and trigger the configured account freeze/reconciliation process.
+
+Sequence gaps may be legitimate only where the broker protocol explicitly defines recoverable pagination or stream resumption. Recovery must fetch and verify the missing range; it must not reset the sequence counter or accept a caller assertion.
+
+Persist raw evidence, canonical digest, key ID, registry version, verification time, parser/profile version and quarantine disposition in an independently protected evidence archive. A local SQLite immutable trigger is defense in depth, not WORM storage.
+
+## 8. Failure and operational policy
+
+- Registry unavailable or stale: reject new evidence and keep the account locked.
+- Unknown key/source/account mapping: reject and quarantine.
+- Expired/revoked/suspended key: reject and quarantine.
+- Signature or canonicalization mismatch: reject and quarantine.
+- Duplicate/reordered/conflicting report: quarantine and freeze according to the affected account scope.
+- Clock uncertainty beyond configured tolerance: reject; do not silently widen the window.
+- Evidence archive unavailable: do not process the report or release reservations.
+- Trust administration change during final unlock: re-read current trust within final approval; if consistency cannot be established, reject unlock.
+
+All trust administration events, verifier decisions, registry versions, key IDs, failed checks and operator actions must be exported to an independently controlled, append-only audit destination. Audit retention and access controls are governed separately from the trading database.
+
+## 9. Required acceptance tests before production
+
+- Valid report for correct source/account/environment/type succeeds.
+- Valid signature for a different account, environment or report type fails.
+- Unknown, suspended, expired and revoked keys fail.
+- Revocation between preliminary source lookup and cryptographic verification fails.
+- Registry outage and stale-cache expiry fail closed.
+- Rotation overlap accepts only the explicitly allowed keys and time window.
+- Old key fails after cutover/revocation.
+- Signature tampering, payload tampering, duplicate JSON keys and unsupported algorithms fail.
+- Duplicate report ID, nonce, broker execution ID and source sequence are detected atomically.
+- Sequence rollback, gaps, reordered reports and reconnect replay follow documented recovery behavior.
+- Trust change between reconciliation PASS and second-person unlock blocks unlock.
+- Trust change between two approvals blocks final unlock.
+- Process crash at every persistence boundary leaves evidence, locks and reservations in a recoverable fail-closed state.
+- Independent security review and broker sandbox evidence confirm the implementation, not just unit tests.
+
+## 10. Release gates and implementation ownership
+
+The current repository supplies verifier protocols, fail-closed call sites, deterministic test fixtures and regression tests. It does **not** supply the production registry, broker signing keys, asymmetric verification service, certificate lifecycle, KMS/HSM integration, independent approver identity service, WORM archive or broker adapter.
+
+Production implementation must be delivered as separately reviewed components with named operational owners, threat model, deployment architecture, recovery procedures, key-compromise runbook and broker-sandbox evidence. No production order permission may be granted until G-001/G-002/G-013/G-024 pass independent review and all applicable release gates are approved.
