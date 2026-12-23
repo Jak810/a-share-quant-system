@@ -706,11 +706,11 @@ class ResearchExperimentRecorder:
                 (family_id,),
             ).fetchall()
             start_rows = db.execute(
-                "SELECT experiment_id,payload_json,status FROM research_experiment_starts"
+                "SELECT experiment_id,payload_json,status,completed_at FROM research_experiment_starts"
             ).fetchall()
         starts = {
-            experiment_id: (json.loads(payload_json), status)
-            for experiment_id, payload_json, status in start_rows
+            experiment_id: (json.loads(payload_json), status, completed_at)
+            for experiment_id, payload_json, status, completed_at in start_rows
         }
         with sqlite3.connect(self.inventory_registry.database) as db:
             inventory_rows = db.execute(
@@ -731,9 +731,10 @@ class ResearchExperimentRecorder:
                     if payload.get("_legacy_import") is not True:
                         raise PermissionError("缺少持久化STARTED事件或显式legacy导入标记")
                 else:
-                    start_payload, start_status = start_record
-                    if start_status != "COMPLETED" or payload.get("_legacy_import") is True:
-                        raise PermissionError("实验STARTED日志尚未完成或legacy标记冲突")
+                    start_payload, start_status, start_completed_at = start_record
+                    if (start_status != "COMPLETED" or start_completed_at != created_at
+                            or payload.get("_legacy_import") is True):
+                        raise PermissionError("实验STARTED日志尚未完成、完成时间不一致或legacy标记冲突")
                     expected_start = {
                         "candidate_id": candidate_id,
                         "family_id": family_id,
