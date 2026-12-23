@@ -85,6 +85,8 @@ class DailyUpdateTests(unittest.TestCase):
         self.assertEqual(a.status, "success")
         self.assertTrue(a.coverage_complete)
         self.assertEqual(a.inserted_bars, 1)
+        self.assertEqual(len(a.batch_sha256),64)
+        self.assertEqual(a.batch_sha256,b.batch_sha256)
         self.assertEqual(a, b)
         self.assertEqual(p.calls, 1)
     def test_missing_session_fails_closed(self):
@@ -97,6 +99,7 @@ class DailyUpdateTests(unittest.TestCase):
             now=self.now, max_attempts=1)
         self.assertEqual(report.status, "failed")
         self.assertFalse(report.coverage_complete)
+        self.assertEqual(len(report.batch_sha256),64)
         self.assertIn("覆盖审计失败", report.error)
     def test_unclassified_provider_error_message_is_redacted(self):
         report = self.run_task(
