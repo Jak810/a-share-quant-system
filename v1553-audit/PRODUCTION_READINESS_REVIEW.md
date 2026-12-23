@@ -286,3 +286,8 @@ The signed-envelope verifier now has a concrete adapter for the existing executi
 The `signed_envelope` field is optional on the shared dataclass only for backward-compatible PAPER fixtures. The production adapter rejects a missing envelope. Existing databases are migrated additively; historic fixture rows remain without raw-envelope evidence and must not be reclassified as production-authenticated reports.
 
 **Boundary:** this closes the application wiring and raw-evidence persistence gap, not the external trust gap. Production still needs an independently operated source-scope/trust registry, current key snapshots, broker-issued public keys, a vetted asymmetric signature backend, KMS/HSM governance, broker-specific transport/adapter, WORM evidence retention, sandbox acceptance and independent security review. No live broker connectivity or live trading is enabled.
+
+
+## 2026-12-23 — Execution evidence identity cross-audit
+
+The PAPER ledger's internal audit now cross-checks the execution-evidence account, order, source ID, broker execution ID, source sequence and cumulative filled quantity against the immutable unified-fill result record. The cumulative quantity is now included in that result record. A regression test drops the SQLite update trigger, substitutes the stored source ID, and verifies that the audit reports MISMATCH and locks the account. This detects local metadata substitution independently of the raw-envelope byte digest; it does not replace broker signature verification or external immutable retention.
