@@ -41,6 +41,18 @@ class AcceptTestExecutionReport:
         return report.source_signature == "test-execution-signature"
 
 
+class AcceptTestExecutionReportWithReceipt(AcceptTestExecutionReport):
+    def verify_with_receipt(self, report):
+        import hashlib
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            envelope_sha256=hashlib.sha256(report.signed_envelope).hexdigest(),
+            key_id="paper-test-key",
+            registry_version=1,
+            verified_at=datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc),
+        )
+
+
 def make_execution_report(database, *, account_id, order_id, instrument, side, quantity,
                           price, fees, executed_at, cumulative, fill_id, sequence=None):
     import sqlite3
@@ -610,6 +622,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
 
     def test_raw_signed_execution_envelope_tampering_locks_account(self):
         import hashlib
+        self.c.execution_report_verifier = AcceptTestExecutionReportWithReceipt()
         raw = b'{"exact":"original"}'
         report = make_execution_report(
             self.db, account_id="acct", order_id=self.order.order_id,
