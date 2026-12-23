@@ -15,6 +15,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
+from typing import Mapping
 
 from .risk_controlled_orders import RiskControlledOrderCoordinator
 
@@ -137,10 +138,14 @@ class PaperOrderAdmissionService:
         db.execute("INSERT INTO paper_authorization_events(authorization_id,event_type,reason,binding_sha256) VALUES(?,?,?,?)",
                    (authorization_id, "ISSUED", "可信快照/中央风险/预算预留/纸面订单在同一事务完成", digest))
 
-    def admit(self, **order_request) -> PaperRiskAuthorization:
+    def admit(self, *, _approval_binding: Mapping[str, object] | None = None,
+              **order_request) -> PaperRiskAuthorization:
         """Create a risk-controlled paper order and its authorization atomically."""
+        if _approval_binding is not None and not isinstance(_approval_binding, Mapping):
+            raise ValueError("人工审批绑定必须为映射")
         order = self.coordinator.create_order(
-            **order_request, _paper_authorization_issuer=self._issue_in_transaction)
+            **order_request, _paper_authorization_issuer=self._issue_in_transaction,
+            _paper_approval_binding=_approval_binding)
         with closing(self._session()) as db:
             row = db.execute("SELECT * FROM paper_risk_authorizations WHERE order_id=?", (order.order_id,)).fetchone()
         if row is None:
