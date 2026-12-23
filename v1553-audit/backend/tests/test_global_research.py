@@ -157,8 +157,8 @@ class GlobalResearchTests(unittest.TestCase):
             config={'x': 4}, seed=10, created_at=NOW)
         # Claim directly to model process loss before completion.
         with self.queue._db() as db:
-            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id='dead',lease_until=? WHERE job_id='job-reclaim'",
-                ((NOW + timedelta(seconds=1)).isoformat(),))
+            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id='dead',lease_until=?,lease_token=? WHERE job_id='job-reclaim'",
+                ((NOW + timedelta(seconds=1)).isoformat(), "dead-worker-token"))
         result = self.queue.run_one(worker_id='worker-recovered', runner=lambda **kw: {
             'dataset_sha256': kw['dataset'].content_sha256,
             'config_sha256': __import__('hashlib').sha256(b'{"x":4}').hexdigest(),
@@ -167,7 +167,14 @@ class GlobalResearchTests(unittest.TestCase):
             now=NOW + timedelta(seconds=2))
         self.assertEqual(result.job_id, 'job-reclaim')
         self.assertEqual(result.status, 'SUCCEEDED')
-        self.assertIn('LEASE_RECLAIMED', [x['action'] for x in self.queue.events('job-reclaim')])
+        events = self.queue.events('job-reclaim')
+        self.assertIn('LEASE_RECLAIMED', [x['action'] for x in events])
+        reclaimed = next(x for x in events if x['action'] == 'LEASE_RECLAIMED')
+        self.assertEqual(reclaimed['payload']['previous_worker_id'], 'dead')
+        self.assertEqual(reclaimed['payload']['previous_lease_token_sha256'],
+            __import__('hashlib').sha256(b'dead-worker-token').hexdigest())
+        self.assertTrue(reclaimed['payload']['previous_attempt_fenced'])
+        self.assertEqual(len(reclaimed['payload']['lease_token_sha256']), 64)
 
     def test_expired_lease_fences_stale_worker_even_when_worker_id_is_reused(self):
         self.queue.enqueue(job_id='job-fenced', candidate_id='alg-fenced', dataset=self.manifest(),
