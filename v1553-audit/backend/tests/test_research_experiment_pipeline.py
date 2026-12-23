@@ -130,6 +130,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             family_id="momentum", experiment_id="durable-start",
             dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
             config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            execution_context={"worker_id": "runner-a", "attempt": 1},
         )
         with sqlite3.connect(self.algorithm.database) as db:
             row = db.execute(
