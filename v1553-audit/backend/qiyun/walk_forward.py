@@ -103,8 +103,11 @@ def _metrics(values: Sequence[float]) -> ReturnMetrics:
             raise ValueError("复利权益计算溢出，拒绝生成无效回测指标")
         peak = max(peak, equity)
         max_dd = max(max_dd, (peak - equity) / peak if peak else 0.0)
-    volatility = pstdev(normalized)
-    sharpe = mean(normalized) / volatility * sqrt(252) if volatility > 0 else None
+    try:
+        volatility = pstdev(normalized)
+        sharpe = mean(normalized) / volatility * sqrt(252) if volatility > 0 else None
+    except (OverflowError, ValueError, ZeroDivisionError):
+        raise ValueError("回测收益统计发生数值溢出，拒绝生成结果") from None
     if not isfinite(max_dd) or (sharpe is not None and not isfinite(sharpe)):
         raise ValueError("回测统计指标溢出或非有限，拒绝生成结果")
     return ReturnMetrics(len(values), equity - 1.0, max_dd, sharpe,
