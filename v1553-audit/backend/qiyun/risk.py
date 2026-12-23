@@ -35,7 +35,7 @@ class RiskEngine:
         if not isinstance(authorization, str) or authorization not in {"paper", "manual_live"}:
             return deny("当前授权阶段仅允许分析，不允许生成可执行买入量")
         if authorization == "manual_live":
-            if self.policy is None or not self.policy.fully_approved:
+            if self.policy is None or not self.policy.live_approved:
                 return deny("MANUAL_LIVE必须注入完整批准且已生效的中央风险政策；当前仅允许研究/模拟")
         if not isinstance(code, str) or not code.strip():
             return deny("证券代码无效，拒绝交易")
