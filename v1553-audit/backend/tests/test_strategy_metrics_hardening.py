@@ -39,6 +39,15 @@ class StrategyMetricsHardeningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "规范"):
             self.scorecard(strategy_id="alpha\n1")
 
+    def test_scorecard_rejects_padded_strategy_identity(self):
+        with self.assertRaisesRegex(ValueError, "规范"):
+            self.scorecard(strategy_id=" alpha-1 ")
+
+    def test_profit_factor_overflow_is_not_treated_as_infinite_evidence(self):
+        item = self.scorecard(gross_profit=1e308, gross_loss=1e-308)
+        self.assertIsNone(item.profit_factor)
+        self.assertEqual(propose_weight(item, 0.5).proposed_weight, 0.5)
+
     def test_zero_loss_sample_has_undefined_profit_factor_and_no_weight_increase(self):
         item = self.scorecard(gross_profit=240.0, gross_loss=0.0, net_pnl=240.0)
         self.assertIsNone(item.profit_factor)
