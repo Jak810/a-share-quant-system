@@ -457,6 +457,14 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 db.execute("UPDATE execution_report_evidence SET report_sha256=? WHERE fill_id='f1'", ("0" * 64,))
         self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
 
+    def test_execution_report_evidence_timestamp_is_persisted_as_canonical_utc(self):
+        self.post()
+        with self.c._session() as db:
+            row = db.execute(
+                "SELECT executed_at FROM execution_report_evidence WHERE fill_id='f1'"
+            ).fetchone()
+        self.assertEqual(row["executed_at"], "2026-12-21T02:00:00+00:00")
+
     def test_internal_audit_locks_account_when_execution_report_evidence_is_missing(self):
         self.post()
         with self.c._session() as db:
