@@ -525,6 +525,9 @@ class OrderLifecycleLedger:
             self._event(conn, oid, order["account_id"], "AUTHORITATIVE_TERMINAL_CONFIRMED", report_id,
                         {"status": status, "source_id": source_id, "source_sequence": source_sequence,
                          "cumulative_filled_quantity": cumulative_filled_quantity, "report_sha256": digest,
+                         "envelope_sha256": envelope_digest, "broker_key_id": broker_key_id,
+                         "trust_registry_version": trust_registry_version,
+                         "broker_verified_at": broker_verified_at,
                          "released_remaining": str(remaining)})
             conn.commit()
             return self._record(conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone())
