@@ -360,11 +360,13 @@ class ResearchExperimentQueue:
           row["error_code"], False)
 
     def run_one(self, *, worker_id: str, runner: TrustedExperimentRunner, now: datetime,
-                lease_seconds: int = 300, experiment_recorder: object | None = None) -> ExperimentJob | None:
+                lease_seconds: int = 300, experiment_recorder: object | None = None,
+                clock: Callable[[], datetime] = lambda: datetime.now().astimezone()) -> ExperimentJob | None:
         worker = _text(worker_id, "worker_id", 128); stamp = _aware(now, "now")
         if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 1:
             raise ValueError("lease_seconds必须为正整数")
         if not callable(runner): raise TypeError("必须注入可信实验运行器")
+        if not callable(clock): raise TypeError("clock必须为可调用对象")
         if self.require_experiment_recorder and experiment_recorder is None:
             raise PermissionError(
                 "研究队列默认要求ResearchExperimentRecorder；未登记到实验族库存的运行不得执行"
@@ -503,6 +505,7 @@ class ResearchExperimentQueue:
             final_status, error = "SUCCEEDED", None
         except Exception as exc:  # persist a safe code, never arbitrary exception text
             encoded, final_status, error = None, "FAILED", type(exc).__name__
+        completed_at = _aware(clock(), "completed_at")
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             current = db.execute("SELECT status,worker_id,lease_token FROM research_jobs WHERE job_id=?", (row["job_id"],)).fetchone()
@@ -510,13 +513,13 @@ class ResearchExperimentQueue:
                     or current["worker_id"] != worker or current["lease_token"] != lease_token):
                 db.rollback(); raise RuntimeError("研究任务租约状态冲突")
             db.execute("UPDATE research_jobs SET status=?,result_json=?,error_code=?,updated_at=?,lease_until=NULL,lease_token=NULL WHERE job_id=?",
-              (final_status, encoded, error, stamp, row["job_id"]))
+              (final_status, encoded, error, completed_at, row["job_id"]))
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
               (row["job_id"], final_status, worker, _json({
                   "error_code": error,
                   "lease_token_sha256": sha256(lease_token.encode()).hexdigest(),
                   "research_experiment_id": research_experiment_id,
-              }), stamp))
+              }), completed_at))
             db.commit()
         return self.get(row["job_id"])
 
