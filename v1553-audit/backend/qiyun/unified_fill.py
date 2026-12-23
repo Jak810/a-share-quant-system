@@ -380,6 +380,10 @@ class UnifiedFillCoordinator:
                 if commit_order_map != lifecycle_order_map:
                     differences.append("统一提交记录关联订单不一致")
                 for reservation in reservations:
+                    if reservation["status"] == "UNKNOWN":
+                        differences.append(
+                            f"存在未解决的UNKNOWN风险预留:{reservation['reservation_id']}"
+                        )
                     try:
                         amount, remaining, committed = map(Decimal, (reservation["amount"], reservation["remaining"], reservation["committed"]))
                         # SQLite SUM over TEXT may coerce through binary float; sum
