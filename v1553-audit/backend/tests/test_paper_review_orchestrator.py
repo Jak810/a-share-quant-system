@@ -127,6 +127,9 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
         self.assertEqual(len(result.approval_digest), 64)
         self.assertEqual(len(self.admitted), 1)
         self.assertEqual(self.verifier.calls, 1)
+        approval_binding = self.admitted[0]["_approval_binding"]
+        self.assertEqual(approval_binding["review_id"], self.cycle.review.review_id)
+        self.assertEqual(approval_binding["strategy_artifact_sha256"], "f" * 64)
 
     def test_review_blocked_rejects_before_verifier_or_admission(self):
         cycle = self.make_cycle("BLOCKED")
@@ -283,6 +286,9 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
                 result.authorization.token, order_id=result.authorization.order_id,
                 account_id="acct")
             self.assertEqual(binding["environment"], "PAPER")
+            self.assertEqual(binding["human_approval"]["review_id"], cycle.review.review_id)
+            self.assertEqual(binding["human_approval"]["strategy_artifact_sha256"], "f" * 64)
+            self.assertEqual(binding["human_approval"]["approval_digest"], result.approval_digest)
             self.assertGreater(
                 budget.get_state("acct", "ACCOUNT", "*").reserved, Decimal("0"))
         finally:
