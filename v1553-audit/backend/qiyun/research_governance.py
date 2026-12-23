@@ -351,9 +351,31 @@ class ResearchAdmissionLedger:
                           allow_nan=False).encode("utf-8")
 
     def admit(self, candidate: ResearchCandidate, approvals: Sequence[ResearchAdmissionApproval],
-              *, now: datetime, ranking: RankedCandidate) -> str:
+              *, now: datetime, ranking: RankedCandidate,
+              family_candidates: Sequence[ResearchCandidate] | None = None,
+              family_attestation: ExperimentFamilyAttestation | None = None,
+              family_verifier: Callable[..., bool] | None = None,
+              false_discovery_rate: float = 0.05, max_pbo: float = 0.20,
+              max_drawdown: float = 0.35, min_observations: int = 100) -> str:
         if not isinstance(candidate, ResearchCandidate) or not isinstance(ranking, RankedCandidate):
             raise PermissionError("候选或排名证据类型无效")
+        if family_candidates is None or family_attestation is None or family_verifier is None:
+            raise PermissionError("研究准入必须重新验证完整实验族签名证明")
+        try:
+            verify_experiment_family_attestation(
+                family_candidates, family_attestation, verifier=family_verifier, now=now,
+            )
+            expected_rows = _rank_candidates_core(
+                family_candidates, false_discovery_rate=false_discovery_rate,
+                max_pbo=max_pbo, max_drawdown=max_drawdown,
+                min_observations=min_observations,
+            )
+        except (ValueError, PermissionError) as exc:
+            raise PermissionError("实验族完整性或重新排名验证失败") from exc
+        matches = [item for item in family_candidates if item == candidate]
+        expected_ranking = next((row for row in expected_rows if row.candidate_id == candidate.candidate_id), None)
+        if len(matches) != 1 or expected_ranking is None or ranking != expected_ranking:
+            raise PermissionError("候选不属于已签名实验族，或排名与完整实验族重算结果不一致")
         if (ranking.candidate_id != candidate.candidate_id
                 or type(ranking.eligible) is not bool or ranking.eligible is not True
                 or type(ranking.executable) is not bool or ranking.executable is not False
@@ -375,12 +397,6 @@ class ResearchAdmissionLedger:
                 or isinstance(ranking.rank, bool) or not isinstance(ranking.rank, int)
                 or ranking.rank < 1):
             raise PermissionError("排名证据与候选版本不一致或不完整")
-        local_check = _rank_candidates_core(
-            [candidate], false_discovery_rate=1.0, max_pbo=1.0,
-            max_drawdown=1.0, min_observations=1,
-        )[0]
-        if not local_check.eligible:
-            raise PermissionError("候选自身的数据质量或偏差控制门槛未通过")
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("now必须为带时区时间")
         if not isinstance(approvals, Sequence) or len(approvals) != 2 or any(
