@@ -210,3 +210,25 @@ The reconciliation schema now ensures the shared `risk_control_locks` table exis
 Regression tests cover combined lock-state reporting, refusal to request reconciliation unlock while risk-frozen, and a risk freeze introduced after the first approval. The latter verifies that the second approval is rolled back and the account remains locked.
 
 This is still a local single-host SQLite control. It does not establish an independently authenticated human role system, durable cash/position ledger truth, external audit, or production-grade distributed fencing. In particular, a caller-supplied paper snapshot is not a substitute for a durable, independently verified local cash/position ledger.
+
+## 2026-12-23 — Persistent local-ledger binding for reconciliation unlock
+
+The reconciliation engine now derives its own deterministic, account-scoped SHA-256
+fingerprint from the persistent PAPER accounting, order lifecycle, central budget,
+reservation, fill, unified-fill, execution-evidence, and risk-control books using
+the same SQLite write transaction. The caller-supplied `paper_snapshot` argument
+is retained for API compatibility only and is not accepted as local evidence.
+A reconciliation PASS requires an initialized local accounting account and all
+required local books; broker POSITIONS and CASH reports are compared against
+positions derived from persisted accounting lots and persisted cash.
+
+The local-ledger fingerprint is stored with each reconciliation run and unlock
+request, included in the signed two-person approval message, rechecked when an
+unlock request is created, and recomputed under `BEGIN IMMEDIATE` during final
+approval. Any missing book or fingerprint drift prevents unlock. This is a
+PAPER-ledger integrity control only: it does not make the local ledger an
+independent broker authority, does not replace independently authenticated
+broker cash/position evidence, and does not satisfy production identity/KMS/HSM
+or multi-host transaction requirements. Production reconciliation remains
+blocked until those external trust and deployment controls are independently
+implemented and accepted.
