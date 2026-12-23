@@ -45,7 +45,7 @@ class ResearchRankingTests(unittest.TestCase):
     def test_corrects_entire_family_and_ranks_only_fully_eligible_candidates(self):
         items = [candidate("a", p_value=0.001), candidate("b", p_value=0.02),
                  candidate("c", p_value=0.04, survivorship_free=False)]
-        ranked = {row.candidate_id: row for row in rank_candidates(items, min_observations=100)}
+        ranked = {row.candidate_id: row for row in rank_candidates(items, min_observations=100, family_complete=True)}
         self.assertTrue(ranked["a"].eligible)
         self.assertTrue(ranked["b"].eligible)
         self.assertFalse(ranked["c"].eligible)
@@ -57,13 +57,17 @@ class ResearchRankingTests(unittest.TestCase):
                          nested_walk_forward_passed=False, embargo_passed=False,
                          cost_stress_passed=False, pbo=0.9, oos_sharpe=-0.1,
                          max_drawdown=0.8, observations=5)
-        result = rank_candidates([item], min_observations=100)[0]
+        result = rank_candidates([item], min_observations=100, family_complete=True)[0]
         self.assertFalse(result.eligible)
         self.assertGreaterEqual(len(result.blockers), 8)
 
+    def test_rejects_incomplete_multiple_testing_family(self):
+        with self.assertRaises(PermissionError):
+            rank_candidates([candidate()])
+
     def test_rejects_duplicate_candidate_ids(self):
         with self.assertRaises(ValueError):
-            rank_candidates([candidate("same"), candidate("same")])
+            rank_candidates([candidate("same"), candidate("same")], family_complete=True)
 
 
 class ResearchAdmissionTests(unittest.TestCase):
@@ -74,7 +78,7 @@ class ResearchAdmissionTests(unittest.TestCase):
             self.db, verifier=lambda **kwargs: kwargs["signature"] == "valid-signature"
         )
         self.item = candidate()
-        self.ranking = rank_candidates([self.item])[0]
+        self.ranking = rank_candidates([self.item], family_complete=True)[0]
         self.approvals = (
             ResearchAdmissionApproval("person-a", "RESEARCH_APPROVER", "nonce-a",
                                       NOW - timedelta(minutes=1), NOW + timedelta(minutes=5),
@@ -111,7 +115,7 @@ class ResearchAdmissionTests(unittest.TestCase):
             self.ledger.admit(self.item, expired, now=NOW, ranking=self.ranking)
 
     def test_cannot_admit_blocked_or_executable_candidate(self):
-        blocked = rank_candidates([candidate(point_in_time=False)])[0]
+        blocked = rank_candidates([candidate(point_in_time=False)], family_complete=True)[0]
         with self.assertRaises(PermissionError):
             self.ledger.admit(candidate(point_in_time=False), self.approvals,
                               now=NOW, ranking=blocked)
