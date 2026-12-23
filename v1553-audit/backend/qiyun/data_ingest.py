@@ -82,8 +82,9 @@ class DataBatch:
             raise ValueError("DataBatch存在重复证券与时间")
         if any(bar.source != self.source or bar.adjustment_basis != self.adjustment_basis for bar in self.bars):
             raise ValueError("DataBatch来源或复权口径与明细不一致")
-        if self.bars != tuple(sorted(self.bars, key=lambda bar: (bar.timestamp, bar.code))):
-            raise ValueError("DataBatch必须按时间和证券代码排序")
+        ordered = tuple(sorted(self.bars, key=lambda bar: (bar.timestamp, bar.code)))
+        if self.bars != ordered:
+            object.__setattr__(self, "bars", ordered)
     @property
     def codes(self): return tuple(sorted({b.code for b in self.bars}))
     @property
