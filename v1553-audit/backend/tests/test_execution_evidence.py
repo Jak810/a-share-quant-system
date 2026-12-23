@@ -97,6 +97,9 @@ class ExecutionEvidenceTests(unittest.TestCase):
 
     def test_verifier_must_return_literal_true_not_truthy_value(self):
         class TruthyVerifier:
+            def is_source_authorized(self, account_id, source_id):
+                return True
+
             def verify(self, report):
                 return 1
 
@@ -105,6 +108,9 @@ class ExecutionEvidenceTests(unittest.TestCase):
 
     def test_verifier_exception_fails_closed(self):
         class BrokenVerifier:
+            def is_source_authorized(self, account_id, source_id):
+                return True
+
             def verify(self, report):
                 raise RuntimeError("synthetic verifier outage")
 
@@ -125,10 +131,10 @@ class ExecutionEvidenceTests(unittest.TestCase):
 
 
     def test_source_id_must_be_authorized_for_exact_account(self):
+        changed = replace(self.report, source_id="untrusted-source", content_sha256="")
+        changed = replace(changed, content_sha256=execution_report_sha256(changed))
         with self.assertRaisesRegex(PermissionError, "未获该账户授权"):
-            self.verify(report=replace(
-                self.report, source_id="untrusted-source", content_sha256=""
-            ))
+            self.verify(report=changed)
 
     def test_verifier_without_independent_source_registry_fails_closed(self):
         class SignatureOnly:
