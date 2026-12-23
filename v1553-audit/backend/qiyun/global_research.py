@@ -361,12 +361,15 @@ class ResearchExperimentQueue:
 
     def run_one(self, *, worker_id: str, runner: TrustedExperimentRunner, now: datetime,
                 lease_seconds: int = 300, experiment_recorder: object | None = None,
-                clock: Callable[[], datetime] = lambda: datetime.now().astimezone()) -> ExperimentJob | None:
+                clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+                worker_liveness_verifier: Callable[[str, str], bool] | None = None) -> ExperimentJob | None:
         worker = _text(worker_id, "worker_id", 128); stamp = _aware(now, "now")
         if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 1:
             raise ValueError("lease_seconds必须为正整数")
         if not callable(runner): raise TypeError("必须注入可信实验运行器")
         if not callable(clock): raise TypeError("clock必须为可调用对象")
+        if worker_liveness_verifier is not None and not callable(worker_liveness_verifier):
+            raise TypeError("worker_liveness_verifier必须为可调用对象")
         if self.require_experiment_recorder and experiment_recorder is None:
             raise PermissionError(
                 "研究队列默认要求ResearchExperimentRecorder；未登记到实验族库存的运行不得执行"
@@ -384,6 +387,25 @@ class ResearchExperimentQueue:
             if row is None:
                 db.commit(); return None
             reclaimed = row["status"] == "RUNNING"
+            if reclaimed:
+                prior_worker = row["worker_id"]
+                prior_token = row["lease_token"]
+                # Lease expiry is only a timeout, not proof that the old process
+                # stopped. Reclaim requires an independent authority to confirm
+                # the exact worker/lease is no longer executing.
+                if (not isinstance(prior_worker, str) or not prior_worker
+                        or not isinstance(prior_token, str) or not prior_token
+                        or worker_liveness_verifier is None):
+                    db.commit()
+                    return None
+                try:
+                    confirmed_stopped = worker_liveness_verifier(prior_worker, prior_token)
+                except Exception as exc:
+                    db.rollback()
+                    raise PermissionError("旧Worker存活状态验证失败；拒绝接管过期租约") from exc
+                if confirmed_stopped is not False:
+                    db.commit()
+                    return None
             db.execute("UPDATE research_jobs SET status='RUNNING',worker_id=?,updated_at=?,lease_until=?,lease_token=? WHERE job_id=?", (worker, stamp, lease_until, lease_token, row["job_id"]))
             attempt_evidence = {
                 "lease_token_sha256": sha256(lease_token.encode()).hexdigest(),
@@ -402,7 +424,7 @@ class ResearchExperimentQueue:
                         sha256(f"{row['job_id']}|{prior_token}".encode("utf-8")).hexdigest()
                         if isinstance(prior_token, str) and prior_token else None
                     ),
-                    "previous_attempt_fenced": True,
+                    "previous_attempt_commit_fenced": True,
                 })
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
               (row["job_id"], "LEASE_RECLAIMED" if reclaimed else "CLAIMED",
