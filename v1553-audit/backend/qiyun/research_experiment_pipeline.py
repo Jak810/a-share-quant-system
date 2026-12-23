@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from hashlib import sha256
 import json
+import sqlite3
 from typing import Mapping
 
 from .algorithm_research import AlgorithmResearchRegistry
@@ -64,6 +65,15 @@ class ResearchExperimentRecorder:
     ):
         if not isinstance(result, Mapping):
             raise ValueError("result必须为映射")
+        candidate_before = self.algorithm_registry.get(candidate_id)
+        if candidate_before.family != family_id:
+            raise ValueError("family_id必须与算法候选登记的family一致")
+        result_payload = dict(result)
+        if (("candidate_id" in result_payload and result_payload["candidate_id"] != candidate_id)
+                or ("outcome" in result_payload and result_payload["outcome"] != outcome)):
+            raise ValueError("result中的candidate_id/outcome不得与本次实验身份冲突")
+        result_payload["candidate_id"] = candidate_id
+        result_payload["outcome"] = outcome
         if not isinstance(started_at, datetime) or not isinstance(finished_at, datetime):
             raise ValueError("实验开始和结束时间必须为datetime")
         if started_at.tzinfo is None or started_at.utcoffset() is None:
@@ -83,13 +93,13 @@ class ResearchExperimentRecorder:
             dataset_sha256=dataset_sha256,
             dataset_cutoff=dataset_cutoff,
             config_sha256=config_sha256,
-            result=result,
+            result=result_payload,
             created_by=created_by,
             created_at=finished_at,
         )
         try:
             result_json = json.dumps(
-                dict(result), sort_keys=True, separators=(",", ":"),
+                result_payload, sort_keys=True, separators=(",", ":"),
                 ensure_ascii=False, allow_nan=False,
             )
             evidence_digest = sha256(result_json.encode("utf-8")).hexdigest()
@@ -107,3 +117,70 @@ class ResearchExperimentRecorder:
         except Exception as exc:
             raise ExperimentInventorySyncError(experiment_id) from exc
         return candidate
+
+    def seal_family(self, family_id: str, *, now: datetime,
+                    minimum_experiments: int = 1):
+        """Seal only after inventory exactly mirrors all algorithm-registry trials.
+
+        This checks completeness relative to recorded algorithm experiments, not
+        completeness of upstream runner activity. The two stores are read and
+        compared before the inventory's own atomic seal operation; they are not
+        one cross-database transaction.
+        """
+        if not isinstance(family_id, str) or not family_id or family_id != family_id.strip():
+            raise ValueError("family_id必须为规范非空字符串")
+        with sqlite3.connect(self.algorithm_registry.database) as db:
+            algorithm_rows = db.execute(
+                """SELECT c.candidate_id,c.code_sha256,e.experiment_id,
+                          e.config_sha256,e.result_json,e.created_at
+                   FROM algorithm_candidates c
+                   JOIN algorithm_experiments e ON e.candidate_id=c.candidate_id
+                   WHERE c.family=? ORDER BY e.experiment_id""",
+                (family_id,),
+            ).fetchall()
+        with sqlite3.connect(self.inventory_registry.database) as db:
+            inventory_rows = db.execute(
+                "SELECT experiment_id,canonical_json FROM experiment_inventory "
+                "WHERE family_id=? ORDER BY experiment_id",
+                (family_id,),
+            ).fetchall()
+        expected = {}
+        for candidate_id, artifact_sha256, experiment_id, config_sha256, result_json, created_at in algorithm_rows:
+            try:
+                payload = json.loads(result_json)
+                outcome = payload["outcome"]
+                if payload["candidate_id"] != candidate_id:
+                    raise ValueError
+                evidence_sha256 = sha256(result_json.encode("utf-8")).hexdigest()
+            except Exception as exc:
+                raise PermissionError(
+                    f"算法实验记录缺少可核验的候选/结果状态:{experiment_id}"
+                ) from exc
+            expected[experiment_id] = {
+                "family_id": family_id,
+                "experiment_id": experiment_id,
+                "outcome": outcome,
+                "configuration_sha256": config_sha256,
+                "artifact_sha256": artifact_sha256,
+                "evidence_sha256": evidence_sha256,
+                "finished_at": created_at,
+            }
+        actual = {}
+        for experiment_id, canonical_json in inventory_rows:
+            try:
+                actual[experiment_id] = json.loads(canonical_json)
+            except Exception as exc:
+                raise PermissionError("实验族库存存在不可解析记录") from exc
+        if set(expected) != set(actual):
+            raise PermissionError(
+                "实验族库存与算法研究库的实验ID集合不一致，禁止封存"
+            )
+        for experiment_id, expected_row in expected.items():
+            actual_row = actual[experiment_id]
+            if any(actual_row.get(key) != value for key, value in expected_row.items()):
+                raise PermissionError(
+                    f"实验族库存与算法研究记录不一致:{experiment_id}"
+                )
+        return self.inventory_registry.seal(
+            family_id, now=now, minimum_experiments=minimum_experiments
+        )
