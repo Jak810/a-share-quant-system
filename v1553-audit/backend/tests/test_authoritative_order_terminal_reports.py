@@ -120,6 +120,20 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
             self.assertEqual(row["trust_registry_version"], 31)
             self.assertEqual(row["broker_verified_at"], "2026-12-23T12:00:00+00:00")
             self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
+            self.assertEqual(reporting.audit_authoritative_reports("acct")["status"], "PASS")
+
+            # Bypass SQLite immutability to simulate privileged storage tampering.
+            with sqlite3_connect(db) as conn:
+                conn.execute("DROP TRIGGER lifecycle_authoritative_reports_no_update")
+                conn.execute(
+                    "UPDATE lifecycle_authoritative_reports SET trust_registry_version=32"
+                )
+                conn.commit()
+            audit = reporting.audit_authoritative_reports("acct")
+            self.assertEqual(audit["status"], "MISMATCH")
+            self.assertTrue(audit["locked"])
+            self.assertTrue(any("不可变事件证据" in item for item in audit["differences"]))
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
 
     def test_terminal_report_rechecks_trust_under_write_lock_before_release(self):
         with tempfile.TemporaryDirectory() as tmp:
