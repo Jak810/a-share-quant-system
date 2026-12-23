@@ -326,3 +326,16 @@ Exact source head: `3c53829e9260fce9e7b1611d7778633b3acd50be`.
 - Exact-head push and PR security/acceptance both passed **949 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 Boundary: this helper creates a signed statement from recorded ingestion evidence; it does not prove provider truth, upstream completeness, exchange-calendar correctness or signer-key governance. The signer/verifier and trusted provider allowlist remain external controls.
+
+
+
+## 2026-12-24 — Research queue enforcement, persisted data provenance and backtest metric validation
+
+Exact source head: `47303db34e0aebaa2bf1ad166d5a3ce8cfca48de`.
+
+- The global research queue now requires a `ResearchExperimentRecorder` by default. A queue invocation without the recorder is rejected before claiming work; the job remains `QUEUED` and the runner is not executed. Legacy/untracked mode remains an explicit opt-in for isolated tests and controlled migration only.
+- Daily-update dataset signing now requires the exact report to match the durable `UpdateRunStore` record, with successful status, complete coverage, provider identity, batch SHA-256 and persisted retrieval/availability timestamps. Forged or detached reports are rejected.
+- The research backtest wrapper now validates semantic ranges in addition to numeric finiteness: positive initial cash, non-negative ending assets, bounded win rate/drawdown, non-negative fees/slippage/profit factor, return lower bound, and closed-trade count consistency. Invalid backtest metrics are captured as a durable `FAILED` experiment before the original validation error is raised.
+- Exact source-head push and PR security/acceptance workflows passed; push and PR archive validation passed. **950 backend tests passed**. Dependency consistency passed, pip-audit reported no known vulnerabilities, compileall passed, the production wheel built successfully and its 72 entries were verified.
+
+This remains a PAPER/research engineering candidate. The queue recorder requirement is a default application guard, not proof that every external runner or process is migrated. Provider signer/key governance, upstream trial completeness, independent inventory audit, cross-database atomicity and multi-host HA/fencing remain open. PR #2 remains Draft/Open/unmerged; live trading and reconciliation importer remain disabled.
