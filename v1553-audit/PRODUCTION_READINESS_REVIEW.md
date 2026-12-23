@@ -172,3 +172,15 @@ Historical/manual direct completion records without a STARTED event remain suppo
 A completed result without a durable STARTED event is now rejected by default. Only historical/manual imported records may opt in with `allow_unstarted_legacy=True`; this path intentionally has no active-run lease and must not be used for live execution.
 
 Exact source head `495b3be63afc51a2986cf7d910aa34b8671c7224`: PR security/acceptance passed **918 backend tests** and PR archive validation passed. Push archive validation passed; push security/acceptance is completing.
+
+
+
+## Durable crash recovery and backtest entrypoint — 2026-12-24
+
+The research recorder now commits a durable `STARTED` journal entry before executing user experiment code. The journal binds the candidate/family, dataset hash and cutoff, configuration and code-artifact hashes, actor, start timestamp and bounded execution context. An age threshold is only a scan filter: recovery requires an external process/lease authority to return literal `False` before recording an `ABANDONED` trial. If an algorithm result exists but its separate inventory mirror was interrupted, recovery retries the mirror from that immutable result and does not rerun the experiment body. Orphan inventory leases created before the durable journal is written have a separate conservative cleanup path.
+
+A new `run_backtest` entrypoint executes the repository's research-only backtester inside the durable wrapper and records bounded summary metrics. It rejects malformed/non-finite report values and converts an infinite profit factor (no gross loss) into JSON-safe null plus an explicit `NO_GROSS_LOSS` status.
+
+Exact source head `310ff366a52288272d25645f67ca1d990bf5a977`: push and PR security/acceptance passed **919 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
+
+Remaining limits: this is an opt-in integration seam, not proof every existing research/search runner uses it. The liveness callback is an external trust boundary. Algorithm and inventory registries remain separate SQLite stores; cross-database atomicity, independent proof of upstream trial completeness, production signer/key governance and multi-host HA/fencing remain open. No live-trading authority is granted.
