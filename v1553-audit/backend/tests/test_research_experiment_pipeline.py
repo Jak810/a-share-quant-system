@@ -517,6 +517,33 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.assertEqual(result["input_order_count"], 1)
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
 
+    def test_backtest_rejects_semantically_invalid_metrics_and_records_failure(self):
+        class InvalidBacktester:
+            def run(self, bars, orders):
+                return SimpleNamespace(
+                    initial_cash=100000.0, final_asset=101000.0,
+                    net_return=0.01, trade_count=1, win_rate=1.5,
+                    profit_factor=1.0, max_drawdown=0.01,
+                    total_fees=10.0, total_slippage_cost=1.0,
+                    rejected_orders={}, closed_trade_count=1, realized_pnl=1000.0,
+                )
+        moments = iter((NOW - timedelta(minutes=1), NOW))
+        with self.assertRaisesRegex(ValueError, "胜率和最大回撤"):
+            self.recorder.run_backtest(
+                "candidate-1", backtester=InvalidBacktester(), bars=[{"bar": 1}],
+                orders=[{"order": 1}], clock=lambda: next(moments),
+                family_id="momentum", experiment_id="backtest-invalid-metrics",
+                dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+                config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            )
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        with sqlite3.connect(self.inventory.database) as db:
+            row = db.execute(
+                "SELECT canonical_json FROM experiment_inventory WHERE experiment_id=?",
+                ("backtest-invalid-metrics",),
+            ).fetchone()
+        self.assertEqual(json.loads(row[0])["outcome"], "FAILED")
+
     def test_runner_wrapper_records_success_before_returning_result(self):
         moments = iter((NOW - timedelta(minutes=1), NOW))
         result = self.recorder.run_experiment(
