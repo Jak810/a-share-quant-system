@@ -427,6 +427,8 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(reclaimed['payload']['previous_worker_id'], 'dead')
         self.assertEqual(reclaimed['payload']['previous_lease_token_sha256'],
             __import__('hashlib').sha256(b'dead-worker-token').hexdigest())
+        self.assertEqual(reclaimed['payload']['previous_research_experiment_id'],
+            __import__('hashlib').sha256(b'job-reclaim|dead-worker-token').hexdigest())
         self.assertTrue(reclaimed['payload']['previous_attempt_fenced'])
         self.assertEqual(len(reclaimed['payload']['lease_token_sha256']), 64)
 
