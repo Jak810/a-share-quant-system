@@ -6,19 +6,17 @@ Prevent a stale broker execution report or terminal cancel/reject report from be
 
 ## Contract
 
-The current reference implementation treats the broker sequence namespace as monotonic within each pair:
+The current implementation scopes sequence numbers by `(source_id, account_id)`. For correctness, `source_id` MUST identify the actual sequence namespace, not merely the broker brand or API vendor. Examples include `broker-X/order-status/v1` and `broker-X/execution/v1` when those feeds have independent counters.
 
-- broker/source identity (`source_id`)
-- trading account (`account_id`)
+If the broker explicitly guarantees one shared monotonic sequence across order, execution, and terminal-status messages, the adapter may deliberately use the same `source_id` for those message classes. A newly accepted report must then have a sequence strictly greater than every previously accepted report in that shared namespace and account.
 
-Under that contract, execution-fill reports and terminal cancel/reject reports share one sequence stream. A newly accepted report must have a sequence strictly greater than every previously accepted report for the same source and account, regardless of report class.
-
-This is an adapter contract, not a universal property of all brokers. Before enabling a real broker adapter, confirm from the broker's authoritative protocol whether its sequence is global across order, execution, and terminal-status messages, or whether distinct stream identifiers / sequence domains are used. If sequence domains are separate, persist the explicit stream identifier and fence each domain correctly; do not compare unrelated counters.
+If the broker uses independent sequence domains, the adapter MUST assign distinct stable `source_id` values to those domains. The existing SQL fences already scope comparisons by `source_id`, so distinct namespaces are not compared. Do not use one generic broker-wide `source_id` for independent streams. This is a protocol-dependent adapter contract, not a universal property of all brokers. Sequence reset, reconnect, session rollover and replay semantics must also be documented and tested before production.
 
 ## Enforcement
 
-- `UnifiedFillCoordinator.post_fill` checks the maximum sequence across immutable execution evidence and immutable terminal-report evidence while holding the shared SQLite `BEGIN IMMEDIATE` write transaction.
-- `OrderLifecycleLedger.apply_authoritative_terminal_report` checks the same cross-table history while holding its write transaction.
+- `UnifiedFillCoordinator.post_fill` checks the maximum sequence across immutable execution evidence and immutable terminal-report evidence for the same `(source_id, account_id)` while holding the shared SQLite `BEGIN IMMEDIATE` write transaction.
+- `OrderLifecycleLedger.apply_authoritative_terminal_report` checks the same scoped cross-table history while holding its write transaction.
+- Independent streams MUST use distinct `source_id` namespaces; shared streams MUST intentionally use the same namespace.
 - A stale or non-monotonic report is rejected, an account reconciliation lock is written, and no fill posting or reservation release is committed.
 - Existing duplicate/idempotency checks remain in place; the cross-stream sequence fence does not replace signature verification, source identity verification, payload binding, cumulative-fill reconciliation, or atomic ledger posting.
 
@@ -32,8 +30,9 @@ This does not create an unlock path. Account unlock remains a separately governe
 
 Two regression tests cover both directions:
 
-1. A terminal cancel report with a lower sequence than a previously accepted fill report must not release the remaining reservation.
-2. A fill report with a lower sequence than a previously accepted terminal report must not post cash, position, or budget changes.
+1. A terminal cancel report with a lower sequence than a previously accepted fill report in the SAME declared stream must not release the remaining reservation.
+2. A fill report with a lower sequence than a previously accepted terminal report in the SAME declared stream must not post cash, position, or budget changes.
+3. A low sequence in an independent order-status namespace must not be rejected merely because an execution namespace has a much higher counter.
 
 ## Limitations and release gate
 
