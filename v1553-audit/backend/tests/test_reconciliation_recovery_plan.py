@@ -1,0 +1,224 @@
+"""Read-only, fail-closed recovery-plan contract tests."""
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+
+from qiyun.unified_fill import UnifiedFillCoordinator
+from qiyun.reconciliation_importer import (
+    ReconciliationAuthorizationEnvelope, ReconciliationImportScope,
+)
+from qiyun.reconciliation_recovery_plan import prepare_recovery_plan
+
+
+NOW = datetime(2026, 12, 23, 10, 0, 30, tzinfo=timezone.utc)
+
+
+class AcceptAuthorization:
+    def verify(self, *, canonical_payload, signature, approver_ids):
+        return signature == b"approved-test" and approver_ids == ("alice", "bob")
+
+
+class AcceptSnapshot:
+    def verify_with_receipt(self, *, snapshot, account_id):
+        return SimpleNamespace(
+            snapshot_sha256=hashlib.sha256(snapshot).hexdigest(),
+            key_id="test-key",
+            registry_version=1,
+            verified_at=NOW,
+        )
+
+
+class RecoveryPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.database = str(Path(self.tmp.name) / "paper.sqlite3")
+        self.coordinator = UnifiedFillCoordinator(self.database)
+        self.report = {
+            "account_id": "acct-1",
+            "source_id": "broker-test",
+            "broker_execution_id": "exec-1",
+            "source_sequence": 7,
+            "cumulative_filled_quantity": 25,
+            "order_id": "order-1",
+            "instrument": "600000.SH",
+            "side": "BUY",
+            "quantity": 25,
+            "price": "10.25",
+            "fees": "1.20",
+            "executed_at": "2026-12-23T10:00:00+00:00",
+            "nonce": "broker-nonce-1",
+        }
+        self.raw = json.dumps(
+            self.report, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        self.digest = hashlib.sha256(self.raw).hexdigest()
+        self.envelope_bytes = b"original-broker-signed-envelope"
+        self.envelope_digest = hashlib.sha256(self.envelope_bytes).hexdigest()
+        with self.coordinator._session() as db:
+            db.execute(
+                """INSERT INTO execution_report_quarantine
+                   (fill_id,account_id,order_id,source_id,broker_execution_id,
+                    source_sequence,cumulative_filled_quantity,report_sha256,reason,
+                    evidence_payload,evidence_payload_sha256,signed_envelope,
+                    signed_envelope_sha256)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                ("fill-1", "acct-1", "order-1", "broker-test", "exec-1", 7,
+                 25, self.digest, "late/unknown", self.raw, self.digest,
+                 self.envelope_bytes, self.envelope_digest),
+            )
+            self.quarantine_id = db.execute(
+                "SELECT quarantine_id FROM execution_report_quarantine"
+            ).fetchone()[0]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def scope(self, **changes):
+        values = dict(
+            environment="paper", broker_source_id="broker-test",
+            account_id="acct-1", order_id="order-1",
+            evidence_digest=self.digest, stream_namespace="orders",
+            stream_id="stream-1", stream_epoch="2",
+        )
+        values.update(changes)
+        return ReconciliationImportScope(**values)
+
+    def authorization(self):
+        return ReconciliationAuthorizationEnvelope(
+            environment="paper", broker_source_id="broker-test",
+            account_id="acct-1", order_id="order-1",
+            evidence_digest=self.digest,
+            operation="IMPORT_VERIFIED_MISSING_FILL", quantity_limit=25,
+            stream_namespace="orders", stream_id="stream-1", stream_epoch=2,
+            not_before="2026-12-23T09:00:00Z",
+            expires_at="2026-12-23T11:00:00Z", nonce="approval-nonce-1",
+            approver_ids=("alice", "bob"), signature=b"approved-test",
+        )
+
+    def snapshot(self, **overrides):
+        value = {
+            "account_id": "acct-1",
+            "source_id": "broker-test",
+            "stream_namespace": "orders",
+            "stream_id": "stream-1",
+            "stream_epoch": 2,
+            "observed_at": "2026-12-23T10:00:00+00:00",
+            "coverage": ["cash", "positions", "orders", "open_orders",
+                         "fees", "reservations", "risk_budgets"],
+            "cash": "100000.00",
+            "positions": [],
+            "orders": [{
+                "order_id": "order-1", "instrument": "600000.SH",
+                "side": "BUY", "quantity": 100, "filled_quantity": 25,
+                "status": "PARTIALLY_FILLED",
+            }],
+            "open_orders": [],
+            "fees": [],
+            "reservations": [],
+            "risk_budgets": [],
+        }
+        value.update(overrides)
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+
+    def plan(self, **overrides):
+        args = dict(
+            database=self.database, quarantine_id=self.quarantine_id,
+            scope=self.scope(), authorization_envelope=self.authorization(),
+            authorization_verifier=AcceptAuthorization(),
+            broker_snapshot=self.snapshot(), snapshot_verifier=AcceptSnapshot(),
+            now=NOW,
+        )
+        args.update(overrides)
+        return prepare_recovery_plan(**args)
+
+    def test_complete_test_evidence_builds_deterministic_non_executable_plan(self):
+        first = self.plan()
+        second = self.plan()
+        self.assertEqual(first.plan_digest, second.plan_digest)
+        self.assertFalse(first.executable)
+        self.assertEqual(first.ledger_impact_preview["would_add_fill_quantity"], 25)
+        self.assertEqual(first.ledger_impact_preview["would_book_price"], "10.25")
+        self.assertEqual(first.ledger_impact_preview["would_book_fees"], "1.20")
+        self.assertFalse(first.ledger_impact_preview["would_release_reservation"])
+        self.assertFalse(first.ledger_impact_preview["would_unlock_account"])
+        self.assertFalse(first.ledger_impact_preview["ledger_writes_performed"])
+        self.assertTrue(any("WORM" in item for item in first.blockers))
+        self.assertTrue(any("KMS/HSM" in item for item in first.blockers))
+        self.assertTrue(any(item.startswith("broker-snapshot:") for item in first.evidence_refs))
+
+    def test_missing_snapshot_receipt_and_authorization_fail_closed(self):
+        plan = self.plan(
+            authorization_envelope=None, authorization_verifier=None,
+            broker_snapshot=self.snapshot(), snapshot_verifier=None,
+        )
+        self.assertFalse(plan.executable)
+        self.assertTrue(any("双人签名授权" in item for item in plan.blockers))
+        self.assertTrue(any("快照签名验证器" in item for item in plan.blockers))
+
+    def test_cross_account_scope_is_blocked(self):
+        plan = self.plan(scope=self.scope(account_id="other-account"))
+        self.assertTrue(any("账户/订单不匹配" in item for item in plan.blockers))
+        self.assertFalse(plan.executable)
+
+    def test_tampered_raw_payload_is_blocked(self):
+        with self.coordinator._session() as db:
+            db.execute(
+                "UPDATE execution_report_quarantine SET evidence_payload=? WHERE quarantine_id=?",
+                (b'{"tampered":true}', self.quarantine_id),
+            )
+        plan = self.plan()
+        self.assertTrue(any("摘要、内容或授权范围不一致" in item for item in plan.blockers))
+        self.assertIsNone(plan.ledger_impact_preview["would_add_fill_quantity"])
+
+    def test_incomplete_or_duplicate_order_snapshot_is_blocked(self):
+        snapshot = json.loads(self.snapshot())
+        snapshot["coverage"].remove("fees")
+        encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+        plan = self.plan(broker_snapshot=encoded)
+        self.assertTrue(any("快照不完整" in item for item in plan.blockers))
+
+    def test_stale_snapshot_is_blocked(self):
+        snapshot = json.loads(self.snapshot())
+        snapshot["observed_at"] = "2026-12-23T09:00:00+00:00"
+        encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+        plan = self.plan(broker_snapshot=encoded)
+        self.assertTrue(any("快照不完整" in item for item in plan.blockers))
+
+    def test_plan_is_read_only_and_never_creates_resolution_or_unlock(self):
+        with self.coordinator._session() as db:
+            before_quarantine = db.execute(
+                "SELECT COUNT(*) FROM execution_report_quarantine"
+            ).fetchone()[0]
+            before_resolutions = db.execute(
+                "SELECT COUNT(*) FROM execution_report_quarantine_resolutions"
+            ).fetchone()[0]
+            before_locks = db.execute(
+                "SELECT COUNT(*) FROM reconciliation_locks"
+            ).fetchone()[0]
+        plan = self.plan()
+        with self.coordinator._session() as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM execution_report_quarantine"
+            ).fetchone()[0], before_quarantine)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM execution_report_quarantine_resolutions"
+            ).fetchone()[0], before_resolutions)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM reconciliation_locks"
+            ).fetchone()[0], before_locks)
+        self.assertFalse(plan.ledger_impact_preview["ledger_writes_performed"])
+        self.assertFalse(plan.ledger_impact_preview["would_unlock_account"])
+
+    def test_unknown_quarantine_id_is_not_guessed(self):
+        with self.assertRaises(KeyError):
+            self.plan(quarantine_id=999999)
+
+
+if __name__ == "__main__":
+    unittest.main()
