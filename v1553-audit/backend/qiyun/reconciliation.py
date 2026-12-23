@@ -336,18 +336,38 @@ class ReconciliationEngine:
             db.execute("BEGIN IMMEDIATE")
             reports = {}
             for kind in required:
-                row = db.execute("SELECT * FROM reconciliation_reports WHERE account_id=? AND report_type=? ORDER BY sequence DESC LIMIT 1",
-                                 (account_id, kind)).fetchone()
+                if self.required_sources is None:
+                    row = db.execute(
+                        "SELECT * FROM reconciliation_reports WHERE account_id=? AND report_type=? "
+                        "ORDER BY sequence DESC LIMIT 1", (account_id, kind)
+                    ).fetchone()
+                else:
+                    # Sequence numbers are scoped to a source stream. Never let a
+                    # higher sequence from a non-authoritative source eclipse the
+                    # configured source's latest report.
+                    row = db.execute(
+                        "SELECT * FROM reconciliation_reports WHERE account_id=? AND report_type=? "
+                        "AND source_id=? ORDER BY sequence DESC LIMIT 1",
+                        (account_id, kind, self.required_sources[kind]),
+                    ).fetchone()
                 if row is None:
-                    differences.append(f"缺少{kind}对账报告")
+                    foreign = None
+                    if self.required_sources is not None:
+                        foreign = db.execute(
+                            "SELECT source_id FROM reconciliation_reports WHERE account_id=? "
+                            "AND report_type=? ORDER BY imported_at DESC LIMIT 1",
+                            (account_id, kind),
+                        ).fetchone()
+                    if foreign is not None:
+                        differences.append(f"{kind}报告来源不符合账户数据源策略")
+                    else:
+                        differences.append(f"缺少{kind}对账报告")
                 else:
                     parsed_as_of = datetime.fromisoformat(row["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc)
                     age = (self.clock().astimezone(timezone.utc) - parsed_as_of).total_seconds()
                     if age < 0 or age > self.max_report_age_seconds:
                         differences.append(f"{kind}报告超出有效时间窗口")
                     report_times.append(parsed_as_of)
-                    if self.required_sources is not None and row["source_id"] != self.required_sources[kind]:
-                        differences.append(f"{kind}报告来源不符合账户数据源策略")
                     payload = json.loads(row["payload"])
                     if not self._valid_report_payload(kind, payload):
                         differences.append(f"{kind}报告数据结构或数值无效")
