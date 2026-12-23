@@ -631,11 +631,57 @@ class UnifiedFillCoordinator:
                     or revaluation.policy_sha256 != order["policy_sha256"]):
                 db.rollback(); raise ValueError("中央风险政策版本与订单预留绑定版本不一致")
             if order["status"] == "CANCELLED":
-                # A fill report arriving after local cancel confirmation is a
-                # reconciliation contradiction, not something this paper ledger
-                # may silently discard or book without broker execution evidence.
-                # Preserve the reservation/account state and freeze new activity.
+                # A verified late fill contradicts the terminal cancel. Do not
+                # book it into positions without the full reconciliation path,
+                # but immediately re-freeze the order's entire uncommitted risk
+                # reserve. The account lock blocks new orders; the re-held amount
+                # also makes the central budget ledger reflect the contingent
+                # exposure instead of making released capacity look spendable.
                 reason = "已确认撤单后收到经来源验证的迟到成交回报；实际成交与撤单状态冲突，进入隔离并冻结账户"
+                reservation = db.execute(
+                    "SELECT * FROM reservations WHERE reservation_id=?",
+                    (order["reservation_id"],),
+                ).fetchone()
+                if reservation is None:
+                    db.rollback()
+                    raise RuntimeError("迟到成交关联预算预留缺失，无法建立风险冻结")
+                amount = Decimal(reservation["amount"])
+                committed = Decimal(reservation["committed"])
+                if (not amount.is_finite() or not committed.is_finite()
+                        or amount < 0 or committed < 0 or committed > amount):
+                    db.rollback()
+                    raise RuntimeError("迟到成交关联预算金额异常，无法建立风险冻结")
+                late_fill_hold = amount - committed
+                if late_fill_hold > 0:
+                    for scope, key in (
+                        ("ACCOUNT", "*"),
+                        ("ASSET", reservation["asset_type"]),
+                        ("STRATEGY", reservation["strategy_id"]),
+                    ):
+                        budget = db.execute(
+                            "SELECT reserved_amount FROM budget_limits WHERE account_id=? AND scope=? AND scope_key=?",
+                            (order["account_id"], scope, key),
+                        ).fetchone()
+                        if budget is None:
+                            db.rollback()
+                            raise RuntimeError("迟到成交风险冻结缺少层级预算账本")
+                        db.execute(
+                            "UPDATE budget_limits SET reserved_amount=? WHERE account_id=? AND scope=? AND scope_key=?",
+                            (str(Decimal(budget["reserved_amount"]) + late_fill_hold),
+                             order["account_id"], scope, key),
+                        )
+                    db.execute(
+                        "UPDATE reservations SET remaining=?,status='UNKNOWN' WHERE reservation_id=?",
+                        (str(late_fill_hold), order["reservation_id"]),
+                    )
+                    RiskBudgetLedger._event(
+                        db, "LATE_FILL_QUARANTINE_RISK_REHELD", order["account_id"],
+                        order["reservation_id"], fill_id,
+                        {"reheld_uncommitted_risk": str(late_fill_hold),
+                         "original_reservation": str(amount),
+                         "already_committed": str(committed),
+                         "reason": reason, "execution_report_sha256": report_digest},
+                    )
                 db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
                     (fill_id, order["account_id"], order_id, execution_report.source_id,
                      execution_report.broker_execution_id, execution_report.source_sequence,
@@ -645,9 +691,10 @@ class UnifiedFillCoordinator:
                 db.execute("INSERT INTO lifecycle_events(order_id,account_id,event_type,event_key,payload) VALUES(?,?,?,?,?)",
                            (order_id, order["account_id"], "LATE_FILL_AFTER_CANCEL_QUARANTINED", fill_id,
                             json.dumps({"fill_id": fill_id, "quantity": quantity, "reason": reason,
+                                        "reheld_uncommitted_risk": str(late_fill_hold),
                                         "execution_report_sha256": report_digest}, sort_keys=True)))
                 db.commit()
-                raise RuntimeError("撤单后迟到成交触发账户对账冻结；未丢弃为已解决，也未在缺少权威成交证据时擅自入账")
+                raise RuntimeError("撤单后迟到成交触发账户对账冻结；未丢弃真实成交证据，已重新冻结未占用风险预算，等待独立对账")
             if order["status"] not in {"ACKNOWLEDGED", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"}:
                 db.rollback(); raise ValueError("订单状态不允许成交入账")
             if order["filled_quantity"] + quantity > order["quantity"]:
