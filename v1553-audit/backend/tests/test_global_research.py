@@ -76,6 +76,18 @@ class GlobalResearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AlgorithmDiscovery('x', 'not-a-family', 'http://bad', 'PAPER', 'MIT', NOW, H, 'x')
 
+    def test_source_uri_requires_valid_https_authority_or_doi(self):
+        for uri in ("https:example.org/paper", "https:///missing-host",
+                    "https://user:password@example.org/paper", "https://example.org:99999/paper",
+                    "doi:example", "doi:10.12"):
+            with self.subTest(uri=uri), self.assertRaises(ValueError):
+                AlgorithmDiscovery("x", "factor", uri, "PAPER", "MIT", NOW, H, "crawler")
+
+    def test_valid_doi_source_is_accepted(self):
+        item = AlgorithmDiscovery("x", "factor", "doi:10.1234/Example.1",
+            "PAPER", "UNKNOWN", NOW, H, "crawler")
+        self.assertEqual(item.source_uri, "doi:10.1234/Example.1")
+
     def manifest(self, **changes):
         fields = dict(dataset_id='cn-a-share-daily-v1', content_sha256=H, cutoff=NOW-timedelta(days=1),
             license_id='licensed-internal', point_in_time=True, survivorship_free=True,
