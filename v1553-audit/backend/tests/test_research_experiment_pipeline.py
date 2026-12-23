@@ -1,0 +1,95 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import tempfile
+import unittest
+
+from qiyun.algorithm_research import AlgorithmResearchRegistry
+from qiyun.experiment_registry import AppendOnlyExperimentRegistry
+from qiyun.research_experiment_pipeline import (
+    ExperimentInventorySyncError,
+    ResearchExperimentRecorder,
+)
+
+NOW = datetime(2026, 12, 24, 9, tzinfo=timezone.utc)
+H = "a" * 64
+B = "b" * 64
+C = "c" * 64
+
+
+class ResearchExperimentRecorderTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.algorithm = AlgorithmResearchRegistry(root / "algorithm.sqlite3")
+        self.inventory = AppendOnlyExperimentRegistry(root / "inventory.sqlite3")
+        self.algorithm.register(
+            candidate_id="candidate-1", name="test strategy", family="momentum",
+            source_uri="https://example.org/paper", source_license="MIT",
+            discovered_by="researcher-a", discovered_at=NOW - timedelta(days=2),
+        )
+        self.algorithm.record_implementation(
+            "candidate-1", code_sha256=H, implementer_id="engineer-a",
+            implemented_at=NOW - timedelta(days=1),
+        )
+        self.recorder = ResearchExperimentRecorder(self.algorithm, self.inventory)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def record(self, **changes):
+        values = dict(
+            family_id="family-1", experiment_id="trial-1",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, result={"sharpe": 1.2, "status": "complete"},
+            outcome="SUCCEEDED", artifact_sha256=H, created_by="runner-a",
+            started_at=NOW - timedelta(minutes=5), finished_at=NOW,
+        )
+        values.update(changes)
+        return self.recorder.record_completed("candidate-1", **values)
+
+    def test_completed_experiment_is_mirrored_and_sealable(self):
+        result = self.record()
+        self.assertEqual(result.latest_experiment_id, "trial-1")
+        sealed = self.inventory.seal("family-1", now=NOW)
+        self.assertEqual(sealed.experiment_count, 1)
+        self.assertEqual(self.inventory.get_sealed("family-1"), sealed)
+
+    def test_failed_and_abandoned_trials_are_also_recorded(self):
+        self.record(outcome="FAILED")
+        self.record(
+            experiment_id="trial-2", outcome="ABANDONED",
+            dataset_cutoff=NOW - timedelta(minutes=30),
+            started_at=NOW - timedelta(minutes=3),
+            finished_at=NOW - timedelta(minutes=2),
+        )
+        self.assertEqual(self.inventory.seal("family-1", now=NOW).experiment_count, 2)
+
+    def test_inventory_failure_is_explicit_and_retry_is_idempotent(self):
+        original = self.inventory.register
+        def fail_once(entry):
+            self.inventory.register = original
+            raise OSError("simulated inventory outage")
+        self.inventory.register = fail_once
+        with self.assertRaises(ExperimentInventorySyncError) as caught:
+            self.record()
+        self.assertEqual(caught.exception.experiment_id, "trial-1")
+        self.assertEqual(self.algorithm.get("candidate-1").latest_experiment_id, "trial-1")
+        # Same experiment ID and payload repairs the missing inventory mirror.
+        self.record()
+        self.assertEqual(self.inventory.seal("family-1", now=NOW).experiment_count, 1)
+
+    def test_conflicting_retry_cannot_overwrite_inventory(self):
+        self.record()
+        with self.assertRaises(ExperimentInventorySyncError):
+            self.record(outcome="FAILED")
+        self.assertEqual(self.inventory.seal("family-1", now=NOW).experiment_count, 1)
+
+    def test_invalid_time_or_outcome_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "outcome"):
+            self.record(outcome="UNKNOWN")
+        with self.assertRaisesRegex(ValueError, "finished_at"):
+            self.record(finished_at=NOW - timedelta(minutes=10))
+
+
+if __name__ == "__main__":
+    unittest.main()
