@@ -4,10 +4,11 @@
 
 本节为当前有效状态摘要；下方 V1.50/V1.51 等历史记录保留作变更历史，不应覆盖本节结论。
 
-- 当前工程候选分支：`release/v1.55.3`；最新代码/测试提交为 `a6c234050f844ffac74102eb33657c0a1dc05443`。
-- 代码基线 `855bbd8405b8` 的 GitHub Actions #287/#288 均成功：每条运行均通过647项后端测试、compileall、生产 wheel 构建和测试辅助代码排除检查。
-- 验收文档提交 `952ea7e4a25c` 的 Actions #289/#290 均成功。
-- 本次新增集成边界回归：MANUAL_LIVE 在政策未完整批准且无可信中央风险服务时必须 BLOCKED；集成审查不得创建订单或产生券商授权。新测试提交后的 CI 尚待完成。
+- 当前工程候选分支：`release/v1.55.3`；最新通过代码/测试提交为 `7f0e0ff18ac7de66b8676a59e86849d523484691`；最新文档提交为 `780f5a55f714fd56984dbfec7cd9dbfbe6a178eb`。
+- 当前代码提交的 GitHub Actions 安全/验收 #51361555305 成功：完整后端测试 **856项通过**、compileall、依赖一致性、pip-audit、生产 wheel 构建和69条目制品检查均通过；无已知依赖漏洞。
+- 当前代码提交的归档独立验收 #51361555485 成功：校验归档校验和、隔离安全解包、恢复完整跟踪源码、完整后端测试、compileall、生产 wheel 构建及测试辅助文件排除均通过。
+- 研究准入新增排名与候选版本绑定检查，并在入账前重新执行候选自身质量/偏差门槛；新增2项回归测试。正式验收报告及生产就绪审查已同步更新。
+- 本轮验收仅证明 PAPER/参考工程代码质量，不关闭 UNKNOWN/迟到成交原子恢复、生产券商信任、KMS/HSM/WORM、多主机HA、境内实时行情及独立生产验收等缺口。
 - G-021 在当前 wheel 检查范围内 CLOSED；其余G-001至G-020及G-023/G-024状态以本文件表格为准，仍包含PARTIAL/EXTERNAL/BLOCKED项目。
 - 集成路径现状：行情/证券池/机会扫描/市场状态/策略研究/Walk-forward/组合风险/资金分配/预交易审查有模块与测试；但`run_integrated_review`不负责抓取真实数据或签发订单。旧`CentralRiskService.verify_result`始终fail-closed，旧预算预留入口封闭；可信快照驱动的PAPER准入走`RiskControlledOrderCoordinator`/`PaperOrderAdmissionService`独立路径。不得将两条路径描述为已经端到端贯通。
 - G-002 UNKNOWN权威恢复导入器仍禁用；SQLite nonce/evidence adapter仅为单机参考实现。
