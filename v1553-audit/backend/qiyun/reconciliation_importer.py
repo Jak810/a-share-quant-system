@@ -152,11 +152,14 @@ class ReconciliationOnlyImporter:
         "KMS/HSM-backed signed authorization bound to environment/account/order/evidence digest",
         "independent dual-control approver identities",
         "authenticated approver identity provider and distinct human principals",
-        "durable one-time authorization nonce consumption with revocation checks",
+        "one-time authorization nonce consumption",
+        "durable nonce persistence and revocation checks",
         "immutable evidence archive: WORM raw-evidence storage with retention and legal-hold controls",
-        "broker stream namespace/id/epoch fencing and reset protocol",
+        "broker stream namespace/id/epoch fencing",
+        "broker-authoritative epoch reset and recovery protocol",
         "atomic order/fill/cash/positions/lots/fees/reservation/all-budget-tier transaction",
-        "multi-host serialization and crash recovery on production database HA",
+        "multi-host serialization and crash recovery",
+        "production database HA, fencing and failover acceptance",
         "independent full-account reconciliation before separate dual-control unlock",
     )
 
