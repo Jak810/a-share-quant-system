@@ -157,6 +157,17 @@ class PaperReviewOrderOrchestrator:
             raise PermissionError("审批人身份或角色无效")
 
         req = dict(order_request)
+        strategy_version = req.get("strategy_version")
+        strategy_artifact_sha256 = req.get("strategy_artifact_sha256")
+        if (not isinstance(strategy_version, str) or not strategy_version.strip()
+                or len(strategy_version) > 128
+                or not isinstance(strategy_artifact_sha256, str)
+                or len(strategy_artifact_sha256) != 64):
+            raise PermissionError("审批必须绑定明确的策略版本与制品SHA-256")
+        try:
+            int(strategy_artifact_sha256, 16)
+        except ValueError as exc:
+            raise PermissionError("策略制品身份不是SHA-256") from exc
         intent = getattr(getattr(cycle, "review", None), "order_intent", None)
         if not isinstance(intent, Mapping):
             raise PermissionError("人工审查缺少可绑定的交易意图")
@@ -183,6 +194,8 @@ class PaperReviewOrderOrchestrator:
             "risk_policy_sha256": policy_hash,
             "account_id": req.get("account_id"),
             "strategy_id": req.get("strategy_id"),
+            "strategy_version": strategy_version,
+            "strategy_artifact_sha256": strategy_artifact_sha256,
             "reservation_idempotency_key": req.get("reservation_idempotency_key"),
             "client_order_id": req.get("client_order_id"),
             "asset_type": req.get("asset_type"),
@@ -233,5 +246,8 @@ class PaperReviewOrderOrchestrator:
         finally:
             db.close()
 
-        authorization = self.admission.admit(**req)
+        admission_request = dict(req)
+        admission_request.pop("strategy_version")
+        admission_request.pop("strategy_artifact_sha256")
+        authorization = self.admission.admit(**admission_request)
         return PaperOrchestrationResult(authorization, review_id, digest)
