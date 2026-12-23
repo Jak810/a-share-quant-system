@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from .market_store import BarRequest, MarketDataProvider, SQLiteMarketStore
+from .dataset_provenance import SignedDatasetManifest
+from .data_ingest import OHLCV_SCHEMA_SHA256
 from .provider_sync import sync_with_failover
 from .quality import CoverageReport, audit_coverage
 
