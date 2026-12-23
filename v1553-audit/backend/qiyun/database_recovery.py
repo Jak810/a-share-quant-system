@@ -45,6 +45,20 @@ def _publish_temp(temp: Path, destination: Path, *, overwrite: bool) -> None:
     temp.unlink()
 
 
+def _fsync_directory(path: Path) -> None:
+    """Persist the published directory entry where the platform supports it."""
+    directory_flag = getattr(os, "O_DIRECTORY", None)
+    if directory_flag is None:
+        return
+    descriptor = os.open(path, os.O_RDONLY | directory_flag)
+    try:
+        # Do not silently report a durable backup if the filesystem reports an
+        # actual fsync error after the atomic publish.
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     if readonly:
         # Path.as_uri() percent-encodes URI-significant characters such as
@@ -122,14 +136,7 @@ def backup_database(
         with temp.open("rb") as handle:
             os.fsync(handle.fileno())
         _publish_temp(temp, dst, overwrite=False)
-        try:
-            dir_fd = os.open(dst.parent, os.O_DIRECTORY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
-        except (AttributeError, OSError):
-            pass
+        _fsync_directory(dst.parent)
         return {"destination": str(dst), "size_bytes": dst.stat().st_size,
                 "sha256": _sha256_file(dst), "check": check_database(dst)}
     except (sqlite3.DatabaseError, OSError) as exc:
@@ -182,14 +189,7 @@ def restore_database(
         with temp.open("rb") as handle:
             os.fsync(handle.fileno())
         _publish_temp(temp, dst, overwrite=overwrite)
-        try:
-            dir_fd = os.open(dst.parent, os.O_DIRECTORY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
-        except (AttributeError, OSError):
-            pass
+        _fsync_directory(dst.parent)
         return {"destination": str(dst), "size_bytes": dst.stat().st_size,
                 "sha256": _sha256_file(dst), "check": check_database(dst)}
     except (sqlite3.DatabaseError, OSError) as exc:
