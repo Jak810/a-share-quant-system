@@ -102,7 +102,7 @@ def run_integrated_review(
         raise ValueError("中央风险政策快照类型无效")
     if stage in {AuthorizationStage.PAPER, AuthorizationStage.MANUAL_LIVE} and risk_policy is None:
         policy_blocker = "交易审查流程缺少中央风险政策快照，拒绝使用分散默认参数"
-    elif stage == AuthorizationStage.MANUAL_LIVE and not risk_policy.fully_approved:
+    elif stage == AuthorizationStage.MANUAL_LIVE and not risk_policy.live_approved:
         policy_blocker = "MANUAL_LIVE缺少完整批准且已生效的中央风险政策快照"
     else:
         policy_blocker = None
