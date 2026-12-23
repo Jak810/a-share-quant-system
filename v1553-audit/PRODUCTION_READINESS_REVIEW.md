@@ -200,3 +200,13 @@ A time-of-check/time-of-use gap existed between PAPER authorization issuance and
 PAPER authorization consumption now runs inside its existing write transaction and requires both reconciliation-lock and risk-control-lock tables to exist. It reads both account-level lock states before changing authorization status. A missing lock table or an active freeze rejects consumption; the authorization remains unconsumed. Regression tests independently establish each freeze after issuance and verify that consumption fails while the authorization remains ISSUED.
 
 This closes the local PAPER authorization-consumption window only. A production execution gateway must still enforce the same account freeze atomically at its own final dispatch boundary; a local PAPER token is not a broker-side cancellation or execution guarantee.
+
+## Additional G-001/G-003 review — independent account lock domains
+
+The reconciliation service previously reported account lock state using only `reconciliation_locks`, while order admission also checks the separate `risk_control_locks` domain. Its two-person reconciliation unlock could therefore clear the reconciliation lock and report success even when an independent risk-control freeze remained active.
+
+The reconciliation schema now ensures the shared `risk_control_locks` table exists. The public account lock-state query reports locked when either lock domain is active. A reconciliation unlock request is refused while the independent risk-control lock is active, and the final approval transaction rechecks that lock after collecting the second approval. A risk freeze introduced between approvals prevents the final approval from committing; it does not clear or modify the risk-control lock. The reconciliation unlock operation only clears its own lock domain.
+
+Regression tests cover combined lock-state reporting, refusal to request reconciliation unlock while risk-frozen, and a risk freeze introduced after the first approval. The latter verifies that the second approval is rolled back and the account remains locked.
+
+This is still a local single-host SQLite control. It does not establish an independently authenticated human role system, durable cash/position ledger truth, external audit, or production-grade distributed fencing. In particular, a caller-supplied paper snapshot is not a substitute for a durable, independently verified local cash/position ledger.
