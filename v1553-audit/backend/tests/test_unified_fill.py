@@ -705,6 +705,23 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertTrue(result["locked"])
         self.assertTrue(any("执行报告证据" in item for item in result["differences"]))
 
+    def test_internal_audit_locks_account_when_quarantine_evidence_is_unresolved(self):
+        import sqlite3
+        with self.c._session() as db:
+            db.execute(
+                """INSERT INTO execution_report_quarantine
+                   (fill_id,account_id,order_id,source_id,broker_execution_id,
+                    source_sequence,cumulative_filled_quantity,report_sha256,reason)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                ("late-fill-1", "acct", self.order.order_id, "broker-source",
+                 "broker-exec-late-1", 17, 100, "b" * 64, "late fill after terminal state"),
+            )
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertEqual(result["counts"]["unresolved_quarantine"], 1)
+        self.assertTrue(any("未解决的隔离成交证据" in item for item in result["differences"]))
+
     def test_fill_persists_immutable_portfolio_risk_evidence(self):
         self.post()
         with self.c._session() as db:
