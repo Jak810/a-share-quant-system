@@ -87,6 +87,14 @@ The GitHub-hosted validation run #11 passed all 538 backend tests, compileall, w
 - `backend/tests/test_reconciliation.py`
 - `backend/tests/test_unified_fill.py`
 
+## Additional G-002 review — mandatory four-book source pinning
+
+The reconciliation engine previously allowed `required_sources` to be omitted. Although signatures were verified, a valid signature from an unpinned source did not prove that the report came from the account's designated authoritative source. This could allow a correctly signed but incorrectly configured source to contribute to a reconciliation PASS.
+
+The engine now refuses PASS when no explicit source policy is configured for all four report types: ORDERS, FILLS, POSITIONS and CASH. The test fixture pins all four report types to its fixture broker, and a regression test proves that a complete, correctly signed report set plus a matching local snapshot still yields MISMATCH and keeps the account locked when the source policy is absent.
+
+This closes the permissive default at the software contract level. It does not authenticate the real broker identity, establish source ownership, or supply production certificates/keys. The configured source IDs must still be provisioned and independently governed by a production trust root.
+
 ## Additional G-010 review — research execution queue lease ownership
 
 The research queue originally identified an active lease by `worker_id` alone. If a worker process paused beyond its lease and a restarted process reused the same worker identity, the stale invocation could pass the completion ownership check after the job had been reclaimed.
