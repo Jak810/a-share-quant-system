@@ -28,7 +28,10 @@ def _digest(value: object, name: str) -> str:
 def _probability(value: object, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, Real):
         raise ValueError(f"{name}必须为[0,1]有限实数")
-    result = float(value)
+    try:
+        result = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name}必须为[0,1]有限实数") from None
     if not math.isfinite(result) or not 0.0 <= result <= 1.0:
         raise ValueError(f"{name}必须为[0,1]有限实数")
     return result
@@ -80,7 +83,13 @@ class ResearchCandidate:
         _probability(self.pbo, "pbo")
         for name in ("oos_sharpe", "max_drawdown"):
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(float(value)):
+            if isinstance(value, bool) or not isinstance(value, Real):
+                raise ValueError(f"{name}必须为有限实数")
+            try:
+                number = float(value)
+            except (OverflowError, TypeError, ValueError):
+                raise ValueError(f"{name}必须为有限实数") from None
+            if not math.isfinite(number):
                 raise ValueError(f"{name}必须为有限实数")
         if self.max_drawdown < 0 or self.max_drawdown > 1:
             raise ValueError("max_drawdown必须在[0,1]")
