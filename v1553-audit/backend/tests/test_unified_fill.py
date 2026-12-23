@@ -619,7 +619,9 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.c.budget.get_reservation(self.res.reservation_id).remaining, Decimal("250"))
 
     def test_fake_quarantine_resolution_receipt_does_not_clear_audit_lock(self):
-        import sqlite3
+        with self.c._session() as db:
+            db.execute("UPDATE lifecycle_orders SET status='CANCELLED' WHERE order_id=?",
+                       (self.order.order_id,))
         with self.assertRaisesRegex(RuntimeError, "迟到成交触发账户对账冻结"):
             self.post(fill_id="late-receipt-not-enough")
         with self.c._session() as db:
