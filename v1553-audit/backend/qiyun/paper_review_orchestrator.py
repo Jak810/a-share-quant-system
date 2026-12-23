@@ -12,12 +12,15 @@ from hashlib import sha256
 import json
 import math
 import sqlite3
+import hashlib
 import time
 from typing import Mapping, Protocol
 from numbers import Real
 
 from .paper_order_admission import PaperOrderAdmissionService, PaperRiskAuthorization
 from .models import AuthorizationStage
+from .integration import IntegratedCycle
+from .pretrade_gate import PreTradeReview
 
 
 @dataclass(frozen=True)
@@ -79,14 +82,16 @@ class PaperReviewOrderOrchestrator:
                           ensure_ascii=False, allow_nan=False).encode("utf-8")
 
     @staticmethod
-    def _required_review(cycle) -> tuple[str, str]:
+    def _required_review(cycle: IntegratedCycle) -> tuple[str, str]:
+        if not isinstance(cycle, IntegratedCycle):
+            raise PermissionError("必须使用系统生成的IntegratedCycle对象")
         if getattr(cycle, "stage", None) != AuthorizationStage.PAPER:
             raise PermissionError("统一订单编排器仅接受PAPER阶段的集成审查结果")
         if getattr(cycle, "status", None) != "READY_FOR_HUMAN_REVIEW":
             raise PermissionError("集成审查未达到READY_FOR_HUMAN_REVIEW")
         review = getattr(cycle, "review", None)
-        if review is None or getattr(review, "status", None) != "READY_FOR_HUMAN_REVIEW":
-            raise PermissionError("缺少通过的预交易人工审查记录")
+        if not isinstance(review, PreTradeReview) or getattr(review, "status", None) != "READY_FOR_HUMAN_REVIEW":
+            raise PermissionError("缺少系统生成且通过的预交易人工审查记录")
         if getattr(cycle, "order_created", True) is not False:
             raise PermissionError("研究审查层不得创建订单")
         if getattr(cycle, "broker_authorized", True) is not False:
@@ -106,6 +111,15 @@ class PaperReviewOrderOrchestrator:
         review_id = getattr(review, "review_id", None)
         if not isinstance(review_id, str) or len(review_id) != 64:
             raise PermissionError("预交易审查标识无效")
+        canonical = {
+            "intent": {str(key): repr(value) for key, value in review.order_intent.items()},
+            "checks": [(name, status) for name, status in review.checks],
+            "created_at": review.created_at.astimezone(__import__("datetime").timezone.utc).isoformat(),
+        }
+        expected_review_id = hashlib.sha256(json.dumps(
+            canonical, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+        if expected_review_id != review_id:
+            raise PermissionError("预交易审查内容与其摘要不一致")
         return review_id, str(getattr(cycle, "risk_policy_sha256", "") or "")
 
     def admit(self, *, cycle, approval: StrategyApproval, order_request: Mapping[str, object],
