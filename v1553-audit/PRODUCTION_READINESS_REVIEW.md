@@ -58,3 +58,12 @@ The experiment registry now rejects direct SQL inserts into a sealed family thro
 Push and PR security/acceptance both passed **884 backend tests**; Push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
 
 This is local single-host SQLite tamper resistance, not a WORM service or multi-host consensus mechanism. Upstream runner completeness, external signer governance, independent audit, KMS/HSM and HA/fencing remain production blockers.
+
+
+## 2026-12-24 Recovery transaction boundary clarification
+
+The existing `UnifiedFillCoordinator` posts ordinary verified PAPER fills across the risk-budget, order-lifecycle and accounting books using one SQLite database and transaction. This is a single-host reference path; it is not a distributed/HA coordinator.
+
+The reconciliation importer still has no executable quarantined-fill recovery path. The existing standard-fill transaction does not establish atomic recovery of broker quarantine evidence, recovery-specific dual approval, one-time recovery nonce consumption, quarantine-resolution receipts, full-account snapshot revalidation and separate unlock controls. Consequently, the disabled importer and non-executable recovery proposal remain disabled/non-executable. No quarantined fill may be posted, no recovery nonce consumed, no UNKNOWN reservation released, and no account unlocked.
+
+A future recovery implementation must explicitly extend the single-database transaction boundary and pass crash-injection, concurrent replay, idempotency, stale-fingerprint, nonce-replay and all-or-nothing rollback tests before any production-readiness claim. Production trust roots, HA/fencing and independent full-account review remain separate gates.
