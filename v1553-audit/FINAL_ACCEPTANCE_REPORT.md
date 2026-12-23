@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `5affbb5840189cc44c394b49de1fde4ac6a5dc61`  
+**Acceptance-tested source head:** `09e93120c914aaa192e926d0e394a32ecab52db0`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,18 +21,18 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 846 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 848 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Push security/acceptance: [#51354617632](https://github.com/Jak810/a-share-quant-system/actions/runs/51354617632) — SUCCESS.
-- Push archive validation: [#51354617864](https://github.com/Jak810/a-share-quant-system/actions/runs/51354617864) — SUCCESS.
-- Pull-request security/acceptance: [#51354632875](https://github.com/Jak810/a-share-quant-system/actions/runs/51354632875) — SUCCESS.
-- Pull-request archive validation: [#51354632747](https://github.com/Jak810/a-share-quant-system/actions/runs/51354632747) — SUCCESS.
-- Backend tests: **846 passed** in both security/acceptance runs.
+- Push security/acceptance: [#51356283243](https://github.com/Jak810/a-share-quant-system/actions/runs/51356283243) — SUCCESS.
+- Push archive validation: [#51356283104](https://github.com/Jak810/a-share-quant-system/actions/runs/51356283104) — SUCCESS.
+- Pull-request security/acceptance: [#51356295084](https://github.com/Jak810/a-share-quant-system/actions/runs/51356295084) — SUCCESS.
+- Pull-request archive validation: [#51356295049](https://github.com/Jak810/a-share-quant-system/actions/runs/51356295049) — SUCCESS.
+- Backend tests: **848 passed** in both security/acceptance runs.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
@@ -179,7 +179,25 @@ All four current-head workflows passed: push security/acceptance #51353007208, p
 
 **Boundary:** This is a planning and evidence-validation surface only. The importer remains disabled. The SQLite nonce/archive implementations are single-host reference adapters, not production KMS/HSM, authenticated identity, WORM, multi-host fencing or an atomic recovery coordinator. No real broker snapshot or production trust root was supplied or tested.
 
-## 14. Production blockers — release must remain closed
+
+## 15. Cross-ledger recovery audit and broker-state matching — 2026-12-23
+
+At source head `09e93120c914aaa192e926d0e394a32ecab52db0`, the read-only recovery planner now performs a cross-ledger consistency audit before considering recovery evidence:
+
+- Accounting fills, lifecycle fills, budget fills and unified commit receipts must have identical fill-ID sets.
+- Fill quantity, instrument, side, risk amount, order association, reservation association, and immutable commit price/fees/execution time are cross-checked.
+- Per-order filled quantity must equal the sum of lifecycle fill details.
+- Reservation committed amounts must equal posted budget fills; remaining/committed totals, UNKNOWN state and account/asset/strategy budget-tier aggregates are checked.
+- Accounting cash is reconstructed from initial cash and all BUY/SELL gross values and fees.
+- Position quantities are reconstructed from accounting fills and independently compared with the remaining FIFO lot inventory; every lot must link to a valid BUY fill.
+- The broker snapshot cash and positions must equal the local ledger state plus the quarantined fill's projected impact. Mismatch blocks the plan.
+- `accounting_events` is included in the canonical ledger fingerprint.
+
+Two recovery-plan tests were added for orphan cross-ledger fills and broker cash/position matching; the position-mismatch assertion is also covered. All four workflows passed on this exact source head: push security/acceptance #51356283243, push archive validation #51356283104, PR security/acceptance #51356295084 and PR archive validation #51356295049. Both security/acceptance jobs passed **848 backend tests**. Compileall, pip check, pip-audit (no known vulnerabilities), production wheel build/content verification (68 entries) and archive validation passed.
+
+This remains a read-only, fail-closed planner. It does not post a recovery fill, consume an authorization nonce, release risk reservations, resolve quarantine or unlock an account. Production trust roots, KMS/HSM, authenticated approver identities, WORM storage, multi-host fencing and a real broker sandbox remain external release blockers.
+
+## 16. Production blockers — release must remain closed
 
 1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
 2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
