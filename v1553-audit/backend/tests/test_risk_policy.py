@@ -155,6 +155,57 @@ class RiskPolicyTests(unittest.TestCase):
                 load_risk_policy(path, stage=AuthorizationStage.PAPER,
                                  now=datetime(2026, 12, 21, tzinfo=timezone.utc))
 
+    def _write_fully_approved_policy(self, directory):
+        raw = json.loads((ROOT / "config" / "risk.json").read_text())
+        for item in raw["parameters"].values():
+            item["approval_status"] = "approved"
+        raw["status"] = "approved"
+        raw["effective_from"] = "2026-01-01T00:00:00Z"
+        raw["approval"] = {
+            "approved_by": "claimed-reviewer",
+            "approved_at": "2025-12-31T12:00:00Z",
+            "approval_reference": "unsigned-reference",
+        }
+        path = Path(directory) / "risk.json"
+        path.write_text(json.dumps(raw))
+        return path
+
+    def test_manual_live_rejects_plaintext_approval_without_external_verifier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write_fully_approved_policy(tmp)
+            with self.assertRaisesRegex(ValueError, "外部可信审批"):
+                load_risk_policy(path, stage=AuthorizationStage.MANUAL_LIVE,
+                                 now=datetime(2026, 12, 21, tzinfo=timezone.utc))
+
+    def test_manual_live_requires_verifier_to_return_literal_true(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write_fully_approved_policy(tmp)
+            for verifier in (lambda snapshot: False, lambda snapshot: 1, lambda snapshot: "true"):
+                with self.subTest(verifier=verifier), self.assertRaisesRegex(ValueError, "外部审批签名"):
+                    load_risk_policy(path, stage=AuthorizationStage.MANUAL_LIVE,
+                                     now=datetime(2026, 12, 21, tzinfo=timezone.utc),
+                                     approval_verifier=verifier)
+
+    def test_manual_live_accepts_policy_only_after_external_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write_fully_approved_policy(tmp)
+            seen = []
+            policy = load_risk_policy(
+                path, stage=AuthorizationStage.MANUAL_LIVE,
+                now=datetime(2026, 12, 21, tzinfo=timezone.utc),
+                approval_verifier=lambda snapshot: seen.append(snapshot.content_sha256) is None,
+            )
+        self.assertTrue(policy.fully_approved)
+        self.assertEqual(seen, [policy.content_sha256])
+
+    def test_guarded_auto_is_disabled_even_with_approved_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write_fully_approved_policy(tmp)
+            with self.assertRaisesRegex(ValueError, "GUARDED_AUTO"):
+                load_risk_policy(path, stage=AuthorizationStage.GUARDED_AUTO,
+                                 now=datetime(2026, 12, 21, tzinfo=timezone.utc),
+                                 approval_verifier=lambda snapshot: True)
+
 
 if __name__ == "__main__":
     unittest.main()
