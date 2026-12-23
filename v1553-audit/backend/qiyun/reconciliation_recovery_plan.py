@@ -761,6 +761,10 @@ def prepare_recovery_plan(
                     raise ValueError(field + " contains a non-object row")
                 canonical_rows = [_canonical_json(item) for item in rows]
                 if len(canonical_rows) != len(set(canonical_rows)):
+                    if field == "orders":
+                        raise ValueError("order missing/duplicate")
+                    if field == "open_orders":
+                        raise ValueError("open order missing/duplicate")
                     raise ValueError(field + " contains duplicate rows")
             position_ids = []
             for position in snapshot_payload["positions"]:
