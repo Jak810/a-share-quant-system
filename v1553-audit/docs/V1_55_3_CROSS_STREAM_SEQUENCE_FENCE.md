@@ -20,6 +20,28 @@ If the broker uses independent sequence domains, the adapter MUST assign distinc
 - A stale or non-monotonic report is rejected, an account reconciliation lock is written, and no fill posting or reservation release is committed.
 - Existing duplicate/idempotency checks remain in place; the cross-stream sequence fence does not replace signature verification, source identity verification, payload binding, cumulative-fill reconciliation, or atomic ledger posting.
 
+## Stream registry and reset/epoch protocol (production prerequisite)
+
+The current `source_id` naming convention is not a durable stream registry. A production adapter must persist an explicit stream identity and epoch before it can safely accept sequence resets.
+
+Minimum durable state (logical schema; not implemented in V1.55.3):
+
+- `broker_stream_state`: account ID, authenticated broker identity/key version, environment, source namespace, broker stream ID, active epoch ID, last accepted sequence, last accepted event digest, stream status and update time. Enforce one active epoch for each authenticated `(account, environment, namespace, stream_id)`.
+- `broker_stream_epochs`: immutable epoch ID, predecessor epoch ID, authenticated session/reset evidence digest, verifier key identity/version, effective time, creation time and closure state.
+- `broker_stream_events`: immutable accepted/quarantined event identity, epoch ID, sequence, nonce, canonical payload digest, verification result and disposition. Enforce uniqueness within the authenticated stream epoch for sequence and nonce.
+
+Acceptance rules:
+
+1. A report is compared only with the high-water mark for its exact authenticated account, environment, namespace, stream ID and epoch.
+2. Within one epoch, sequence must increase strictly. Duplicate identical event delivery is idempotent; conflicting sequence/nonce reuse locks the account.
+3. A lower sequence is never interpreted as a reset. It is rejected and quarantined unless a separate authenticated session-establishment/reset event proves a new epoch.
+4. An epoch transition must be signed by a provisioned broker trust identity and bind the account, environment, stream ID, old epoch, new epoch, protocol version, effective time and reset reason. A caller-provided epoch string or local reconnect timestamp is not evidence.
+5. The transition is serialized with event ingestion. The old epoch is closed permanently; delayed reports from it remain attributable to that epoch and cannot be relabelled into the new epoch.
+6. A missing, revoked, ambiguous or unverifiable reset proof leaves the stream/account locked for reconciliation. No high-water mark is lowered and no reservation is released.
+7. Key rotation and stream reset are separate events: key rotation must preserve the stream epoch unless the broker protocol explicitly couples them and authenticates that coupling.
+
+The adapter must document broker-specific guarantees for reconnect, replay windows, session rollover, sequence wraparound, failover and concurrent sessions. If the broker cannot provide authenticated epoch/reset evidence, the safe policy is to keep the affected stream disabled and reconcile out of band. These rules are design requirements only; the current V1.55.3 code has no production stream registry or epoch-transition implementation.
+
 ## Account reconciliation lock barrier
 
 An account already marked as reconciliation-locked is a hard write barrier for terminal reports. Even a report that passes the injected signature verifier cannot release the order's remaining reservation while an unrelated discrepancy, replay conflict, or sequence rollback remains unresolved. The terminal-report transaction checks the lock after acquiring its SQLite write transaction and fails closed without changing the order, reservation, budget totals, or report evidence.
