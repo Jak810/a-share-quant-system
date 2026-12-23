@@ -105,6 +105,52 @@ def _rank(items, **kwargs):
     )
 
 
+class RunnerQuiescenceAttestationTests(unittest.TestCase):
+    def test_signed_barrier_binds_sealed_inventory_and_runner_registry(self):
+        from qiyun.research_governance import verify_runner_quiescence_attestation
+        barrier = _runner_barrier("family-q", H1, 12)
+        digest = verify_runner_quiescence_attestation(
+            barrier, family_id="family-q", inventory_sha256=H1,
+            experiment_count=12, verifier=_runner_barrier_verifier, now=NOW,
+        )
+        self.assertEqual(len(digest), 64)
+        with self.assertRaisesRegex(PermissionError, "不匹配"):
+            verify_runner_quiescence_attestation(
+                barrier, family_id="family-q", inventory_sha256=H2,
+                experiment_count=12, verifier=_runner_barrier_verifier, now=NOW,
+            )
+        with self.assertRaises(PermissionError):
+            verify_runner_quiescence_attestation(
+                barrier, family_id="family-q", inventory_sha256=H1,
+                experiment_count=12, verifier=lambda **_: False, now=NOW,
+            )
+
+    def test_runner_barrier_rejects_active_runs_and_expired_proofs(self):
+        from qiyun.research_governance import (
+            RunnerQuiescenceAttestation, verify_runner_quiescence_attestation,
+        )
+        with self.assertRaisesRegex(ValueError, "active_run_count"):
+            RunnerQuiescenceAttestation(
+                family_id="family-q", inventory_sha256=H1, experiment_count=1,
+                runner_inventory_sha256=H2, barrier_id="barrier-q",
+                active_run_count=1, signer_id="runner-controller",
+                issued_at=NOW-timedelta(minutes=1),
+                expires_at=NOW+timedelta(minutes=5), signature="signature",
+            )
+        expired = RunnerQuiescenceAttestation(
+            family_id="family-q", inventory_sha256=H1, experiment_count=1,
+            runner_inventory_sha256=H2, barrier_id="barrier-expired",
+            active_run_count=0, signer_id="runner-controller",
+            issued_at=NOW-timedelta(minutes=10),
+            expires_at=NOW-timedelta(minutes=1), signature="signature",
+        )
+        with self.assertRaisesRegex(PermissionError, "过期"):
+            verify_runner_quiescence_attestation(
+                expired, family_id="family-q", inventory_sha256=H1,
+                experiment_count=1, verifier=lambda **_: True, now=NOW,
+            )
+
+
 class BenjaminiHochbergTests(unittest.TestCase):
     def test_adjusted_values_are_monotone_in_sorted_p_value_order(self):
         self.assertEqual(benjamini_hochberg([0.01, 0.04, 0.03, 0.002]),
