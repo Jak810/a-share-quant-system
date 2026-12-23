@@ -31,7 +31,7 @@ _REQUIRED_WRITE_SET = (
     "unified_fill_commits",
     "execution_report_quarantine_resolutions",
     "recovery_commit_receipts",
-    "authorization_nonces",
+    "reconciliation_consumed_nonces",
 )
 
 _REQUIRED_INVARIANTS = (
