@@ -397,6 +397,35 @@ class GlobalResearchTests(unittest.TestCase):
             )
         self.assertEqual(strict_queue.get("job-fake-recorder").status, "QUEUED")
 
+    def test_queue_completion_event_uses_actual_completion_timestamp(self):
+        finished = NOW + timedelta(seconds=37)
+        self.queue.enqueue(
+            job_id="job-completion-clock", candidate_id="candidate-clock",
+            dataset=self.manifest(), config={"x": 11}, seed=11,
+            created_at=NOW,
+        )
+        def runner(**kwargs):
+            import hashlib
+            return {
+                "dataset_sha256": kwargs["dataset"].content_sha256,
+                "config_sha256": hashlib.sha256(b'{"x":11}').hexdigest(),
+                "dataset_cutoff": kwargs["dataset"].cutoff.isoformat(),
+                "seed": kwargs["seed"],
+                "metrics": {
+                    "observations": 20, "fold_count": 2, "oos_sharpe": 0.3,
+                    "max_drawdown": 0.1, "total_return": 0.05,
+                    "turnover": 0.2, "cost_bps": 5.0,
+                },
+            }
+        result = self.queue.run_one(
+            worker_id="worker-clock", runner=runner, now=NOW,
+            clock=lambda: finished,
+        )
+        self.assertEqual(result.status, "SUCCEEDED")
+        event = self.queue.events("job-completion-clock")[-1]
+        self.assertEqual(event["action"], "SUCCEEDED")
+        self.assertEqual(datetime.fromisoformat(event["created_at"]), finished)
+
     def test_empty_queue_returns_none(self):
         self.assertIsNone(self.queue.run_one(worker_id='worker', runner=lambda **_: {}, now=NOW))
 
