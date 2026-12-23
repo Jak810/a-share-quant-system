@@ -217,12 +217,13 @@ def _cross_ledger_audit(
 
     accounting = {
         row["fill_id"]: row for row in db.execute(
-            "SELECT fill_id,instrument,side,quantity,price,fees,payload_sha256 "
+            "SELECT fill_id,instrument,side,quantity,price,fees,executed_at,payload_sha256 "
             "FROM accounting_fills WHERE account_id=?", (account_id,)
         ).fetchall()
     }
     lifecycle_rows = db.execute(
-        "SELECT lf.fill_id,lf.quantity,lf.payload_sha256,lf.order_id,lo.filled_quantity "
+        "SELECT lf.fill_id,lf.quantity,lf.risk_amount,lf.payload_sha256,lf.order_id,"
+        "lo.filled_quantity,lo.instrument,lo.side,lo.reservation_id "
         "FROM lifecycle_fills lf JOIN lifecycle_orders lo ON lo.order_id=lf.order_id "
         "WHERE lo.account_id=?", (account_id,)
     ).fetchall()
@@ -235,7 +236,7 @@ def _cross_ledger_audit(
     risk_fills = {row["fill_id"]: row for row in risk_rows}
     commits = {
         row["fill_id"]: row for row in db.execute(
-            "SELECT c.fill_id,c.order_id,c.payload_sha256 "
+            "SELECT c.fill_id,c.order_id,c.payload_sha256,c.result_json "
             "FROM unified_fill_commits c JOIN lifecycle_orders o ON o.order_id=c.order_id "
             "WHERE o.account_id=?", (account_id,)
         ).fetchall()
@@ -257,11 +258,39 @@ def _cross_ledger_audit(
             )
 
     for fill_id in sorted(expected_ids & set(lifecycle)):
-        if accounting[fill_id]["quantity"] != lifecycle[fill_id]["quantity"]:
-            issues.append("会计与订单生命周期成交数量不一致:" + fill_id)
+        arow, lrow = accounting[fill_id], lifecycle[fill_id]
+        if (arow["quantity"], arow["instrument"], arow["side"]) != (
+                lrow["quantity"], lrow["instrument"], lrow["side"]):
+            issues.append("会计与订单生命周期成交数量/证券/方向不一致:" + fill_id)
+    if set(accounting) & set(lifecycle) & set(risk_fills):
+        try:
+            life_risk = {
+                key: Decimal(lifecycle[key]["risk_amount"])
+                for key in set(accounting) & set(lifecycle) & set(risk_fills)
+            }
+            budget_risk = {
+                key: Decimal(risk_fills[key]["risk_amount"])
+                for key in set(accounting) & set(lifecycle) & set(risk_fills)
+            }
+            if life_risk != budget_risk:
+                issues.append("成交风险金额在订单与预算账本之间不一致")
+        except Exception:
+            issues.append("成交风险金额不可解析")
     for fill_id in sorted(expected_ids & set(commits) & set(lifecycle)):
-        if commits[fill_id]["order_id"] != lifecycle[fill_id]["order_id"]:
-            issues.append("统一提交与订单生命周期订单归属不一致:" + fill_id)
+        commit = commits[fill_id]
+        life = lifecycle[fill_id]
+        if (commit["order_id"] != life["order_id"]
+                or risk_fills.get(fill_id, {}).get("reservation_id") != life["reservation_id"]):
+            issues.append("统一提交/预算成交与订单预留关联不一致:" + fill_id)
+        try:
+            payload = json.loads(commit["result_json"])
+            detail = accounting[fill_id]
+            if (payload.get("price") != detail["price"]
+                    or payload.get("fees") != detail["fees"]
+                    or payload.get("executed_at") != detail["executed_at"]):
+                issues.append("统一提交与会计账本价格/费用/执行时间不一致:" + fill_id)
+        except Exception:
+            issues.append("统一成交提交结果不可解析:" + fill_id)
 
     order_rows = db.execute(
         "SELECT order_id,filled_quantity FROM lifecycle_orders WHERE account_id=?",
@@ -276,21 +305,52 @@ def _cross_ledger_audit(
             issues.append("订单累计成交数量与成交明细不一致:" + order["order_id"])
 
     reservations = db.execute(
-        "SELECT reservation_id,committed FROM reservations WHERE account_id=?",
-        (account_id,),
+        "SELECT reservation_id,amount,remaining,committed,status,asset_type,strategy_id "
+        "FROM reservations WHERE account_id=?", (account_id,),
     ).fetchall()
     for reservation in reservations:
         try:
-            recorded = Decimal(reservation["committed"])
+            amount, remaining, recorded = map(
+                Decimal, (reservation["amount"], reservation["remaining"], reservation["committed"])
+            )
             calculated = sum(
                 (Decimal(row["risk_amount"]) for row in risk_rows
                  if row["reservation_id"] == reservation["reservation_id"]),
                 Decimal("0"),
             )
-            if not recorded.is_finite() or not calculated.is_finite() or recorded != calculated:
-                issues.append("预留账本已提交风险额与成交明细不一致:" + reservation["reservation_id"])
+            values = (amount, remaining, recorded, calculated)
+            if (not all(value.is_finite() for value in values)
+                    or min(values) < 0 or recorded != calculated
+                    or remaining + recorded > amount):
+                issues.append("预算预留累计/成交风险额不一致:" + reservation["reservation_id"])
+            if reservation["status"] == "UNKNOWN":
+                issues.append("存在未解决的UNKNOWN风险预留:" + reservation["reservation_id"])
         except Exception:
             issues.append("预留账本提交风险额无效:" + reservation["reservation_id"])
+
+    for limit in db.execute(
+        "SELECT scope,scope_key,limit_amount,reserved_amount,committed_amount "
+        "FROM budget_limits WHERE account_id=?", (account_id,),
+    ).fetchall():
+        try:
+            maximum, reserved, committed = map(
+                Decimal, (limit["limit_amount"], limit["reserved_amount"], limit["committed_amount"])
+            )
+            if (not all(value.is_finite() for value in (maximum, reserved, committed))
+                    or min(maximum, reserved, committed) < 0 or reserved + committed > maximum):
+                issues.append("预算层级余额非法或超限:" + limit["scope"] + ":" + limit["scope_key"])
+            if limit["scope"] == "ACCOUNT":
+                selected = reservations
+            elif limit["scope"] == "ASSET":
+                selected = [item for item in reservations if item["asset_type"] == limit["scope_key"]]
+            else:
+                selected = [item for item in reservations if item["strategy_id"] == limit["scope_key"]]
+            expected_reserved = sum((Decimal(item["remaining"]) for item in selected), Decimal("0"))
+            expected_committed = sum((Decimal(item["committed"]) for item in selected), Decimal("0"))
+            if reserved != expected_reserved or committed != expected_committed:
+                issues.append("预算层级汇总与预留账不一致:" + limit["scope"] + ":" + limit["scope_key"])
+        except Exception:
+            issues.append("预算层级数值不可解析:" + limit["scope"] + ":" + limit["scope_key"])
 
     event_rows = db.execute(
         "SELECT fill_id,event_type FROM accounting_events "
