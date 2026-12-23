@@ -305,6 +305,19 @@ class OrderLifecycleLedger:
             digest = sha256(message).hexdigest()
             report_id = sha256((source_id + "|" + order["account_id"] + "|" + oid + "|" + str(source_sequence) + "|" + digest).encode()).hexdigest()
             conn.execute("BEGIN IMMEDIATE")
+            # An account-level reconciliation lock is a hard write barrier.
+            # Even a cryptographically valid terminal report must not release
+            # reservations while another discrepancy (e.g. fill mismatch,
+            # replay conflict, or sequence rollback) remains unresolved.
+            account_lock = conn.execute(
+                "SELECT locked,reason FROM reconciliation_locks WHERE account_id=?",
+                (order["account_id"],)).fetchone()
+            if account_lock is not None and account_lock["locked"]:
+                conn.rollback()
+                raise PermissionError(
+                    "账户处于对账锁定状态，禁止订单终态报告修改预算；"
+                    "必须先完成独立对账及双人解锁"
+                )
             prior = conn.execute("SELECT * FROM lifecycle_authoritative_reports WHERE source_id=? AND account_id=? AND order_id=? AND source_sequence=?",
                                  (source_id, order["account_id"], oid, source_sequence)).fetchone()
             if prior:
