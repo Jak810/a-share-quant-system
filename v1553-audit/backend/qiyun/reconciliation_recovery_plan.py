@@ -93,6 +93,16 @@ def _json_safe(value: object):
     raise TypeError("ledger contains an unsupported SQLite value type")
 
 
+def _freeze(value: object):
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, tuple):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
 def _aware(value: object, field: str) -> datetime:
     if isinstance(value, datetime):
         parsed = value
@@ -516,7 +526,7 @@ def prepare_recovery_plan(
         ledger_fingerprint=preview["current_ledger_fingerprint"],
         authorization_scope_digest=authorization_scope_digest,
         authorization_nonce_state=nonce_state,
-        ledger_impact_preview=MappingProxyType(dict(preview)),
+        ledger_impact_preview=_freeze(preview),
         evidence_refs=tuple(evidence_refs),
         blockers=tuple(sorted(set(blockers))),
         executable=False,
