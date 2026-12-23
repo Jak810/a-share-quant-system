@@ -110,7 +110,7 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
 
     def test_order_intent_mismatch_rejected(self):
         request = dict(self.request, quantity=200)
-        with self.assertRaisesRegex(PermissionError, "交易意图不一致"):
+        with self.assertRaisesRegex(PermissionError, "人工审查意图不一致"):
             self.orchestrator.admit(cycle=self.cycle, approval=self.approval,
                                     order_request=request)
         self.assertEqual(self.admitted, [])
