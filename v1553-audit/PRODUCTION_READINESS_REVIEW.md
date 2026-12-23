@@ -531,3 +531,17 @@ At source head `be437adaf249272ccbcc184c801899e952aba088`, a fail-closed recover
 All four current-head workflows passed: push security/acceptance #51353007208, push archive validation #51353007027, PR security/acceptance #51353024996 and PR archive validation #51353025017. Both security/acceptance runs passed **844 backend tests**. Compileall, dependency consistency, pip-audit (no known vulnerabilities), production wheel build/content validation (68 entries) and archive validation passed.
 
 **Production boundary remains unchanged:** this is not a recovery coordinator. The importer remains disabled; UNKNOWN reservations and quarantined fills remain locked. Local SQLite trust/archive/nonce adapters do not provide production KMS/HSM, authenticated approver identities, WORM retention, multi-host fencing/HA or an atomic multi-ledger recovery commit. No live broker trust root or real broker snapshot was used.
+
+
+## Additional read-only recovery-plan consistency hardening — 2026-12-23
+
+Source head `e1a47522fc50b84159dddef95c9d3428e2652c6c` adds:
+- One SQLite read transaction snapshot for all quarantine and ledger reads in a recovery plan.
+- Canonical row sorting independent of SQLite `rowid`, including WITHOUT ROWID table compatibility.
+- Explicit blockers when required ledger tables or account-link keys are missing.
+- Fail-closed handling of non-finite floats and unsupported SQLite value types in ledger fingerprint material.
+- Recursive immutability for nested impact-preview mappings.
+
+One additional regression test was added; nested preview immutability is also asserted. All four workflows passed on that source head: push security/acceptance #51354066052, push archive validation #51354066210, PR security/acceptance #51354086881 and PR archive validation #51354086631. Both security/acceptance runs passed **845 tests**. Compileall, pip check, pip-audit (no known vulnerabilities), wheel build/content verification (68 entries) and archive validation passed.
+
+This remains read-only planning only. No recovery commit, nonce consumption, ledger posting, reservation release, quarantine resolution or account unlock is implemented.
