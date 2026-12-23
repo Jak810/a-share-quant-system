@@ -236,3 +236,18 @@ Exact source head: `495b3be63afc51a2986cf7d910aa34b8671c7224`.
 - Exact-head PR security/acceptance: SUCCESS — **918 backend tests passed**. PR archive validation: SUCCESS. Push archive validation: SUCCESS; push security/acceptance is completing.
 
 The explicit legacy switch is retained only for historical/imported completion records. Production/live runners must use `run_experiment` or the equivalent durable start protocol.
+
+
+
+## 2026-12-24 — Durable crash recovery and backtest runner capture
+
+Exact source head: `310ff366a52288272d25645f67ca1d990bf5a977`.
+
+- Added a durable `STARTED` journal before user experiment code runs. It binds candidate/family, dataset hash and cutoff, config/code hashes, actor, start time and bounded execution context.
+- Added age-gated recovery that requires an external liveness authority to return the literal `False`; timeout alone never marks a run abandoned. Confirmed dead starts are recorded as `ABANDONED`; an interrupted algorithm-to-inventory mirror is resumed from the immutable algorithm result without rerunning the experiment.
+- Added an explicit recovery path for inventory leases acquired before a durable start event; release still requires age gating and independently confirmed process absence.
+- Added `ResearchExperimentRecorder.run_backtest`, a concrete capture entrypoint around the repository's research-only backtester. It persists bounded summary metrics and normalizes an infinite profit factor (no gross loss) to a null value with an explicit status, keeping JSON evidence finite.
+- Exact-head push and PR security/acceptance both passed **919 backend tests**. Push and PR archive validation both passed.
+- Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel-content verification passed.
+
+These are research/PAPER engineering controls, not production runner migration. The adapter remains opt-in; not every upstream search path is proven to use it. Algorithm and inventory registries remain separate SQLite stores, not one cross-database atomic transaction. The external process-liveness authority, independent inventory-completeness audit and signer/key governance remain production requirements. PR remains Draft/Open/unmerged; live trading and recovery importer remain disabled.
