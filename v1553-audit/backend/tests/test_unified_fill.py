@@ -705,6 +705,13 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertTrue(result["locked"])
         self.assertTrue(any("执行报告证据" in item for item in result["differences"]))
 
+    def test_internal_audit_locks_account_when_reservation_is_unknown(self):
+        self.c.budget.mark_unknown(self.res.reservation_id, reason="ambiguous broker outcome")
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("UNKNOWN风险预留" in item for item in result["differences"]))
+
     def test_internal_audit_locks_account_when_quarantine_evidence_is_unresolved(self):
         import sqlite3
         with self.c._session() as db:
