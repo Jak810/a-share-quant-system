@@ -157,6 +157,18 @@ class RunnerQuiescenceAttestationTests(unittest.TestCase):
                 expired, family_id="family-q", inventory_sha256=H1,
                 experiment_count=1, verifier=lambda **_: True, now=NOW,
             )
+        future = RunnerQuiescenceAttestation(
+            family_id="family-q", inventory_sha256=H1, experiment_count=1,
+            runner_inventory_sha256=H2, barrier_id="barrier-future",
+            active_run_count=0, signer_id="runner-controller",
+            issued_at=NOW+timedelta(minutes=1),
+            expires_at=NOW+timedelta(minutes=5), signature="signature",
+        )
+        with self.assertRaisesRegex(PermissionError, "尚未生效"):
+            verify_runner_quiescence_attestation(
+                future, family_id="family-q", inventory_sha256=H1,
+                experiment_count=1, verifier=lambda **_: True, now=NOW,
+            )
 
 
 class BenjaminiHochbergTests(unittest.TestCase):
