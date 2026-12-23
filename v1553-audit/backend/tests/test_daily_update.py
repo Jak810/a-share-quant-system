@@ -51,8 +51,9 @@ class DailyUpdateTests(unittest.TestCase):
             providers=[Provider("primary"),Provider("backup")],
             expected_sessions=["2026-01-05"], market_store=self.market,
         )
+        calendar_request = BarRequest(("000001.SZ","000002.SZ"),date(2026,1,5),date(2026,1,6))
         different_calendar = build_daily_update_run_key(
-            as_of=date(2026,1,5), request=extended,
+            as_of=date(2026,1,5), request=calendar_request,
             providers=[Provider("primary"),Provider("backup")],
             expected_sessions=["2026-01-05","2026-01-06"], market_store=self.market,
         )
