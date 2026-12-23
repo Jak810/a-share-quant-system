@@ -68,6 +68,8 @@ class ResearchExperimentRecorder:
         candidate_before = self.algorithm_registry.get(candidate_id)
         if candidate_before.family != family_id:
             raise ValueError("family_id必须与算法候选登记的family一致")
+        if candidate_before.code_sha256 != artifact_sha256:
+            raise ValueError("artifact_sha256必须绑定已登记的算法代码摘要")
         result_payload = dict(result)
         if (("candidate_id" in result_payload and result_payload["candidate_id"] != candidate_id)
                 or ("outcome" in result_payload and result_payload["outcome"] != outcome)):
