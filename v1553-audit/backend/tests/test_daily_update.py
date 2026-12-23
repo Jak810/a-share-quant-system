@@ -85,6 +85,15 @@ class DailyUpdateTests(unittest.TestCase):
         self.assertEqual(report.status, "failed")
         self.assertFalse(report.coverage_complete)
         self.assertIn("覆盖审计失败", report.error)
+    def test_unclassified_provider_error_message_is_redacted(self):
+        report = self.run_task(
+            [Provider("p", error=RuntimeError("api_secret=do-not-persist"))],
+            max_attempts=1,
+        )
+        self.assertEqual(report.status,"failed")
+        self.assertEqual(report.error,"RuntimeError")
+        self.assertNotIn("do-not-persist",report.error)
+
     def test_provider_fetch_retries(self):
         p = Provider("p", error=TimeoutError("offline"))
         report = self.run_task([p], max_attempts=3)
