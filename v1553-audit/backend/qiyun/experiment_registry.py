@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import re
 import sqlite3
 from pathlib import Path
@@ -87,10 +88,16 @@ class AppendOnlyExperimentRegistry:
     """SQLite reference registry; sealing is atomic and blocks later additions."""
 
     def __init__(self, database: str | Path, *, timeout: float = 10.0):
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
-            raise ValueError("timeout必须为正数")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise ValueError("timeout必须为有限正数")
+        try:
+            normalized_timeout = float(timeout)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("timeout必须为有限正数") from None
+        if not math.isfinite(normalized_timeout) or not 0 < normalized_timeout <= 300:
+            raise ValueError("timeout必须为不超过300秒的有限正数")
         self.database = str(database)
-        self.timeout = float(timeout)
+        self.timeout = normalized_timeout
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db:
             db.executescript("""
