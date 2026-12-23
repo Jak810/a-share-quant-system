@@ -344,6 +344,22 @@ class ReconciliationEngine:
             except (sqlite3.Error, ValueError, InvalidOperation, KeyError) as exc:
                 differences.append(f"本地统一账本不可用，禁止PASS:{exc}")
             if local_state is not None:
+                # A quarantine row is unresolved broker evidence, even when a
+                # selected snapshot happens to omit that execution. UNKNOWN
+                # reservations likewise represent contingent exposure and may
+                # never be treated as reconciled/releasable capacity.
+                quarantined = db.execute(
+                    "SELECT COUNT(*) FROM execution_report_quarantine WHERE account_id=?",
+                    (account_id,),
+                ).fetchone()[0]
+                if quarantined:
+                    differences.append(f"存在{quarantined}笔未解决的券商成交隔离证据，禁止PASS和解锁")
+                unknown_reservations = db.execute(
+                    "SELECT COUNT(*) FROM reservations WHERE account_id=? AND status='UNKNOWN'",
+                    (account_id,),
+                ).fetchone()[0]
+                if unknown_reservations:
+                    differences.append(f"存在{unknown_reservations}笔UNKNOWN风险预留，禁止PASS和解锁")
                 if "POSITIONS" in reports and _canonical(reports["POSITIONS"].get("positions")) != _canonical(local_state["positions"]):
                     differences.append("positions与持久化本地会计账本不一致")
                 if "CASH" in reports:
