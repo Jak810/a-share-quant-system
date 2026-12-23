@@ -10,7 +10,7 @@ from pathlib import Path
 
 from qiyun.unified_fill import UnifiedFillCoordinator
 from qiyun.order_lifecycle import OrderLifecycleLedger
-from qiyun.execution_evidence import ExecutionReport, execution_report_sha256
+from qiyun.execution_evidence import ExecutionReport, execution_report_sha256, execution_report_payload
 from qiyun.models import RiskConfig
 from qiyun.risk_policy import RiskPolicySnapshot
 from qiyun.risk_revaluation import CentralRiskRevaluationService, RiskPosition
@@ -1108,6 +1108,20 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM execution_report_quarantine WHERE order_id=?",
                 (self.order.order_id,),
             ).fetchone()[0], 2)
+            preserved = db.execute(
+                "SELECT evidence_payload,evidence_payload_sha256,signed_envelope,report_sha256 "
+                "FROM execution_report_quarantine WHERE fill_id=?",
+                ("verified-late-fill-after-cancel-2",),
+            ).fetchone()
+            expected_payload = json.dumps(
+                execution_report_payload(second_report), sort_keys=True,
+                separators=(",", ":"), ensure_ascii=False,
+            ).encode("utf-8")
+            import hashlib
+            self.assertEqual(preserved["evidence_payload"], expected_payload)
+            self.assertEqual(preserved["evidence_payload_sha256"], hashlib.sha256(expected_payload).hexdigest())
+            self.assertEqual(preserved["report_sha256"], hashlib.sha256(expected_payload).hexdigest())
+            self.assertIsNone(preserved["signed_envelope"])
             self.assertEqual(db.execute(
                 "SELECT COUNT(*) FROM budget_events WHERE event_type='LATE_FILL_QUARANTINE_RISK_REHELD'"
             ).fetchone()[0], 1)
