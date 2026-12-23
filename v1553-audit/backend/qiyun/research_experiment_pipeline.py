@@ -196,6 +196,40 @@ class ResearchExperimentRecorder:
             )
             db.commit()
 
+    def recover_orphaned_active_runs(
+        self, *, now: datetime, minimum_age: object,
+        is_running: Callable[[str], bool],
+    ) -> tuple[str, ...]:
+        """Release inventory slots acquired before a durable algorithm STARTED event.
+
+        Such a process cannot yet have entered user experiment code. Release still
+        requires age gating and a literal False from an external liveness authority.
+        """
+        from datetime import timedelta
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now必须为带时区datetime")
+        if not isinstance(minimum_age, timedelta) or minimum_age.total_seconds() <= 0:
+            raise ValueError("minimum_age必须为正timedelta")
+        if not callable(is_running):
+            raise TypeError("is_running必须为可调用的进程状态验证器")
+        cutoff = now.astimezone().timestamp() - minimum_age.total_seconds()
+        recovered = []
+        for active in self.inventory_registry.list_active_runs():
+            if datetime.fromisoformat(active["started_at"]).timestamp() > cutoff:
+                continue
+            try:
+                self.get_start_event(active["experiment_id"])
+            except KeyError:
+                running = is_running(active["experiment_id"])
+                if running is not False:
+                    continue
+                self.inventory_registry.cancel_run(
+                    active["experiment_id"], family_id=active["family_id"],
+                    confirmed_not_running=True,
+                )
+                recovered.append(active["experiment_id"])
+        return tuple(recovered)
+
     def recover_abandoned(
         self, *, now: datetime, minimum_age: object,
         is_running: Callable[[str], bool],
