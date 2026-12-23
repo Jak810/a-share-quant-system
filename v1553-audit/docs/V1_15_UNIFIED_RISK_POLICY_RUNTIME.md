@@ -29,6 +29,15 @@
 - JSON 内 `approved_by` 字段只是声明，不是身份认证；正式审批仍需外部身份、职责分离、审计存储、签名/哈希可信根和部署权限控制。
 - SHA-256 用于内容追踪，不等于签名验证，也不能防止有权写文件者替换政策及其哈希。
 
+## 4A. MANUAL_LIVE 审批真实性强制门
+
+- 风险政策 JSON 中的 `status=approved`、参数 `approval_status=approved`、`approved_by` 和时间戳都只是声明，不能单独构成实盘审批。
+- `load_risk_policy(..., stage=MANUAL_LIVE)` 必须注入外部 `approval_verifier`，并且验证器必须对完整 `RiskPolicySnapshot` 返回字面值 `True`；异常、缺失、`1`、字符串等 truthy 返回值一律拒绝。
+- MANUAL_LIVE 政策必须包含非空 `approval_reference`，供外部验证器关联审批签名/证据记录。快照仅在验证成功后设置 `approval_verified=True`；下游 `RiskEngine`、`DecisionPipeline` 和集成审查只接受 `live_approved` 快照。
+- 仅有完整审批元数据但未经过外部验证的快照，不具备 MANUAL_LIVE 效力。SHA-256 只绑定政策内容，不替代外部签名、身份、角色和密钥验证。
+- `GUARDED_AUTO` 在当前版本无条件拒绝，即使政策元数据齐全、外部验证器返回成功也不能开启自动交易。
+- 该验证器目前是外部集成接口；仓库未部署生产 IdP/KMS/HSM、签名验证服务或角色权限系统，因此不能把当前代码状态描述为已经具备真实实盘审批能力。
+
 ## 5. 多重检验证据绑定补充
 
 - 算法验证证据清单现在必须包含 `multiple_testing_report_sha256` 与 `multiple_testing_method_version`。
