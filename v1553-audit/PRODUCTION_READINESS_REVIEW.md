@@ -300,3 +300,12 @@ The signed execution-report adapter now exposes the exact immutable verification
 The internal audit cross-checks the persisted receipt against the immutable unified-fill result record, validates its timestamp/version/key fields and recomputes the raw-envelope digest. A regression test demonstrates that replacing the stored registry version after bypassing SQLite triggers produces MISMATCH and locks the account. The verifier receipt is returned per invocation; no shared mutable last_verified state is used, avoiding cross-report concurrency races.
 
 **Boundary:** receipt persistence records what the injected verifier claims it verified; it does not independently prove the registry's truth, signer identity or timestamp. Production still requires a separately operated linearizable trust service, authenticated trusted time, broker-issued keys, approved asymmetric cryptography, KMS/HSM governance, WORM retention, broker sandbox acceptance and independent security review. Live trading remains disabled.
+
+
+## 2026-12-23 — Signed ORDERS terminal-report integration
+
+A dedicated BrokerOrderTerminalReportVerifier now verifies broker-signed ORDERS envelopes for CANCELLED/REJECTED terminal reports. It requires account/source/environment/ORDERS scope authorization, a fresh key-specific trust snapshot, the exact report ID and source sequence, the envelope nonce and as-of timestamp, and byte-for-byte-equivalent canonical payload semantics. The order lifecycle coordinator persists the raw signed envelope, digest, key ID, trust-registry version and verification timestamp with the terminal report.
+
+The lifecycle coordinator performs a preliminary verification and then re-reads source authorization and verifies the signed report again after acquiring its SQLite write lock, before releasing any remaining reservation. Existing PAPER verifiers remain supported as test/legacy adapters; a signed envelope without a complete verifier receipt is rejected. Existing lifecycle databases receive additive nullable columns; historical reports remain unverified.
+
+**Boundary:** the second verification narrows the local revocation window but cannot make an external trust registry and SQLite commit one distributed atomic transaction. Production still requires a linearizable/lease-backed trust service, explicit revocation semantics, trusted time, approved asymmetric signature backend, KMS/HSM, external immutable evidence retention, broker-specific integration and independent review. No production broker access or live order authority is enabled.
