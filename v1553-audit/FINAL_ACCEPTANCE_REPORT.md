@@ -121,3 +121,17 @@ Exact source head: `ebdaf67ff987f12bb304ac529f0f93a35f7de75a`.
 - Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
 
 The wrapper is an opt-in entry point, not proof all existing runner/search branches use it. Process termination/power loss before the wrapper records completion is not yet captured as ABANDONED. Mandatory runner migration, durable start-event capture, independent inventory completeness audit, signer governance and HA/fencing remain open.
+
+## 2026-12-24 — Durable research-runner start journal and crash recovery
+
+Source head: `fc3a349e9859587de3977929d1adaa361c1d941e`.
+
+- `ResearchExperimentRecorder` now writes a durable `STARTED` journal row to the algorithm registry database and commits it before invoking the opt-in experiment callable.
+- Exact duplicate starts are idempotent but cannot execute the body twice; conflicting start metadata is rejected. A completed or already-recorded experiment ID cannot be started again.
+- `recover_abandoned` requires a caller-supplied process/lease authority. It only treats the literal boolean `False` as proof that a process is not running; a timeout or ambiguous value never marks a trial abandoned.
+- Confirmed abandoned starts are recorded as `ABANDONED` in both registries. If the algorithm result was committed but the second-database inventory mirror was interrupted, recovery reconstructs the mirror from the immutable algorithm record and never reruns the experiment body.
+- Five new regression tests cover start-before-execute durability, crash/ABANDONED recovery, ambiguous process-state rejection, duplicate-execution fencing and interrupted mirror recovery.
+- Push security/acceptance on exact source head: SUCCESS — **900 backend tests passed**; Python compilation, dependency consistency, pip-audit and production wheel build/content checks passed.
+- Push archive validation on exact source head: SUCCESS.
+
+Scope limitation: this remains an opt-in wrapper. Existing `ResearchExperimentQueue`, other runners and upstream search branches have not all been migrated to this journal. The caller-supplied process-state authority and inventory completeness remain external trust boundaries. The two registries remain separate SQLite databases; this does not provide a cross-database atomic commit, global completeness proof, multi-host HA/fencing or production signer governance. Research outputs remain non-executable.
