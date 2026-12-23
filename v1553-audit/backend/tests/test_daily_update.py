@@ -3,7 +3,7 @@ import hashlib
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from qiyun.data_ingest import OHLCVBar
+from qiyun.data_ingest import OHLCVBar, OHLCV_SCHEMA_SHA256
 from qiyun.daily_update import (
     DailyUpdateReport, UpdateRunStore, build_daily_update_run_key,
     run_daily_update, sign_daily_update_snapshot,
@@ -76,11 +76,12 @@ class DailyUpdateTests(unittest.TestCase):
         report = self.run_task([Provider("akshare",[make_bar()])])
         signer = lambda key_id, payload: hashlib.sha256(key_id.encode()+payload).hexdigest()
         manifest = sign_daily_update_snapshot(
-            report, dataset_id="a-share-daily-bars", schema_sha256="b"*64,
+            report, dataset_id="a-share-daily-bars",
             retrieved_at=self.now(), available_through=self.now()-timedelta(days=1),
             signer_key_id="market-data-signer-v1", signer=signer,
         )
         self.assertEqual(manifest.dataset_sha256,report.batch_sha256)
+        self.assertEqual(manifest.schema_sha256,OHLCV_SCHEMA_SHA256)
         self.assertEqual(manifest.snapshot_id,report.run_id)
         self.assertTrue(manifest.verify(
             lambda key_id,payload,signature:
@@ -93,7 +94,7 @@ class DailyUpdateTests(unittest.TestCase):
         failed = self.run_task([Provider("akshare",error=TimeoutError("offline"))],max_attempts=1)
         with self.assertRaisesRegex(PermissionError,"只有成功"):
             sign_daily_update_snapshot(
-                failed,dataset_id="a-share-daily-bars",schema_sha256="b"*64,
+                failed,dataset_id="a-share-daily-bars",
                 retrieved_at=self.now(),available_through=self.now()-timedelta(days=1),
                 signer_key_id="market-data-signer-v1",
                 signer=lambda key,payload:"signature",
