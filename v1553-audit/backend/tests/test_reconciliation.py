@@ -290,7 +290,7 @@ class ReconciliationTests(unittest.TestCase):
         self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=signature))
         now[0] += timedelta(seconds=301)
         message = self.engine.approval_message(request_id=request_id, account_id="acct",
-                                               report_hashes=report_hashes, approver_id="risk-b")
+                                               report_hashes=report_hashes, local_ledger_sha256=self._request_ledger_hash(request_id), approver_id="risk-b")
         signature = self.approval_verifier.sign(approver_id="risk-b", message=message)
         self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=signature))
         self.assertTrue(self.engine.is_locked("acct"))
@@ -369,10 +369,10 @@ class ReconciliationTests(unittest.TestCase):
         self.as_of = datetime.now(timezone.utc).isoformat()
         self.report("ORDERS", {"orders": [{"order_id": "new-evidence"}]}, sequence=2)
         hashes = self._request_hashes(request_id)
-        message = self.engine.approval_message(request_id=request_id, account_id="acct", report_hashes=hashes, approver_id="risk-a")
+        message = self.engine.approval_message(request_id=request_id, account_id="acct", report_hashes=hashes, local_ledger_sha256=self._request_ledger_hash(request_id), approver_id="risk-a")
         signature = self.approval_verifier.sign(approver_id="risk-a", message=message)
         self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=signature))
-        message = self.engine.approval_message(request_id=request_id, account_id="acct", report_hashes=hashes, approver_id="risk-b")
+        message = self.engine.approval_message(request_id=request_id, account_id="acct", report_hashes=hashes, local_ledger_sha256=self._request_ledger_hash(request_id), approver_id="risk-b")
         signature = self.approval_verifier.sign(approver_id="risk-b", message=message)
         with self.assertRaisesRegex(ValueError, "证据已变化"):
             self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=signature)
