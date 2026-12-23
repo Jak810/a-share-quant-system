@@ -75,6 +75,7 @@ class RiskBudgetLedger:
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as conn:
             conn.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS budget_limits (
                     account_id TEXT NOT NULL,
                     scope TEXT NOT NULL CHECK(scope IN ('ACCOUNT','ASSET','STRATEGY')),
@@ -128,8 +129,8 @@ class RiskBudgetLedger:
                 BEFORE UPDATE ON budget_events BEGIN SELECT RAISE(ABORT, 'budget events are append-only'); END;
                 CREATE TRIGGER IF NOT EXISTS budget_events_no_delete
                 BEFORE DELETE ON budget_events BEGIN SELECT RAISE(ABORT, 'budget events are append-only'); END;
+                COMMIT;
             """)
-            conn.execute("PRAGMA journal_mode=WAL")
 
     def _connect(self, timeout: float = 10.0) -> sqlite3.Connection:
         conn = sqlite3.connect(self.database, timeout=timeout, isolation_level=None)
