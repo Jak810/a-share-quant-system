@@ -153,8 +153,15 @@ class SQLiteMarketStore:
 
     def load_bars(self, codes: Sequence[str], start: date, end: date,
                   source: str | None = None, adjustment_basis: str = "raw") -> tuple[OHLCVBar, ...]:
-        if not codes or end < start:
-            raise ValueError("证券列表不能为空且日期范围必须有效")
+        if isinstance(codes, (str, bytes)):
+            raise ValueError("codes必须为证券代码序列，不得为字符串")
+        request = BarRequest(tuple(codes), start, end, adjustment_basis)
+        if source is not None and (
+                not isinstance(source, str) or not source or source != source.strip()
+                or len(source) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in source)):
+            raise ValueError("source必须为规范化来源标识")
+        codes = request.codes
+        start, end, adjustment_basis = request.start, request.end, request.adjustment_basis
         placeholders = ",".join("?" for _ in codes)
         sql = ("SELECT code,timestamp,open,high,low,close,volume,amount,source,adjustment_basis,"
                "suspended,limit_up,limit_down FROM market_bars WHERE code IN (" + placeholders + ") "
@@ -175,6 +182,10 @@ class SQLiteMarketStore:
         return tuple(OHLCVBar(row[0], datetime.fromisoformat(row[1]), *row[2:]) for row in rows)
 
     def is_open_day(self, exchange: str, day: date, source: str) -> bool | None:
+        if (exchange not in {"SSE", "SZSE", "BSE"} or type(day) is not date
+                or not isinstance(source, str) or not source or source != source.strip()
+                or len(source) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in source)):
+            raise ValueError("交易日历查询参数无效")
         with self._connect() as con:
             row = con.execute("SELECT is_open FROM trading_calendar WHERE exchange=? AND trade_date=? AND source=?",
                               (exchange, day.isoformat(), source)).fetchone()
