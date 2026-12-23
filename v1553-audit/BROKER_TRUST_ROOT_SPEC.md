@@ -154,3 +154,11 @@ Terminal report receipt fields must also be copied into the append-only lifecycl
 ## 14. Signed-envelope validity interval
 
 The application verifier enforces a maximum signed-envelope lifetime of 600 seconds by default, in addition to checking that issued_at/expires_at are timezone-aware, ordered, unexpired and within clock-skew policy. Production broker profiles may choose a stricter bound after sandbox validation; widening the maximum requires an explicit reviewed policy change. This limits long-lived replay windows but does not replace nonce/source-sequence replay controls or key revocation.
+
+## 13. Signed ORDERS terminal reports and local evidence audit
+
+Terminal order-status reports use a distinct ORDERS scope and verifier; they must not be treated as FILLS reports. The canonical payload binds account, order, source sequence, status, cumulative filled quantity, order attributes, as-of time and nonce. The signed envelope additionally binds the report ID and trust-registry snapshot. A per-report receipt is persisted with the original envelope in the same transaction as the terminal report and reservation release.
+
+The lifecycle coordinator rechecks the trust snapshot after obtaining its write lock. It refuses to release reservations if the key was revoked while waiting for the lock. Its local evidence audit cross-checks the row against the append-only confirmation event, recomputes the envelope digest and validates receipt metadata. Audit mismatch locks the account. Historical PAPER reports without signed envelopes remain explicitly legacy evidence.
+
+The local audit detects persistence divergence; it does not independently establish broker truth, registry authenticity, trusted time or cryptographic key custody. Production requires an external trust service, KMS/HSM, trusted time and independently controlled WORM audit retention. The SQLite coordinator is not a distributed production execution service.
