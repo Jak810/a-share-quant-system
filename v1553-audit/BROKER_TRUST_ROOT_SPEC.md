@@ -149,3 +149,8 @@ The local second check reduces the revocation race but is not a distributed tran
 
 
 Terminal report receipt fields must also be copied into the append-only lifecycle confirmation event. The account-level internal audit cross-checks the report row against that event, recomputes the raw-envelope digest and validates key ID, registry version and verification timestamp. This local cross-check detects one-sided metadata substitution; it is not a WORM guarantee against an attacker able to rewrite the entire database and all audit records.
+
+
+## 14. Signed-envelope validity interval
+
+The application verifier enforces a maximum signed-envelope lifetime of 600 seconds by default, in addition to checking that issued_at/expires_at are timezone-aware, ordered, unexpired and within clock-skew policy. Production broker profiles may choose a stricter bound after sandbox validation; widening the maximum requires an explicit reviewed policy change. This limits long-lived replay windows but does not replace nonce/source-sequence replay controls or key revocation.
