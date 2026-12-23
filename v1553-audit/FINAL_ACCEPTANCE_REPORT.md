@@ -274,3 +274,14 @@ Exact source head: `e15b42fb859857c0835224ec49142959686e1644`.
 - Exact-head push and PR security/acceptance both passed **921 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 This improves audit/recovery correlation but does not itself decide process liveness or automatically abandon the prior attempt. The injected external liveness authority remains required.
+
+
+## 2026-12-24 — Queue completion timestamps reflect actual completion
+
+Exact source head: `b119a90f3153114eb7c57d5b672a2f5fc1984ac8`.
+
+- `ResearchExperimentQueue.run_one` now records `updated_at` and terminal queue-event `created_at` using a validated completion timestamp after runner execution, rather than reusing the original claim timestamp.
+- The completion clock is injectable for deterministic testing and is validated as timezone-aware before final state commit.
+- Exact-head push and PR security/acceptance both passed **922 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel-content verification passed.
+
+This corrects queue audit chronology; it does not change the independent experiment recorder's start/end clock or lease semantics.

@@ -202,3 +202,12 @@ The queue's append-only `LEASE_RECLAIMED` event now carries the deterministic pr
 Exact source head `e15b42fb859857c0835224ec49142959686e1644`: push and PR security/acceptance passed **921 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
 
 The event correlation is not a process-liveness oracle and does not automatically recover an attempt. External liveness confirmation and operator/governance controls remain necessary.
+
+
+## Queue terminal-event timestamp correction — 2026-12-24
+
+Queue terminal events and the job's `updated_at` now use a validated completion timestamp obtained after the injected runner returns, rather than the original claim timestamp. The clock is injectable for deterministic tests and must produce an aware timestamp. This preserves accurate audit chronology for long-running jobs.
+
+Exact source head `b119a90f3153114eb7c57d5b672a2f5fc1984ac8`: push and PR security/acceptance passed **922 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
+
+This change updates queue terminal-event chronology only; it does not alter experiment recorder start/end clock semantics or lease ownership.
