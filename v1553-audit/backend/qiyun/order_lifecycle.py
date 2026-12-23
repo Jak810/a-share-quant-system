@@ -120,6 +120,8 @@ class OrderLifecycleLedger:
                     status TEXT NOT NULL CHECK(status IN ('CANCELLED','REJECTED')),
                     cumulative_filled_quantity INTEGER NOT NULL CHECK(cumulative_filled_quantity >= 0),
                     as_of TEXT NOT NULL, nonce TEXT NOT NULL, payload_sha256 TEXT NOT NULL, signature TEXT NOT NULL,
+                    signed_envelope BLOB, envelope_sha256 TEXT, broker_key_id TEXT,
+                    trust_registry_version INTEGER, broker_verified_at TEXT,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(source_id, account_id, source_sequence), UNIQUE(source_id, account_id, nonce)
                 );
@@ -133,6 +135,25 @@ class OrderLifecycleLedger:
                 );
                 COMMIT;
             """)
+        # Additive migration for existing PAPER databases. Historical rows remain
+        # NULL and are not reclassified as broker-authenticated evidence.
+        with self._session() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            report_columns = {row[1] for row in conn.execute(
+                "PRAGMA table_info(lifecycle_authoritative_reports)"
+            )}
+            for column, declaration in (
+                ("signed_envelope", "BLOB"),
+                ("envelope_sha256", "TEXT"),
+                ("broker_key_id", "TEXT"),
+                ("trust_registry_version", "INTEGER"),
+                ("broker_verified_at", "TEXT"),
+            ):
+                if column not in report_columns:
+                    conn.execute(
+                        f"ALTER TABLE lifecycle_authoritative_reports ADD COLUMN {column} {declaration}"
+                    )
+            conn.commit()
 
     @contextmanager
     def _session(self):
@@ -257,7 +278,8 @@ class OrderLifecycleLedger:
     def apply_authoritative_terminal_report(self, order_id: str, *, source_id: str,
                                             source_sequence: int, status: str,
                                             cumulative_filled_quantity: int, as_of: str,
-                                            nonce: str, signature: str) -> OrderRecord:
+                                            nonce: str, signature: str,
+                                            signed_envelope: bytes | None = None) -> OrderRecord:
         """Apply a signed broker terminal report and release only its unfilled reserve.
 
         The injected verifier is the trust root. This adapter never supplies one;
@@ -298,15 +320,43 @@ class OrderLifecycleLedger:
                        "nonce": nonce}
             message = self._canonical_report(payload)
             verifier = self.authoritative_report_verifier
-            try:
-                verified = verifier.verify(source_id=source_id, account_id=order["account_id"],
-                                            message=message, signature=signature)
-            except Exception as exc:
-                raise PermissionError("权威来源验证器异常，拒绝订单终态确认") from exc
-            if verified is not True:
-                raise PermissionError("权威来源签名验证失败，拒绝订单终态确认")
             digest = sha256(message).hexdigest()
             report_id = sha256((source_id + "|" + order["account_id"] + "|" + oid + "|" + str(source_sequence) + "|" + digest).encode()).hexdigest()
+
+            def verify_current_report():
+                scope_lookup = getattr(verifier, "is_source_authorized", None)
+                if callable(scope_lookup):
+                    try:
+                        scoped = scope_lookup(order["account_id"], source_id)
+                    except Exception as exc:
+                        raise PermissionError("权威来源账户/报告类型授权查询异常") from exc
+                    if scoped is not True:
+                        raise PermissionError("权威ORDERS来源未获该账户授权")
+                receipt_verifier = getattr(verifier, "verify_with_receipt", None)
+                try:
+                    if callable(receipt_verifier):
+                        receipt = receipt_verifier(
+                            source_id=source_id, account_id=order["account_id"],
+                            message=message, signature=signature,
+                            signed_envelope=signed_envelope, order_id=oid,
+                            source_sequence=source_sequence, status=status,
+                            cumulative_filled_quantity=cumulative_filled_quantity,
+                            report_id=report_id, nonce=nonce)
+                        if receipt is None:
+                            raise PermissionError("权威ORDERS验签未返回可信收据")
+                        return receipt
+                    accepted = verifier.verify(
+                        source_id=source_id, account_id=order["account_id"],
+                        message=message, signature=signature)
+                except Exception as exc:
+                    if isinstance(exc, PermissionError):
+                        raise
+                    raise PermissionError("权威来源验证器异常，拒绝订单终态确认") from exc
+                if accepted is not True:
+                    raise PermissionError("权威来源签名验证失败，拒绝订单终态确认")
+                return None
+
+            receipt = verify_current_report()
             conn.execute("BEGIN IMMEDIATE")
             # Signature verification may be slow and BEGIN IMMEDIATE may wait
             # behind another writer. Re-check freshness only after acquiring
@@ -329,10 +379,40 @@ class OrderLifecycleLedger:
                     "账户处于对账锁定状态，禁止订单终态报告修改预算；"
                     "必须先完成独立对账及双人解锁"
                 )
+            # Re-read current broker trust after acquiring the write lock. A key
+            # revoked while waiting for SQLite must not authorize budget release.
+            try:
+                receipt = verify_current_report()
+            except Exception:
+                conn.rollback()
+                raise
+            broker_key_id = trust_registry_version = broker_verified_at = envelope_digest = None
+            if signed_envelope is not None:
+                verified_at = getattr(receipt, "verified_at", None)
+                key_id = getattr(receipt, "key_id", None)
+                registry_version = getattr(receipt, "registry_version", None)
+                envelope_digest = getattr(receipt, "envelope_sha256", None)
+                if (not isinstance(signed_envelope, bytes) or not signed_envelope
+                        or not isinstance(key_id, str) or not key_id.strip()
+                        or isinstance(registry_version, bool) or not isinstance(registry_version, int)
+                        or registry_version < 1
+                        or not isinstance(verified_at, datetime) or verified_at.tzinfo is None
+                        or verified_at.utcoffset() is None
+                        or not isinstance(envelope_digest, str) or len(envelope_digest) != 64
+                        or envelope_digest != sha256(signed_envelope).hexdigest()):
+                    conn.rollback()
+                    raise PermissionError("权威ORDERS验签收据字段无效或与原始信封不一致")
+                broker_key_id = key_id
+                trust_registry_version = registry_version
+                broker_verified_at = verified_at.astimezone(timezone.utc).isoformat()
+            elif receipt is not None:
+                conn.rollback()
+                raise PermissionError("没有原始签名信封不得接受券商ORDERS验签收据")
             prior = conn.execute("SELECT * FROM lifecycle_authoritative_reports WHERE source_id=? AND account_id=? AND order_id=? AND source_sequence=?",
                                  (source_id, order["account_id"], oid, source_sequence)).fetchone()
             if prior:
-                if prior["payload_sha256"] == digest and prior["signature"] == signature:
+                if (prior["payload_sha256"] == digest and prior["signature"] == signature
+                        and prior["envelope_sha256"] == envelope_digest):
                     conn.commit()
                     return self._record(conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone())
                 conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
@@ -432,9 +512,15 @@ class OrderLifecycleLedger:
             conn.execute("INSERT INTO budget_events(event_type,account_id,reservation_id,idempotency_key,payload) VALUES(?,?,?,?,?)",
                          ("AUTHORITATIVE_TERMINAL_RESERVATION_RELEASED", order["account_id"], current["reservation_id"], report_id,
                           json.dumps({"status": status, "released_remaining": str(remaining), "report_sha256": digest}, sort_keys=True, separators=(",", ":"))))
-            conn.execute("INSERT INTO lifecycle_authoritative_reports(report_id,order_id,account_id,source_id,source_sequence,status,cumulative_filled_quantity,as_of,nonce,payload_sha256,signature) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                         (report_id, oid, order["account_id"], source_id, source_sequence, status, cumulative_filled_quantity,
-                          parsed.astimezone(timezone.utc).isoformat(), nonce, digest, signature))
+            conn.execute("""INSERT INTO lifecycle_authoritative_reports(
+                report_id,order_id,account_id,source_id,source_sequence,status,
+                cumulative_filled_quantity,as_of,nonce,payload_sha256,signature,
+                signed_envelope,envelope_sha256,broker_key_id,trust_registry_version,broker_verified_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (report_id, oid, order["account_id"], source_id, source_sequence, status,
+                 cumulative_filled_quantity, parsed.astimezone(timezone.utc).isoformat(),
+                 nonce, digest, signature, signed_envelope, envelope_digest,
+                 broker_key_id, trust_registry_version, broker_verified_at))
             conn.execute("UPDATE lifecycle_orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=?", (status, oid))
             self._event(conn, oid, order["account_id"], "AUTHORITATIVE_TERMINAL_CONFIRMED", report_id,
                         {"status": status, "source_id": source_id, "source_sequence": source_sequence,
