@@ -171,7 +171,6 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
         self.assertEqual(self.admitted, [])
 
 
-class PaperReviewToOrderEndToEndTests(PaperReviewOrchestratorTests):
     def test_integrated_review_human_approval_and_atomic_paper_admission(self):
         integration = IntegrationTests()
         integration.setUp()
