@@ -24,9 +24,9 @@ def verifier(key_id, payload, signature):
 
 
 class SignedDatasetManifestTests(unittest.TestCase):
-    def signed(self):
-        unsigned = manifest(signature="placeholder")
-        return manifest(signature=hashlib.sha256(unsigned.signed_payload()).hexdigest())
+    def signed(self, **changes):
+        unsigned = manifest(**changes, signature="placeholder")
+        return manifest(**changes, signature=hashlib.sha256(unsigned.signed_payload()).hexdigest())
 
     def test_valid_signed_manifest_is_accepted(self):
         item = self.signed()
@@ -39,9 +39,8 @@ class SignedDatasetManifestTests(unittest.TestCase):
                                      allowed_providers=frozenset({"other-vendor"})))
         self.assertFalse(item.verify(verifier, expected_dataset_sha256="c" * 64, as_of=NOW,
                                      allowed_providers=frozenset({"licensed-vendor"})))
-        future = self.signed()
-        future = manifest(available_through=NOW + timedelta(seconds=1),
-                          signature=hashlib.sha256(manifest(available_through=NOW + timedelta(seconds=1)).signed_payload()).hexdigest())
+        later = NOW + timedelta(seconds=2)
+        future = self.signed(retrieved_at=later, available_through=NOW + timedelta(seconds=1))
         self.assertFalse(future.verify(verifier, expected_dataset_sha256=DATA, as_of=NOW,
                                        allowed_providers=frozenset({"licensed-vendor"})))
 
