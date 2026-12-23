@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `117d418c77c35b2d61756a38695968504771ff0a`  
+**Acceptance-tested source head:** `860533d16848fe8952b3ec666d3b3f75480dddcf`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,18 +21,18 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 852 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 854 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Push security/acceptance: [#51357982353](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982353) — SUCCESS.
-- Push archive validation: [#51357982430](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982430) — SUCCESS.
-- Pull-request security/acceptance: [#51358003208](https://github.com/Jak810/a-share-quant-system/actions/runs/51358003208) — SUCCESS.
-- Pull-request archive validation: [#51357997733](https://github.com/Jak810/a-share-quant-system/actions/runs/51357997733) — SUCCESS.
-- Backend tests: **852 passed** in both security/acceptance runs.
+- Push security/acceptance: [#51359734984](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982353) — SUCCESS.
+- Push archive validation: [#51359735003](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982430) — SUCCESS.
+- Pull-request security/acceptance: [#51359755936](https://github.com/Jak810/a-share-quant-system/actions/runs/51358003208) — SUCCESS.
+- Pull-request archive validation: [#51359756390](https://github.com/Jak810/a-share-quant-system/actions/runs/51357997733) — SUCCESS.
+- Backend tests: **854 passed** in both security/acceptance runs.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
@@ -218,3 +218,14 @@ The accounting cross-ledger audit now validates the unique ACCOUNT_OPENED event 
 All four workflows passed on this exact source head: push security/acceptance #51357982353, push archive validation #51357982430, PR security/acceptance #51358003208 and PR archive validation #51357997733. Both security/acceptance runs passed **852 backend tests**. Compileall, pip check, pip-audit (no known vulnerabilities), production wheel build/content verification (68 entries) and archive validation passed.
 
 The planner remains read-only and fail-closed; it does not post missing fills, consume nonces, release reservations or unlock accounts.
+
+
+## 18. Atomic recovery transaction manifest — 2026-12-23
+
+At source head `860533d16848fe8952b3ec666d3b3f75480dddcf`, a new pure, immutable recovery-commit protocol module derives a deterministic proposal from the read-only recovery plan. The proposal explicitly enumerates the intended atomic write set across accounting fills/events/lots/cash, lifecycle fills/orders/events, fee-bearing fill records, reservation and all budget tiers, unified-fill idempotency receipts, quarantine resolution, recovery receipts and authorization nonce consumption.
+
+The manifest states the required transaction invariants: one `BEGIN IMMEDIATE` transaction, in-transaction ledger-fingerprint comparison, commit-time revalidation of evidence/snapshot/authorization/stream epoch, same-transaction nonce consumption, unique idempotency keys, all-or-nothing rollback, and a separate independent full-account review before unlock. It is deterministic and non-executable; it has no database connection, SQL write path, nonce store, or unlock API. Attempts to commit are rejected. Production trust, multi-host fencing/HA and independent identity/WORM controls remain hard blockers.
+
+Two tests cover deterministic proposal generation, write-set/invariant completeness, explicit fail-closed blockers, rejection of commit attempts, and rejection of malformed or executable plans.
+
+All four workflows passed on this exact source head: push security/acceptance #51359734984, push archive validation #51359735003, PR security/acceptance #51359755936 and PR archive validation #51359756390. Both security/acceptance runs passed **854 backend tests**. Compileall, `pip check`, `pip-audit` (no known vulnerabilities), production wheel build and 69-entry wheel verification passed; archive validation passed.
