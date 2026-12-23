@@ -108,6 +108,24 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
             with sqlite3_connect(db) as conn:
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0], 1)
 
+    def test_terminal_report_sequence_is_fenced_by_newer_fill_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            with sqlite3_connect(db) as conn:
+                conn.execute("""CREATE TABLE execution_report_evidence(
+                    account_id TEXT NOT NULL, source_id TEXT NOT NULL,
+                    source_sequence INTEGER NOT NULL)""")
+                conn.execute("INSERT INTO execution_report_evidence VALUES(?,?,?)",
+                             ("acct", "broker-primary", 2))
+            with self.assertRaises(ValueError):
+                self._apply(ledger, order, seq=1)
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+            with sqlite3_connect(db) as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+                ).fetchone()[0], 1)
+
     def test_report_replay_nonce_locks_account(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, _, ledger, order = self._setup(tmp)
