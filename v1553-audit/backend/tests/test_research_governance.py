@@ -182,7 +182,7 @@ class ResearchAdmissionTests(unittest.TestCase):
         digest = self._admit(self.item, self.approvals, self.ranking)
         self.assertEqual(len(digest), 64)
         with self.assertRaises(PermissionError):
-            self.ledger.admit(self.item, self.approvals, now=NOW, ranking=self.ranking)
+            self._admit(self.item, self.approvals, self.ranking)
 
     def test_rejects_same_person_or_wrong_roles(self):
         duplicate = (self.approvals[0], ResearchAdmissionApproval(
@@ -215,7 +215,7 @@ class ResearchAdmissionTests(unittest.TestCase):
                        replace(self.ranking, adjusted_p_value=True),
                        replace(self.ranking, blockers="")):
             with self.subTest(forged=forged), self.assertRaises(PermissionError):
-                self.ledger.admit(self.item, self.approvals, now=NOW, ranking=forged)
+                self._admit(self.item, self.approvals, forged)
 
     def test_rejects_ranking_reused_for_modified_candidate(self):
         modified = candidate(oos_sharpe=9.9)
