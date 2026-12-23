@@ -169,6 +169,41 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM lifecycle_authoritative_reports"
                 ).fetchone()[0], 0)
 
+    def test_legacy_terminal_report_schema_migrates_without_forging_receipts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "legacy.sqlite3"
+            with sqlite3_connect(db) as conn:
+                conn.execute("""CREATE TABLE lifecycle_authoritative_reports (
+                    report_id TEXT PRIMARY KEY, order_id TEXT NOT NULL,
+                    account_id TEXT NOT NULL, source_id TEXT NOT NULL,
+                    source_sequence INTEGER NOT NULL, status TEXT NOT NULL,
+                    cumulative_filled_quantity INTEGER NOT NULL, as_of TEXT NOT NULL,
+                    nonce TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                    signature TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""")
+                conn.execute("""INSERT INTO lifecycle_authoritative_reports(
+                    report_id,order_id,account_id,source_id,source_sequence,status,
+                    cumulative_filled_quantity,as_of,nonce,payload_sha256,signature)
+                    VALUES('legacy-report','legacy-order','acct','broker-primary',1,
+                           'CANCELLED',0,'2026-12-23T11:00:00+00:00','legacy-nonce',
+                           'a','legacy-signature')""")
+                conn.commit()
+            OrderLifecycleLedger(db, authoritative_report_verifier=AcceptingVerifier())
+            with sqlite3_connect(db) as conn:
+                columns = {row[1] for row in conn.execute(
+                    "PRAGMA table_info(lifecycle_authoritative_reports)")}
+                row = conn.execute(
+                    "SELECT signed_envelope,envelope_sha256,broker_key_id,"
+                    "trust_registry_version,broker_verified_at "
+                    "FROM lifecycle_authoritative_reports WHERE report_id='legacy-report'"
+                ).fetchone()
+            self.assertTrue({
+                "signed_envelope", "envelope_sha256", "broker_key_id",
+                "trust_registry_version", "broker_verified_at"
+            }.issubset(columns))
+            self.assertEqual(tuple(row), (None, None, None, None, None))
+
     def test_terminal_source_sequence_must_be_positive_integer(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, budget, ledger, order = self._setup(tmp)
