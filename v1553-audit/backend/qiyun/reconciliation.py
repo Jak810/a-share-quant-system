@@ -83,6 +83,10 @@ class ReconciliationEngine:
                     account_id TEXT PRIMARY KEY, locked INTEGER NOT NULL CHECK(locked IN (0,1)),
                     reason TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE TABLE IF NOT EXISTS risk_control_locks(
+                    account_id TEXT PRIMARY KEY, locked INTEGER NOT NULL CHECK(locked IN (0,1)),
+                    reason TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
                 CREATE TABLE IF NOT EXISTS reconciliation_runs(
                     run_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
                     status TEXT NOT NULL, differences TEXT NOT NULL, report_hashes TEXT NOT NULL,
@@ -179,9 +183,11 @@ class ReconciliationEngine:
             db.commit()
 
     def is_locked(self, account_id: str) -> bool:
+        account_id = _text(account_id, "account_id")
         with self._session() as db:
-            row = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?", (_text(account_id, "account_id"),)).fetchone()
-        return bool(row and row["locked"])
+            reconciliation = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?", (account_id,)).fetchone()
+            risk = db.execute("SELECT locked FROM risk_control_locks WHERE account_id=?", (account_id,)).fetchone()
+        return bool((reconciliation and reconciliation["locked"]) or (risk and risk["locked"]))
 
     @staticmethod
     def _valid_report_payload(kind: str, payload: object) -> bool:
@@ -313,6 +319,9 @@ class ReconciliationEngine:
         with self._session() as db:
             db.execute("BEGIN IMMEDIATE")
             lock = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?", (account_id,)).fetchone()
+            risk_lock = db.execute("SELECT locked FROM risk_control_locks WHERE account_id=?", (account_id,)).fetchone()
+            if risk_lock and risk_lock["locked"]:
+                db.rollback(); raise PermissionError("账户仍处于独立风险控制冻结，不能通过对账审批解除")
             if not lock or not lock["locked"]:
                 db.rollback(); raise ValueError("账户未锁定，无需解锁审批")
             run = db.execute("SELECT status,report_hashes FROM reconciliation_runs WHERE account_id=? ORDER BY run_id DESC LIMIT 1", (account_id,)).fetchone()
@@ -359,6 +368,7 @@ class ReconciliationEngine:
             # Re-check latest reconciliation and report set under the same write lock.
             latest = db.execute("SELECT status,report_hashes FROM reconciliation_runs WHERE account_id=? ORDER BY run_id DESC LIMIT 1", (request["account_id"],)).fetchone()
             lock = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?", (request["account_id"],)).fetchone()
+            risk_lock = db.execute("SELECT locked FROM risk_control_locks WHERE account_id=?", (request["account_id"],)).fetchone()
             current_hashes = []
             current_times = []
             stale_or_wrong_source = False
@@ -386,7 +396,8 @@ class ReconciliationEngine:
                 stale_or_wrong_source = True
             current_hashes_json = _canonical(current_hashes)
             if (not latest or latest["status"] != "PASS" or latest["report_hashes"] != request["report_hashes"]
-                    or current_hashes_json != request["report_hashes"] or not lock or not lock["locked"]):
+                    or current_hashes_json != request["report_hashes"] or not lock or not lock["locked"]
+                    or (risk_lock is not None and risk_lock["locked"]):
                 db.rollback(); raise ValueError("对账证据已变化或账户锁状态异常，解锁申请失效")
             if stale_or_wrong_source:
                 db.execute("UPDATE unlock_requests SET status='REJECTED',completed_at=CURRENT_TIMESTAMP WHERE request_id=?", (request_id,))
