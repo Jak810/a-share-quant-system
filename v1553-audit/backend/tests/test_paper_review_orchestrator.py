@@ -264,7 +264,8 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
                 clock=lambda: now)
             request = {
                 "account_id": "acct", "asset_type": "STOCK",
-                "strategy_id": "alpha-v3",
+                "strategy_id": "alpha-v3", "strategy_version": "3.0.0",
+                "strategy_artifact_sha256": "f" * 64,
                 "reservation_idempotency_key": "integrated-paper-reservation",
                 "client_order_id": "integrated-paper-client",
                 "instrument": code, "side": "BUY",
