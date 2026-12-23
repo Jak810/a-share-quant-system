@@ -43,6 +43,22 @@ class DatasetQualityEvidenceTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 evidence(**changes)
 
+    def test_rejects_quality_counts_that_exceed_dataset_size(self):
+        for changes in (
+            {"duplicate_observation_count": 1001},
+            {"missing_observation_count": 1001},
+            {"invalid_price_volume_count": 1001},
+            {"future_available_at_count": 1001},
+            {"timestamp_regression_count": 1000},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                evidence(**changes)
+
+    def test_allows_maximum_possible_timestamp_regressions(self):
+        result = evidence(observation_count=3, missing_observation_count=0,
+                          timestamp_regression_count=2)
+        self.assertIn("TIMESTAMP_ORDER_INVALID", result.blockers)
+
     def test_rejects_bad_hash_ratio_and_non_boolean_attestations(self):
         for changes in ({"dataset_sha256": "bad"}, {"security_coverage_ratio": 1.1},
                         {"source_lineage_verified": 1}):
