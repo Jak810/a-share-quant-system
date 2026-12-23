@@ -244,7 +244,8 @@ class PaperReviewToOrderEndToEndTests(PaperReviewOrchestratorTests):
             self.assertGreater(
                 budget.get_state("acct", "ACCOUNT", "*").reserved, Decimal("0"))
         finally:
-            integration.tearDown()
+            if hasattr(integration, "tearDown"):
+                integration.tearDown()
 
 
 if __name__ == "__main__":
