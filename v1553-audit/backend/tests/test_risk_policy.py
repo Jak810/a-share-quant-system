@@ -206,6 +206,19 @@ class RiskPolicyTests(unittest.TestCase):
                                  now=datetime(2026, 12, 21, tzinfo=timezone.utc),
                                  approval_verifier=lambda snapshot: True)
 
+    def test_manual_live_requires_external_approval_evidence_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write_fully_approved_policy(tmp)
+            raw = json.loads(path.read_text())
+            raw["approval"]["approval_reference"] = " "
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "缺少外部审批证据引用"):
+                load_risk_policy(
+                    path, stage=AuthorizationStage.MANUAL_LIVE,
+                    now=datetime(2026, 12, 21, tzinfo=timezone.utc),
+                    approval_verifier=lambda snapshot: True,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
