@@ -279,8 +279,24 @@ class ResearchExperimentQueue:
                 db.commit(); return None
             reclaimed = row["status"] == "RUNNING"
             db.execute("UPDATE research_jobs SET status='RUNNING',worker_id=?,updated_at=?,lease_until=?,lease_token=? WHERE job_id=?", (worker, stamp, lease_until, lease_token, row["job_id"]))
+            attempt_evidence = {
+                "lease_token_sha256": sha256(lease_token.encode()).hexdigest(),
+                "lease_until": lease_until,
+            }
+            if reclaimed:
+                prior_token = row["lease_token"]
+                attempt_evidence.update({
+                    "previous_worker_id": row["worker_id"],
+                    "previous_lease_until": row["lease_until"],
+                    "previous_lease_token_sha256": (
+                        sha256(prior_token.encode()).hexdigest()
+                        if isinstance(prior_token, str) and prior_token else None
+                    ),
+                    "previous_attempt_fenced": True,
+                })
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
-              (row["job_id"], "LEASE_RECLAIMED" if reclaimed else "CLAIMED", worker, "{}", stamp))
+              (row["job_id"], "LEASE_RECLAIMED" if reclaimed else "CLAIMED",
+               worker, _json(attempt_evidence), stamp))
             db.commit()
         try:
             dataset_raw = json.loads(row["dataset_json"])
