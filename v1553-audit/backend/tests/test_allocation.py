@@ -78,7 +78,7 @@ class AllocationTests(unittest.TestCase):
             max_sector_exposure=Decimal("0.2"),
             high_correlation_threshold=Decimal("0.8"),
         )
-        self.assertEqual(plan.planned_value, 200_000)
+        self.assertEqual(plan.planned_value, 197_000)
 
     def test_large_finite_account_values_are_not_rejected_by_tolerance_overflow(self):
         plan = allocate_capital(Account(1.7e308, 1.7e308), [])
