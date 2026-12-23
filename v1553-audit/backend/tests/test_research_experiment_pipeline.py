@@ -183,12 +183,14 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             config_sha256=C, artifact_sha256=H, created_by="runner-a",
             started_at=NOW - timedelta(minutes=10),
         )
-        with self.assertRaisesRegex(ValueError, "outcome"):
-            # A non-literal False must never be interpreted as process death.
+        # A non-literal False must never be interpreted as process death.
+        self.assertEqual(
             self.recorder.recover_abandoned(
                 now=NOW, minimum_age=timedelta(minutes=5),
                 is_running=lambda _: 0,
-            )
+            ),
+            (),
+        )
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 0)
 
     def test_runner_wrapper_records_success_before_returning_result(self):
