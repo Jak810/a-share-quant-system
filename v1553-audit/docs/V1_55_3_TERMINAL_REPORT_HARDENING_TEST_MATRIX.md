@@ -49,6 +49,12 @@ For each injected failure, assertions require rollback of:
 
 These tests validate the local SQLite transaction boundary only. They do not prove distributed transaction semantics, multi-host serialization, or crash recovery on a production database.
 
+The unified fill transaction is also fault-injected at two late evidence writes:
+3. Broker execution-report evidence insertion, after cash, position, budget, order, fill, nonce and commit-record mutations have been attempted.
+4. Post-fill portfolio-risk evidence insertion, after the execution-report evidence row has also been attempted.
+
+Both cases require a complete rollback: no cash or position change, no committed reservation or released budget, no order fill quantity/status change, no fill/commit/evidence rows, no consumed snapshot nonce, and no unified-fill budget event. These are local SQLite rollback tests, not proof of broker authenticity or distributed atomicity.
+
 ## 4. Reconciliation authorization envelope — structural checks only
 
 The disabled reconciliation importer scaffold has tests for:
