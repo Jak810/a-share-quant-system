@@ -14,7 +14,7 @@ import math
 import sqlite3
 import hashlib
 import time
-from datetime import timezone
+from datetime import datetime, timezone
 from typing import Mapping, Protocol
 from numbers import Real
 
@@ -112,6 +112,12 @@ class PaperReviewOrderOrchestrator:
         review_id = getattr(review, "review_id", None)
         if not isinstance(review_id, str) or len(review_id) != 64:
             raise PermissionError("预交易审查标识无效")
+        if (not isinstance(review.order_intent, Mapping)
+                or not isinstance(review.checks, tuple)
+                or not isinstance(review.created_at, datetime)
+                or review.created_at.tzinfo is None
+                or review.created_at.utcoffset() is None):
+            raise PermissionError("预交易审查内容或时间戳结构无效")
         canonical = {
             "intent": {str(key): repr(value) for key, value in review.order_intent.items()},
             "checks": [(name, status) for name, status in review.checks],
