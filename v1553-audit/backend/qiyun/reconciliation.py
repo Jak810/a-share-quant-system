@@ -231,7 +231,7 @@ class ReconciliationEngine:
         required = {"accounting_accounts","accounting_lots","accounting_fills","accounting_events",
                     "lifecycle_orders","lifecycle_fills","budget_limits","reservations","fills",
                     "budget_releases","budget_events","unified_fill_commits","fill_portfolio_risk_evidence",
-                    "execution_report_evidence","execution_report_quarantine"}
+                    "execution_report_evidence","execution_report_quarantine","risk_control_locks","risk_control_events"}
         existing = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         missing = sorted(required-existing)
         if missing:
@@ -255,6 +255,8 @@ class ReconciliationEngine:
             "fill_portfolio_risk_evidence":("SELECT * FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id",(account_id,)),
             "execution_report_evidence":("SELECT * FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id",(account_id,)),
             "execution_report_quarantine":("SELECT * FROM execution_report_quarantine WHERE account_id=? ORDER BY quarantine_id",(account_id,)),
+            "risk_control_locks":("SELECT * FROM risk_control_locks WHERE account_id=?",(account_id,)),
+            "risk_control_events":("SELECT * FROM risk_control_events WHERE account_id=? ORDER BY event_id",(account_id,)),
         }
         for name,(sql,args) in queries.items():
             snap[name]=[dict(r) for r in db.execute(sql,args).fetchall()]
