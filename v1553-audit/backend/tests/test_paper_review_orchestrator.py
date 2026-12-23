@@ -1,6 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from datetime import datetime, timezone
+from decimal import Decimal
+from dataclasses import replace
 from types import SimpleNamespace
 
 from qiyun.paper_order_admission import PaperRiskAuthorization, PaperOrderAdmissionService
@@ -8,6 +11,16 @@ from qiyun.paper_review_orchestrator import (
     PaperReviewOrderOrchestrator, StrategyApproval,
 )
 from qiyun.pretrade_gate import REQUIRED_CHECKS, CheckStatus
+from qiyun.risk_budget import RiskBudgetLedger
+from qiyun.risk_revaluation import CentralRiskRevaluationService
+from qiyun.risk_controlled_orders import (
+    PortfolioSnapshot, PortfolioRiskInputs, RiskControlledOrderCoordinator,
+    snapshot_content_sha256,
+)
+from qiyun.risk_exposure import Component
+from qiyun.unified_portfolio_risk import LiquidityObservation, UnifiedPortfolioRiskLimits
+from qiyun.paper_order_admission import PaperOrderAdmissionService
+from test_integration import IntegrationTests
 
 
 class ApprovalVerifier:
@@ -156,6 +169,82 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
             self.orchestrator.admit(cycle=cycle, approval=self.approval,
                                     order_request=self.request)
         self.assertEqual(self.admitted, [])
+
+
+class PaperReviewToOrderEndToEndTests(PaperReviewOrchestratorTests):
+    def test_integrated_review_human_approval_and_atomic_paper_admission(self):
+        integration = IntegrationTests()
+        integration.setUp()
+        try:
+            cycle = integration.run_cycle()
+            self.assertEqual(cycle.status, "READY_FOR_HUMAN_REVIEW")
+            intent = cycle.review.order_intent
+            code = intent["code"]
+            now = integration.now.timestamp()
+            as_of = datetime.fromtimestamp(now, timezone.utc).date()
+            inputs = PortfolioRiskInputs(
+                holdings=(), etf_components={},
+                security_metadata={
+                    code: Component(code, Decimal("1"), "软件", ("软件",))
+                },
+                liquidity={
+                    code: LiquidityObservation(
+                        code, Decimal("100000000"), as_of, "paper-e2e", 20)
+                },
+                correlations=(), as_of=as_of,
+                limits=UnifiedPortfolioRiskLimits(
+                    max_sector_weight=Decimal("1"),
+                    max_theme_weight=Decimal("1")),
+            )
+            snapshot_base = PortfolioSnapshot(
+                "acct", "paper-e2e-source", now, "paper-e2e-snapshot-nonce",
+                "1000000", (), "", "paper-e2e-signature", inputs)
+            snapshot = replace(
+                snapshot_base, content_sha256=snapshot_content_sha256(snapshot_base))
+
+            db_path = str(Path(self.tmp.name) / "integrated-paper.sqlite3")
+            budget = RiskBudgetLedger(db_path)
+            for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"),
+                               ("STRATEGY", "alpha-v3")):
+                budget.configure_limit("acct", scope, key, 10_000_000)
+            class SnapshotVerifier:
+                def verify(self, value):
+                    return value.source_signature == "paper-e2e-signature"
+            coordinator = RiskControlledOrderCoordinator(
+                db_path, risk_service=CentralRiskRevaluationService(integration.policy),
+                snapshot_verifier=SnapshotVerifier(), max_snapshot_age_seconds=30,
+                clock=lambda: now)
+            admission = PaperOrderAdmissionService(
+                coordinator, token_secret=b"E" * 32, ttl_seconds=60,
+                clock=lambda: now)
+            request = {
+                "account_id": "acct", "asset_type": "STOCK",
+                "strategy_id": "alpha-v3",
+                "reservation_idempotency_key": "integrated-paper-reservation",
+                "client_order_id": "integrated-paper-client",
+                "instrument": code, "side": "BUY",
+                "quantity": int(intent["shares"]),
+                "price": str(intent["limit_price"]),
+                "stop_price": str(integration.refs[code].stop_price),
+                "snapshot": snapshot,
+            }
+            approval = self.make_approval(cycle, request)
+            orchestrator = PaperReviewOrderOrchestrator(
+                admission, approval_verifier=ApprovalVerifier(), clock=lambda: now)
+            result = orchestrator.admit(
+                cycle=cycle, approval=approval, order_request=request)
+            order = coordinator.orders.get_order(result.authorization.order_id)
+            self.assertEqual(order.account_id, "acct")
+            self.assertEqual(order.instrument, code)
+            self.assertEqual(order.status, "CREATED")
+            binding = admission.consume(
+                result.authorization.token, order_id=result.authorization.order_id,
+                account_id="acct")
+            self.assertEqual(binding["environment"], "PAPER")
+            self.assertGreater(
+                budget.get_state("acct", "ACCOUNT", "*").reserved, Decimal("0"))
+        finally:
+            integration.tearDown()
 
 
 if __name__ == "__main__":
