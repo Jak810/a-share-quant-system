@@ -304,6 +304,48 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.c.budget.get_reservation(self.res.reservation_id).committed, Decimal('101.3000'))
         self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 100)
 
+    def test_terminal_broker_receipt_is_cross_audited_and_tampering_locks_account(self):
+        import hashlib
+        import sqlite3
+        from types import SimpleNamespace
+        from qiyun.order_lifecycle import OrderLifecycleLedger
+
+        raw = b"test-only-terminal-ORDERS-envelope"
+        verified_at = datetime.now(timezone.utc)
+        self.c.orders.request_cancel(self.order.order_id, request_id="terminal-receipt-cancel")
+
+        class ReceiptVerifier:
+            def is_source_authorized(self, account_id, source_id):
+                return account_id == "acct" and source_id == "test-order-status-source"
+
+            def verify_with_receipt(self, **kwargs):
+                return SimpleNamespace(
+                    envelope_sha256=hashlib.sha256(raw).hexdigest(),
+                    key_id="orders-test-key",
+                    registry_version=41,
+                    verified_at=verified_at,
+                )
+
+        reporting = OrderLifecycleLedger(
+            self.db, authoritative_report_verifier=ReceiptVerifier(),
+            clock=lambda: datetime.now(timezone.utc).timestamp())
+        reporting.apply_authoritative_terminal_report(
+            self.order.order_id, source_id="test-order-status-source",
+            source_sequence=1, status="CANCELLED", cumulative_filled_quantity=0,
+            as_of=verified_at.isoformat(), nonce="terminal-receipt-nonce",
+            signature="test-terminal-signature", signed_envelope=raw)
+        self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
+
+        with sqlite3.connect(self.db) as db:
+            db.execute("DROP TRIGGER lifecycle_authoritative_reports_no_update")
+            db.execute(
+                "UPDATE lifecycle_authoritative_reports SET trust_registry_version=42"
+            )
+        audit = self.c.audit_account("acct")
+        self.assertEqual(audit["status"], "MISMATCH")
+        self.assertTrue(audit["locked"])
+        self.assertTrue(any("终态券商验签凭据" in item for item in audit["differences"]))
+
     def test_broker_verification_receipt_is_persisted_and_audited(self):
         from dataclasses import replace
         from datetime import datetime, timezone
