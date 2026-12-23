@@ -245,3 +245,13 @@ Current-head GitHub Actions:
 - Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`, 69 verified entries.
 
 The release remains a PAPER/reference engineering candidate. The reconciliation importer remains disabled; no quarantined fill is booked, no UNKNOWN reservation is released, and no account is unlocked. Broker sandbox, production identity/KMS/HSM/WORM, multi-host fencing/HA and independent release approval remain outstanding.
+
+
+
+## 20. Strict ranking-evidence type enforcement — 2026-12-23
+
+At source head `96a792b168bd383da66f4ca7bdf5110f21f912c6`, research admission now requires literal boolean authority flags (`eligible is True`, `executable is False`), a tuple of well-formed blocker strings, and finite non-boolean numeric ranking metrics. This prevents truthy integers and malformed values from being accepted as ranking authority. Two additional regression tests exercise malformed flag and metric types.
+
+Both push and pull-request security/acceptance runs passed: push #51362171857 and PR #51362178721. The complete backend suite passed **858 tests** in the security/acceptance run. Both push and PR archive validation runs passed: #51362172034 and #51362178729. Compileall, dependency consistency, pip-audit (no known vulnerabilities), production wheel build and 69-entry wheel-content validation passed.
+
+The research ranking family-completeness attestation remains a separate trust boundary; this change validates the shape and candidate-local consistency of the supplied ranking but does not independently authenticate the experiment family or data source. Production and broker blockers remain unchanged.
