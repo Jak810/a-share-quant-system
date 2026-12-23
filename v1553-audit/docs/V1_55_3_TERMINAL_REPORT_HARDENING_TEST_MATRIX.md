@@ -15,6 +15,7 @@ The current regression suite exercises these invariants:
 | Terminal report sequence older than execution stream high-water mark | Reject and lock; order and reservation remain unchanged |
 | Concurrent exact terminal report | Both callers may receive the same idempotent result; only one report and one budget release |
 | Concurrent conflicting terminal reports | One report may win serialization; conflict locks the account; no second release |
+| Concurrent nonce replay across distinct source sequences | One report may commit; the replay locks the account; no second report or budget release |
 | Concurrent fill and authoritative cancel report | One serialized outcome may win; a later contradictory report/fill locks the account; books remain internally consistent |
 | Terminal report contradicting an already FILLED/CANCELLED/REJECTED local order | Persist a reconciliation lock and append a conflict event rather than silently discarding the broker contradiction |
 
