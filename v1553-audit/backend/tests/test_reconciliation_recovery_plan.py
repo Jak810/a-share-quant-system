@@ -183,7 +183,7 @@ class RecoveryPlanTests(unittest.TestCase):
         self.assertEqual(first.ledger_fingerprint, plan.ledger_fingerprint)
         self.assertIn("accounting_fills", first.write_set)
         self.assertIn("budget_limits", first.write_set)
-        self.assertIn("authorization_nonces", first.write_set)
+        self.assertIn("reconciliation_consumed_nonces", first.write_set)
         self.assertIn("recovery_commit_receipts", first.write_set)
         self.assertTrue(any("WORM" in item for item in first.blockers))
         self.assertTrue(any("跨主机" in item for item in first.blockers))
