@@ -313,3 +313,16 @@ Exact source head: `69b0c37bfa4122084d7d8a43034d7e01b3d168d0`.
 - Exact-head push and PR security/acceptance both passed **946 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 Remaining boundary: tests use controlled/fake provider responses; no live AkShare connectivity, authenticated provider snapshot completeness, independently verified exchange calendar or production data SLA has been established. Strict requested-code coverage may reject legitimately inactive/unlisted instruments; callers must scope requests correctly. Broker sandbox and production deployment remain separate gates.
+
+
+## 2026-12-24 — Signed provenance bridge from daily market-data updates
+
+Exact source head: `3c53829e9260fce9e7b1611d7778633b3acd50be`.
+
+- Added a versioned canonical OHLCV schema descriptor and SHA-256; the schema digest participates in daily-update idempotency and signed snapshot manifests.
+- Daily-update reports now persist the provider batch SHA-256, latest returned bar timestamp (`available_through`) and actual completion/retrieval timestamp.
+- Added `sign_daily_update_snapshot`: it only signs a successful, coverage-complete report that exactly matches the durable `UpdateRunStore` record. It binds provider ID, internal snapshot/run ID, batch digest, canonical schema digest, availability/retrieval times and externally governed signer key ID.
+- A caller-created or modified report cannot be signed unless it matches the persisted run record. Future availability timestamps are rejected by `SignedDatasetManifest` validation.
+- Exact-head push and PR security/acceptance both passed **949 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+Boundary: this helper creates a signed statement from recorded ingestion evidence; it does not prove provider truth, upstream completeness, exchange-calendar correctness or signer-key governance. The signer/verifier and trusted provider allowlist remain external controls.

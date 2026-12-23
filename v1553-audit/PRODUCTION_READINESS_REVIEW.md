@@ -235,3 +235,14 @@ Daily-update idempotency is now scoped to the full request identity (security un
 Exact source head `69b0c37bfa4122084d7d8a43034d7e01b3d168d0`: push and PR security/acceptance passed **946 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel verification passed.
 
 Production boundary: provider tests are controlled/mocked; no live AkShare connectivity, authenticated snapshot completeness, independently verified exchange calendar, data SLA or broker sandbox validation is claimed. Real production provider and calendar integration remain open.
+
+
+## Signed daily-update provenance bridge — 2026-12-24
+
+A versioned canonical OHLCV schema descriptor/SHA-256 now participates in daily-update idempotency and provenance manifests. Daily-update reports persist the provider batch digest, latest returned bar timestamp (`available_through`) and actual retrieval/completion time.
+
+The new `sign_daily_update_snapshot` helper creates a `SignedDatasetManifest` only from a successful, coverage-complete report that exactly matches the durable `UpdateRunStore` record. It binds provider ID, run/snapshot ID, batch digest, schema digest, availability/retrieval times and the externally governed signer key ID. Caller-forged or modified reports are rejected; future availability timestamps fail manifest validation.
+
+Exact source head `3c53829e9260fce9e7b1611d7778633b3acd50be`: push and PR security/acceptance passed **949 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel verification passed.
+
+The signed statement is only as trustworthy as its recorded ingestion evidence, signer/verifier and provider allowlist. It does not independently prove provider truth, upstream completeness, exchange-calendar correctness or key governance.
