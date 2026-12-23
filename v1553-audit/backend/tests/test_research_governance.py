@@ -258,17 +258,15 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
                     registry, "missing", [candidate()], recorder=recorder,
                     runner_barrier=_runner_barrier("missing", "d" * 64, 1),
                     runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
-                    runner_barrier=_runner_barrier("family-sealed", sealed.inventory_sha256, sealed.experiment_count),
-                    runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
                     signer_id="signer", signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
                 )
-            registry.seal("family-small", now=NOW)
+            sealed = registry.seal("family-small", now=NOW)
             with self.assertRaises(PermissionError):
                 attest_sealed_experiment_family(
                     registry, "family-small", [candidate("one"), candidate("two")],
                     recorder=recorder,
-                    runner_barrier=_runner_barrier("family-small", "d" * 64, 1),
+                    runner_barrier=_runner_barrier("family-small", sealed.inventory_sha256, sealed.experiment_count),
                     runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
                     signer_id="signer", signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
@@ -279,7 +277,7 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
             registry, algorithm, recorder = _sealed_research_fixture(
                 directory, "family-sealed", ("SUCCEEDED", "FAILED", "ABANDONED"),
             )
-            registry.seal("family-sealed", now=NOW, minimum_experiments=3)
+            sealed = registry.seal("family-sealed", now=NOW, minimum_experiments=3)
             algorithm.record_experiment(
                 "algorithm-candidate", experiment_id="unmirrored-trial",
                 dataset_sha256=H2, dataset_cutoff=NOW - timedelta(days=1),
@@ -290,6 +288,8 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
             with self.assertRaisesRegex(PermissionError, "缺少持久化STARTED事件"):
                 attest_sealed_experiment_family(
                     registry, "family-sealed", [candidate()], recorder=recorder,
+                    runner_barrier=_runner_barrier("family-sealed", sealed.inventory_sha256, sealed.experiment_count),
+                    runner_barrier_verifier=_runner_barrier_verifier, now=NOW,
                     signer_id="signer", signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
                 )
