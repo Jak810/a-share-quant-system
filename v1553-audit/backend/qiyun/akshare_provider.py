@@ -28,13 +28,15 @@ class AkShareDailyProvider:
 
     def __init__(self, akshare_module: Any | None = None,
                  flags_resolver: Callable[[str, date], Mapping[str, bool]] | None = None):
-        if flags_resolver is None:
-            raise ValueError("必须提供可信的历史停牌/涨跌停状态解析器；禁止猜测交易规则")
+        if not callable(flags_resolver):
+            raise ValueError("必须提供可调用的可信历史停牌/涨跌停状态解析器；禁止猜测交易规则")
         if akshare_module is None:
             try:
                 import akshare as akshare_module  # type: ignore[no-redef]
             except ImportError as exc:
                 raise RuntimeError("未安装AkShare；请安装项目的market-data可选依赖") from exc
+        if not callable(getattr(akshare_module, "stock_zh_a_hist", None)):
+            raise TypeError("AkShare兼容模块必须提供可调用stock_zh_a_hist")
         self._ak = akshare_module
         self._flags = flags_resolver
 
@@ -57,6 +59,8 @@ class AkShareDailyProvider:
             raise ValueError("复权口径仅允许raw/forward/backward") from exc
 
     def fetch_bars(self, request: BarRequest) -> Sequence[OHLCVBar]:
+        if not isinstance(request, BarRequest):
+            raise TypeError("request必须为BarRequest")
         adjust = self._adjustment(request.adjustment_basis)
         output: list[OHLCVBar] = []
         for code in request.codes:
@@ -69,8 +73,11 @@ class AkShareDailyProvider:
             )
             if frame is None:
                 raise ValueError(f"供应商未返回{code}行情")
+            iterrows = getattr(frame, "iterrows", None)
+            if not callable(iterrows):
+                raise TypeError("AkShare日线结果必须提供iterrows接口")
             # Pandas DataFrame is intentionally consumed by its public row interface.
-            for _, row in frame.iterrows():
+            for _, row in iterrows():
                 day = date.fromisoformat(str(row["日期"])[:10])
                 if not request.start <= day <= request.end:
                     raise ValueError(f"供应商返回请求日期范围外数据: {code} {day}")
