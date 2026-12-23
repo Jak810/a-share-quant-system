@@ -110,7 +110,7 @@ Tests must cover at least:
 Implemented today:
 - UNKNOWN freezes the remaining reservation;
 - central risk-controlled order admission rejects new orders while an account has an UNKNOWN order;
-- independently verified fill reports may still be ingested to allow legitimate execution evidence to resolve the uncertainty;
+- independently verified fill reports may be ingested while the account is not reconciliation-locked; once a mismatch raises the account lock, normal fill ingestion is blocked pending the not-yet-implemented reconciliation-only importer;
 - authenticated terminal reports can reconcile only when cumulative fills exactly match local posted fills;
 - account reconciliation locks block terminal budget release.
 
