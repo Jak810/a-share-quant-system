@@ -138,6 +138,9 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row[0], "COMPLETED")
         self.assertIsNotNone(row[1])
+        event = self.recorder.get_start_event("durable-start")
+        self.assertEqual(event["payload"]["execution_context"],
+            {"attempt": 1, "worker_id": "runner-a"})
 
     def test_pending_start_blocks_duplicate_runner_execution(self):
         started = NOW - timedelta(minutes=1)
