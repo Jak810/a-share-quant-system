@@ -122,7 +122,16 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
         ("reservations", "account_id"),
         ("fills", "reservation_id"),
         ("budget_limits", "account_id"),
+        ("budget_events", "account_id"),
+        ("budget_releases", "reservation_id"),
         ("execution_report_quarantine", "account_id"),
+        ("execution_report_quarantine_resolutions", "account_id"),
+        ("execution_report_evidence", "account_id"),
+        ("fill_portfolio_risk_evidence", "account_id"),
+        ("lifecycle_authoritative_reports", "account_id"),
+        ("lifecycle_events", "account_id"),
+        ("risk_control_events", "account_id"),
+        ("internal_audit_runs", "account_id"),
         ("unified_fill_commits", "order_id"),
         ("reconciliation_locks", "account_id"),
         ("risk_control_locks", "account_id"),
@@ -148,10 +157,10 @@ def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, d
                 "ON lo.order_id=lf.order_id WHERE lo.account_id=? ORDER BY lf.fill_id",
                 (account_id,),
             ).fetchall()
-        elif table == "fills":
+        elif table in {"fills", "budget_releases"}:
             rows = db.execute(
-                "SELECT f.* FROM fills f JOIN reservations r "
-                "ON r.reservation_id=f.reservation_id WHERE r.account_id=? ORDER BY f.fill_id",
+                f'SELECT t.* FROM "{table}" t JOIN reservations r '
+                'ON r.reservation_id=t.reservation_id WHERE r.account_id=? ORDER BY t.rowid',
                 (account_id,),
             ).fetchall()
         elif table == "unified_fill_commits":
@@ -370,6 +379,8 @@ def prepare_recovery_plan(
             age = (now.astimezone(timezone.utc) - observed).total_seconds()
             if age < -5 or age > max_snapshot_age_seconds:
                 raise ValueError("snapshot stale")
+            if report is not None and _aware(report.get("executed_at"), "executed_at") > observed:
+                raise ValueError("snapshot predates reported execution")
             coverage = snapshot_payload.get("coverage")
             if (not isinstance(coverage, list)
                     or len(coverage) != len(_REQUIRED_SNAPSHOT_COVERAGE)
@@ -402,11 +413,16 @@ def prepare_recovery_plan(
             if len(matching_orders) != 1:
                 raise ValueError("order missing/duplicate")
             order = matching_orders[0]
-            if report is not None and (
-                order.get("instrument") != report.get("instrument")
-                or order.get("side") != report.get("side")
-            ):
-                raise ValueError("order terms mismatch")
+            if report is not None:
+                order_quantity = order.get("quantity")
+                filled_quantity = order.get("filled_quantity")
+                if (order.get("instrument") != report.get("instrument")
+                        or order.get("side") != report.get("side")
+                        or isinstance(order_quantity, bool) or not isinstance(order_quantity, int)
+                        or isinstance(filled_quantity, bool) or not isinstance(filled_quantity, int)
+                        or order_quantity < row_data["cumulative_filled_quantity"]
+                        or filled_quantity < row_data["cumulative_filled_quantity"]):
+                    raise ValueError("order terms/cumulative fill mismatch")
             preview["broker_snapshot_observed_at"] = observed.isoformat()
             preview["broker_order_status"] = order.get("status")
         except Exception as exc:
