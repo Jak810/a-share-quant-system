@@ -308,6 +308,14 @@ class OrderLifecycleLedger:
             digest = sha256(message).hexdigest()
             report_id = sha256((source_id + "|" + order["account_id"] + "|" + oid + "|" + str(source_sequence) + "|" + digest).encode()).hexdigest()
             conn.execute("BEGIN IMMEDIATE")
+            # Signature verification may be slow and BEGIN IMMEDIATE may wait
+            # behind another writer. Re-check freshness only after acquiring
+            # the write lock so an evidence report cannot expire while queued
+            # and still release reserved risk.
+            locked_age = self.clock() - parsed.astimezone(timezone.utc).timestamp()
+            if locked_age < -1 or locked_age > self.max_report_age_seconds:
+                conn.rollback()
+                raise ValueError("权威订单报告在等待事务锁期间已超出有效时间窗口")
             # An account-level reconciliation lock is a hard write barrier.
             # Even a cryptographically valid terminal report must not release
             # reservations while another discrepancy (e.g. fill mismatch,
