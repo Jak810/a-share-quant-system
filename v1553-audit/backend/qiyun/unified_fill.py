@@ -299,6 +299,42 @@ class UnifiedFillCoordinator:
                                 or any(event_payload.get(field) is not None for field in (
                                     "envelope_sha256", "broker_key_id", "trust_registry_version", "broker_verified_at"))):
                             differences.append(f"权威订单终态报告证据不一致:{report['report_id']}")
+                # Reconstruct the cross-stream broker sequence for each
+                # (account, source). FILLS and ORDERS share the source sequence
+                # domain; separate table uniqueness constraints alone cannot
+                # detect a sequence reused once in each stream. Also verify the
+                # per-order cumulative quantity progression at every report.
+                fill_quantity_by_id = {row["fill_id"]: int(row["quantity"]) for row in fills}
+                stream_records = {}
+                for evidence in execution_rows:
+                    stream_records.setdefault(evidence["source_id"], []).append(
+                        (int(evidence["source_sequence"]), "FILLS", evidence["order_id"],
+                         int(evidence["cumulative_filled_quantity"]),
+                         fill_quantity_by_id.get(evidence["fill_id"])))
+                for report in terminal_rows:
+                    stream_records.setdefault(report["source_id"], []).append(
+                        (int(report["source_sequence"]), "ORDERS", report["order_id"],
+                         int(report["cumulative_filled_quantity"]), None))
+                for source_id, records in stream_records.items():
+                    seen_sequences = set()
+                    cumulative_by_order = {}
+                    for sequence, report_type, order_id, cumulative, fill_quantity in sorted(records):
+                        if sequence in seen_sequences:
+                            differences.append(
+                                f"券商跨报告流序号重复:{source_id}:{sequence}")
+                        seen_sequences.add(sequence)
+                        previous = cumulative_by_order.get(order_id, 0)
+                        if report_type == "FILLS":
+                            expected = previous + fill_quantity if fill_quantity is not None else None
+                            if expected is None or cumulative != expected:
+                                differences.append(
+                                    f"成交累计数量时间序列不连续:{source_id}:{order_id}:{sequence}")
+                            cumulative_by_order[order_id] = cumulative
+                        else:
+                            if cumulative != previous:
+                                differences.append(
+                                    f"订单终态累计成交量与此前成交流不一致:{source_id}:{order_id}:{sequence}")
+                            cumulative_by_order[order_id] = cumulative
                 for commit in commit_rows:
                     try:
                         result_payload = json.loads(commit["result_json"])
