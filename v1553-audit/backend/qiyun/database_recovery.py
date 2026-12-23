@@ -93,8 +93,8 @@ def backup_database(
         raise DatabaseRecoveryError("源数据库不存在")
     if src.resolve() == dst.resolve():
         raise DatabaseRecoveryError("备份目标不能与源数据库相同")
-    if dst.exists():
-        raise DatabaseRecoveryError("备份目标已存在；拒绝覆盖既有备份")
+    # Validate scalar parameters before touching the destination path. This
+    # keeps malformed arguments from causing unrelated filesystem errors.
     if isinstance(pages, bool) or not isinstance(pages, int) or pages <= 0:
         raise ValueError("pages必须为正整数")
     if isinstance(sleep, bool) or not isinstance(sleep, Real):
@@ -105,6 +105,8 @@ def backup_database(
         raise ValueError("sleep必须为有限非负数") from None
     if not math.isfinite(sleep_value) or sleep_value < 0:
         raise ValueError("sleep必须为有限非负数")
+    if dst.exists():
+        raise DatabaseRecoveryError("备份目标已存在；拒绝覆盖既有备份")
     dst.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".tmp", dir=dst.parent)
     os.close(fd)
