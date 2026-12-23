@@ -505,3 +505,12 @@ At source head `721a621ba0e563cda17733695b8adb6cff853303`:
 Push and PR security/acceptance plus archive-validation workflows all passed: #51349415779, #51349415835, #51349430662 and #51349430562. Both security/acceptance runs passed **830 backend tests**. Compileall, dependency consistency, pip-audit, wheel build/content validation and archive integrity passed; no known vulnerabilities were found.
 
 These are PAPER/reference input-contract improvements only. They do not provide broker-native cryptographic verification, production identity, WORM retention, distributed transaction fencing or the missing-fill recovery coordinator.
+
+
+## 2026-12-23 — Cross-ledger execution detail audit
+
+At source head `c35ebb999eeeea62671f18aada7a615ee005bd37`, the immutable unified fill receipt now binds the booked price, fees and execution timestamp. The internal account audit compares those exact fields against the accounting fill row, detecting post-commit tampering that the previous quantity/security/direction comparison did not cover. A regression test mutates the accounting price after a successful fill and confirms the audit reports MISMATCH and locks the account.
+
+All four current-head workflows passed: push security/acceptance #51350639942, push archive validation #51350639928, PR security/acceptance #51350651252 and PR archive validation #51350651225. The complete backend suite passed **831 tests** in both security/acceptance workflows; compileall, pip check, pip-audit (no known vulnerabilities), production wheel build/content validation (67 entries) and archive validation passed.
+
+This strengthens internal PAPER accounting consistency only. It is not independent broker reconciliation and does not implement quarantined-fill recovery. The importer remains disabled; UNKNOWN reservations and quarantine remain locked.
