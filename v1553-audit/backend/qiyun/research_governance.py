@@ -6,7 +6,7 @@ profitability guarantee.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -18,6 +18,7 @@ from typing import Callable, Sequence
 
 from .data_quality import DatasetQualityEvidence
 from .dataset_provenance import SignedDatasetManifest
+from .experiment_registry import AppendOnlyExperimentRegistry
 
 
 def _positive_timeout(value: object) -> float:
@@ -233,6 +234,39 @@ def verify_experiment_family_attestation(
         raise PermissionError("实验族签名或签发者身份验证失败")
     return attestation.inventory_sha256
 
+
+
+def attest_sealed_experiment_family(
+    registry: AppendOnlyExperimentRegistry, family_id: str,
+    candidates: Sequence[ResearchCandidate], *, signer_id: str,
+    signer: Callable[..., str], issued_at: datetime, expires_at: datetime,
+) -> ExperimentFamilyAttestation:
+    """Create a signed family proof from a sealed append-only experiment inventory."""
+    if not isinstance(registry, AppendOnlyExperimentRegistry) or not callable(signer):
+        raise ValueError("必须提供实验登记库和独立签名器")
+    sealed = registry.get_sealed(family_id)
+    if sealed.experiment_count < len(candidates):
+        raise PermissionError("封存实验清单数量少于候选集合")
+    draft = ExperimentFamilyAttestation(
+        family_id=sealed.family_id,
+        inventory_sha256=sealed.inventory_sha256,
+        experiment_count=sealed.experiment_count,
+        candidate_set_sha256=candidate_family_digest(candidates),
+        signer_id=signer_id,
+        issued_at=issued_at,
+        expires_at=expires_at,
+        signature="pending-signature",
+    )
+    try:
+        signature = signer(
+            signer_id=signer_id,
+            canonical_payload=draft.canonical_payload(),
+        )
+    except Exception as exc:
+        raise PermissionError("实验族签名生成失败") from exc
+    if not isinstance(signature, str) or not signature or signature != signature.strip():
+        raise PermissionError("签名器未返回规范化签名")
+    return replace(draft, signature=signature)
 
 def _verified_dataset_bindings(
     candidates: Sequence[ResearchCandidate], *, verifier: Callable[[str, bytes, str], bool] | None,
