@@ -18,6 +18,8 @@ import secrets
 from typing import Callable, Mapping, Protocol, Sequence
 from urllib.parse import urlparse
 
+from .dataset_provenance import SignedDatasetManifest
+
 FAMILIES = (
     "factor", "momentum", "mean_reversion", "trend", "statistical_arbitrage",
     "portfolio_optimization", "risk_model", "machine_learning", "deep_learning",
@@ -142,6 +144,7 @@ class DatasetManifest:
     includes_delisted: bool
     timezone_name: str
     frequency: str
+    provenance_manifest: SignedDatasetManifest | None = None
 
     def __post_init__(self):
         _text(self.dataset_id, "dataset_id", 128)
@@ -153,6 +156,13 @@ class DatasetManifest:
         _text(self.timezone_name, "timezone_name", 64)
         if self.frequency not in {"tick", "1m", "5m", "15m", "30m", "60m", "daily", "weekly", "monthly", "event"}:
             raise ValueError("不支持的数据频率")
+        if self.provenance_manifest is not None:
+            if not isinstance(self.provenance_manifest, SignedDatasetManifest):
+                raise ValueError("provenance_manifest必须为SignedDatasetManifest")
+            if (self.provenance_manifest.dataset_id != self.dataset_id
+                    or self.provenance_manifest.dataset_sha256 != self.content_sha256
+                    or self.provenance_manifest.available_through > self.cutoff):
+                raise ValueError("签名数据来源清单与数据集ID、内容摘要或点时截止时间不一致")
 
     @property
     def research_eligible(self) -> bool:
@@ -182,8 +192,20 @@ class TrustedExperimentRunner(Protocol):
 class ResearchExperimentQueue:
     """Durable SQLite queue; only trusted injected runners execute experiments."""
 
-    def __init__(self, database: str | Path, *, timeout: float = 10.0):
+    def __init__(self, database: str | Path, *, timeout: float = 10.0,
+                 dataset_provenance_verifier: Callable[[str, bytes, str], bool] | None = None,
+                 trusted_dataset_providers: frozenset[str] = frozenset()):
         self.database, self.timeout = str(database), _timeout_seconds(timeout)
+        if dataset_provenance_verifier is not None and not callable(dataset_provenance_verifier):
+            raise ValueError("dataset_provenance_verifier必须为可调用的独立验证器")
+        if (not isinstance(trusted_dataset_providers, frozenset)
+                or any(not isinstance(item, str) or not item or item != item.strip()
+                       for item in trusted_dataset_providers)):
+            raise ValueError("trusted_dataset_providers必须为规范化frozenset")
+        if dataset_provenance_verifier is not None and not trusted_dataset_providers:
+            raise ValueError("配置数据签名验证器时必须提供可信provider allowlist")
+        self.dataset_provenance_verifier = dataset_provenance_verifier
+        self.trusted_dataset_providers = trusted_dataset_providers
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript("""
@@ -214,12 +236,62 @@ class ResearchExperimentQueue:
         db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
         return _Session(db)
 
+    def _verify_dataset_provenance(self, dataset: DatasetManifest, *, required: bool = False):
+        manifest = dataset.provenance_manifest
+        if manifest is None:
+            if required:
+                raise PermissionError("登记研究实验必须提供签名点时数据来源清单")
+            return None
+        if self.dataset_provenance_verifier is None or not self.trusted_dataset_providers:
+            raise PermissionError("签名数据来源清单缺少独立验证器或可信provider allowlist")
+        if not manifest.verify(
+                self.dataset_provenance_verifier,
+                expected_dataset_sha256=dataset.content_sha256,
+                as_of=dataset.cutoff,
+                allowed_providers=self.trusted_dataset_providers):
+            raise PermissionError("签名数据来源清单验证失败，拒绝研究准入")
+        return manifest
+
     @staticmethod
     def _dataset_json(d: DatasetManifest) -> str:
+        provenance = None
+        if d.provenance_manifest is not None:
+            m = d.provenance_manifest
+            provenance = {
+                "provider_id": m.provider_id, "dataset_id": m.dataset_id,
+                "snapshot_id": m.snapshot_id, "dataset_sha256": m.dataset_sha256,
+                "schema_sha256": m.schema_sha256,
+                "retrieved_at": _aware(m.retrieved_at, "retrieved_at"),
+                "available_through": _aware(m.available_through, "available_through"),
+                "signer_key_id": m.signer_key_id, "signature": m.signature,
+            }
         return _json({"dataset_id": d.dataset_id, "content_sha256": d.content_sha256,
           "cutoff": _aware(d.cutoff, "cutoff"), "license_id": d.license_id,
           "point_in_time": d.point_in_time, "survivorship_free": d.survivorship_free,
-          "includes_delisted": d.includes_delisted, "timezone_name": d.timezone_name, "frequency": d.frequency})
+          "includes_delisted": d.includes_delisted, "timezone_name": d.timezone_name,
+          "frequency": d.frequency, "provenance_manifest": provenance})
+
+    @staticmethod
+    def _dataset_from_json(raw: Mapping) -> DatasetManifest:
+        provenance_raw = raw.get("provenance_manifest")
+        provenance = None
+        if provenance_raw is not None:
+            provenance = SignedDatasetManifest(
+                provider_id=provenance_raw["provider_id"],
+                dataset_id=provenance_raw["dataset_id"],
+                snapshot_id=provenance_raw["snapshot_id"],
+                dataset_sha256=provenance_raw["dataset_sha256"],
+                schema_sha256=provenance_raw["schema_sha256"],
+                retrieved_at=datetime.fromisoformat(provenance_raw["retrieved_at"]),
+                available_through=datetime.fromisoformat(provenance_raw["available_through"]),
+                signer_key_id=provenance_raw["signer_key_id"],
+                signature=provenance_raw["signature"],
+            )
+        return DatasetManifest(
+            raw["dataset_id"], raw["content_sha256"], datetime.fromisoformat(raw["cutoff"]),
+            raw["license_id"], raw["point_in_time"], raw["survivorship_free"],
+            raw["includes_delisted"], raw["timezone_name"], raw["frequency"], provenance,
+        )
 
     def enqueue(self, *, job_id: str, candidate_id: str, dataset: DatasetManifest,
                 config: Mapping, seed: int, created_at: datetime) -> ExperimentJob:
@@ -227,6 +299,7 @@ class ResearchExperimentQueue:
         actor_time = _aware(created_at, "created_at")
         if not isinstance(dataset, DatasetManifest) or not dataset.research_eligible:
             raise PermissionError("数据集未通过点时、幸存者偏差、退市证券或许可准入检查")
+        self._verify_dataset_provenance(dataset)
         if dataset.cutoff > created_at:
             raise ValueError("数据截止时间晚于实验创建时间")
         if not isinstance(config, Mapping):
@@ -257,8 +330,7 @@ class ResearchExperimentQueue:
             row = db.execute("SELECT * FROM research_jobs WHERE job_id=?", (jid,)).fetchone()
         if row is None: raise KeyError("研究任务不存在")
         raw = json.loads(row["dataset_json"])
-        ds = DatasetManifest(raw["dataset_id"], raw["content_sha256"], datetime.fromisoformat(raw["cutoff"]),
-          raw["license_id"], raw["point_in_time"], raw["survivorship_free"], raw["includes_delisted"], raw["timezone_name"], raw["frequency"])
+        ds = self._dataset_from_json(raw)
         return ExperimentJob(row["job_id"], row["candidate_id"], ds, row["config_sha256"], row["seed"],
           datetime.fromisoformat(row["created_at"]), row["status"], json.loads(row["result_json"]) if row["result_json"] else None,
           row["error_code"], False)
@@ -301,8 +373,9 @@ class ResearchExperimentQueue:
         research_experiment_id = None
         try:
             dataset_raw = json.loads(row["dataset_json"])
-            ds = DatasetManifest(dataset_raw["dataset_id"], dataset_raw["content_sha256"], datetime.fromisoformat(dataset_raw["cutoff"]),
-              dataset_raw["license_id"], dataset_raw["point_in_time"], dataset_raw["survivorship_free"], dataset_raw["includes_delisted"], dataset_raw["timezone_name"], dataset_raw["frequency"])
+            ds = self._dataset_from_json(dataset_raw)
+            signed_dataset_manifest = self._verify_dataset_provenance(
+                ds, required=experiment_recorder is not None)
             config = json.loads(row["config_json"])
 
             def execute_validated():
@@ -336,6 +409,19 @@ class ResearchExperimentQueue:
                 bound_result = dict(result)
                 bound_result["queue_job_id"] = row["job_id"]
                 bound_result["queue_lease_token_sha256"] = sha256(lease_token.encode()).hexdigest()
+                if signed_dataset_manifest is not None:
+                    bound_result["dataset_provenance_manifest"] = {
+                        "provider_id": signed_dataset_manifest.provider_id,
+                        "dataset_id": signed_dataset_manifest.dataset_id,
+                        "snapshot_id": signed_dataset_manifest.snapshot_id,
+                        "dataset_sha256": signed_dataset_manifest.dataset_sha256,
+                        "schema_sha256": signed_dataset_manifest.schema_sha256,
+                        "retrieved_at": _aware(signed_dataset_manifest.retrieved_at, "retrieved_at"),
+                        "available_through": _aware(signed_dataset_manifest.available_through, "available_through"),
+                        "signer_key_id": signed_dataset_manifest.signer_key_id,
+                        "signature": signed_dataset_manifest.signature,
+                        "manifest_sha256": signed_dataset_manifest.manifest_sha256,
+                    }
                 return bound_result
 
             if experiment_recorder is not None:
@@ -362,6 +448,10 @@ class ResearchExperimentQueue:
                         "worker_id": worker,
                         "lease_token_sha256": sha256(lease_token.encode()).hexdigest(),
                         "lease_until": lease_until,
+                        "dataset_provenance_manifest_sha256": (
+                            signed_dataset_manifest.manifest_sha256
+                            if signed_dataset_manifest is not None else ""
+                        ),
                     },
                 )
             else:
