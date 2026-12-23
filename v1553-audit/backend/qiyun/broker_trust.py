@@ -240,3 +240,62 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
         key_id=key_id,
         verified_at=now,
     )
+
+
+class BrokerExecutionReportVerifier:
+    """Adapt signed FILLS envelopes to the atomic execution-report contract.
+
+    The preliminary scope check is intentionally non-authoritative. verify()
+    invokes verify_broker_envelope(), which fetches a fresh trust snapshot and
+    verifies the signature again before any fill can be committed.
+    """
+
+    def __init__(self, *, registry: TrustRegistry, signature_backend: SignatureBackend,
+                 environment: str, clock=None):
+        if environment not in {"SANDBOX", "PRODUCTION"}:
+            raise ValueError("execution verifier environment must be SANDBOX or PRODUCTION")
+        self.registry = registry
+        self.signature_backend = signature_backend
+        self.environment = environment
+        self.clock = clock
+
+    def is_source_authorized(self, account_id: str, source_id: str) -> bool:
+        # This is only an early scope gate. No result is cached or reused by verify().
+        try:
+            snapshot = self.registry.snapshot(
+                source_id=source_id, account_id=account_id,
+                environment=self.environment, key_id="__scope_lookup__")
+        except Exception:
+            return False
+        # Registry implementations may not support wildcard key lookup. In that
+        # case the signed-envelope verification below remains authoritative.
+        return bool(isinstance(snapshot, TrustSnapshot)
+                    and snapshot.source_id == source_id
+                    and snapshot.account_id == account_id
+                    and snapshot.environment == self.environment
+                    and snapshot.status == "ACTIVE"
+                    and "FILLS" in snapshot.report_types)
+
+    def verify(self, report) -> bool:
+        from .execution_evidence import execution_report_payload
+
+        raw = getattr(report, "signed_envelope", None)
+        if not isinstance(raw, bytes) or not raw:
+            raise PermissionError("production成交报告缺少原始券商签名信封")
+        verified = verify_broker_envelope(
+            raw=raw, registry=self.registry,
+            signature_backend=self.signature_backend,
+            **({"now": self.clock()} if self.clock is not None else {}),
+        )
+        envelope = verified.envelope
+        if (envelope["environment"] != self.environment
+                or envelope["report_type"] != "FILLS"
+                or envelope["account_id"] != report.account_id
+                or envelope["broker_source_id"] != report.source_id
+                or envelope["report_id"] != report.broker_execution_id
+                or envelope["source_sequence"] != report.source_sequence
+                or envelope["nonce"] != report.nonce
+                or envelope["signature"] != report.source_signature
+                or envelope["payload"] != execution_report_payload(report)):
+            raise PermissionError("签名信封与待入账成交报告字段不一致")
+        return True
