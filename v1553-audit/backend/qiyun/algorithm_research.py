@@ -358,7 +358,15 @@ class AlgorithmResearchRegistry:
                 "config_sha256": latest_experiment["config_sha256"] if latest_experiment else None,
                 "report_sha256": latest_validation["report_sha256"] if latest_validation else None,
                 "checks_sha256": sha256(latest_validation["checks_json"].encode("utf-8")).hexdigest() if latest_validation else None,
+                "multiple_testing_report_sha256": _hash(
+                    manifest.get("multiple_testing_report_sha256"),
+                    "manifest.multiple_testing_report_sha256"),
+                "multiple_testing_method_version": _text(
+                    manifest.get("multiple_testing_method_version"),
+                    "manifest.multiple_testing_method_version", 64),
             }
+            if expected_manifest["multiple_testing_method_version"] != _MULTIPLE_TESTING_METHOD_VERSION:
+                db.rollback(); raise PermissionError("多重检验证据方法版本不受支持，禁止人工批准")
             if manifest != expected_manifest or row["validation_sha256"] != latest_validation["report_sha256"]:
                 db.rollback(); raise PermissionError("验证证据与当前候选、最新实验或最新报告不一致，禁止人工批准")
             # Re-run the independent verifier at approval time. A persisted VERIFIED
