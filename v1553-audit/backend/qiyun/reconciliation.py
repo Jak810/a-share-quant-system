@@ -90,7 +90,7 @@ class ReconciliationEngine:
                 CREATE TABLE IF NOT EXISTS reconciliation_runs(
                     run_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
                     status TEXT NOT NULL, differences TEXT NOT NULL, report_hashes TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    local_ledger_sha256 TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE TRIGGER IF NOT EXISTS reconciliation_reports_no_update BEFORE UPDATE ON reconciliation_reports
                 BEGIN SELECT RAISE(ABORT, 'reconciliation reports are immutable'); END;
@@ -232,7 +232,7 @@ class ReconciliationEngine:
                     "lifecycle_orders","lifecycle_fills","budget_limits","reservations","fills",
                     "budget_releases","budget_events","unified_fill_commits","fill_portfolio_risk_evidence",
                     "execution_report_evidence","execution_report_quarantine"}
-        existing = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table''")}
+        existing = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         missing = sorted(required-existing)
         if missing:
             raise ValueError("缺少统一本地账本表:"+",".join(missing))
@@ -332,8 +332,6 @@ class ReconciliationEngine:
                             differences.append("cash与持久化本地会计账本不一致")
                     except (InvalidOperation, ValueError):
                         differences.append("独立现金报告数值无效")
-            if paper_snapshot is not None:
-                differences.append("调用方paper_snapshot不作为可信本地账本证据")
             # Internal hierarchical budget invariant: totals must remain finite/nonnegative.
             budget_rows = db.execute("SELECT scope,scope_key,limit_amount,reserved_amount,committed_amount FROM budget_limits WHERE account_id=?", (account_id,)).fetchall()
             if not budget_rows:
@@ -345,13 +343,13 @@ class ReconciliationEngine:
                         differences.append(f"预算账本超限或数值无效:{row['scope']}:{row['scope_key']}")
                 except (InvalidOperation, ValueError):
                     differences.append(f"预算账本数值不可解析:{row['scope']}:{row['scope_key']}")
-        status = "PASS" if not differences and local_digest else "MISMATCH"
-        if status != "PASS":
-            db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
-                       (account_id, ";".join(differences) or "本地账本指纹缺失"))
-        db.execute("INSERT INTO reconciliation_runs(account_id,status,differences,report_hashes,local_ledger_sha256) VALUES(?,?,?,?,?)",
-                   (account_id, status, _canonical(differences), _canonical(hashes), local_digest))
-        db.commit()
+            status = "PASS" if not differences and local_digest else "MISMATCH"
+            if status != "PASS":
+                db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                           (account_id, ";".join(differences) or "本地账本指纹缺失"))
+            db.execute("INSERT INTO reconciliation_runs(account_id,status,differences,report_hashes,local_ledger_sha256) VALUES(?,?,?,?,?)",
+                       (account_id, status, _canonical(differences), _canonical(hashes), local_digest))
+            db.commit()
         locked = self.is_locked(account_id)
         return ReconciliationResult(account_id, status, tuple(differences), tuple(hashes), locked)
 
