@@ -26,7 +26,10 @@ class PBOResult:
 
 
 def _sharpe(values: Sequence[float]) -> float:
-    mean = fsum(values) / len(values)
+    try:
+        mean = fsum(values) / len(values)
+    except OverflowError as exc:
+        raise ValueError("CSCV收益均值统计溢出") from exc
     try:
         squared_deviations = fsum((value - mean) ** 2 for value in values)
     except OverflowError as exc:
@@ -50,6 +53,14 @@ def _average_rank(values: Sequence[float], index: int) -> float:
     return less + (equal + 1) / 2
 
 
+def _winner_oos_rank_fraction(in_scores: Sequence[float], out_scores: Sequence[float]) -> float:
+    """Average OOS rank across all exact-tied in-sample winners."""
+    best = max(in_scores)
+    winners = [index for index, score in enumerate(in_scores) if score == best]
+    return fsum(_average_rank(out_scores, index) / len(out_scores)
+                for index in winners) / len(winners)
+
+
 def probability_of_backtest_overfitting(
     candidate_returns: Sequence[Sequence[Real]], *, partitions: int = 8
 ) -> PBOResult:
@@ -58,7 +69,7 @@ def probability_of_backtest_overfitting(
     Rows are candidate strategies; columns are chronologically ordered periods.
     The period count must divide evenly into an even number of partitions.
     Every half-partition combination is used as in-sample; its complement is
-    out-of-sample. Tied in-sample winners use the first candidate deterministically.
+    out-of-sample. Exact in-sample ties average the OOS rank of all tied winners.
     """
     if isinstance(partitions, bool) or not isinstance(partitions, int):
         raise ValueError("partitions必须为偶数整数")
@@ -112,9 +123,8 @@ def probability_of_backtest_overfitting(
             return [row[pos] for block in selected for pos in range(*blocks[block])]
 
         in_scores = [_sharpe(flatten(row, in_sample_blocks)) for row in rows]
-        winner = max(range(len(rows)), key=lambda idx: in_scores[idx])
         out_scores = [_sharpe(flatten(row, out_sample_blocks)) for row in rows]
-        rank_fraction = _average_rank(out_scores, winner) / len(rows)
+        rank_fraction = _winner_oos_rank_fraction(in_scores, out_scores)
         rank_fractions.append(rank_fraction)
         if rank_fraction <= 0.5:
             below_median += 1
