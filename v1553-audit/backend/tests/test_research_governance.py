@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from qiyun.data_quality import DatasetQualityEvidence
 from qiyun.research_governance import (
     ResearchAdmissionApproval, ResearchAdmissionLedger, ResearchCandidate,
     benjamini_hochberg, rank_candidates,
@@ -18,6 +19,12 @@ def candidate(candidate_id="alpha", **changes):
         p_value=0.001, oos_sharpe=1.2, max_drawdown=0.15, observations=500, pbo=0.08,
         point_in_time=True, survivorship_free=True, includes_delisted=True,
         nested_walk_forward_passed=True, embargo_passed=True, cost_stress_passed=True,
+        dataset_quality=DatasetQualityEvidence(
+            dataset_sha256=H1, observation_count=500, duplicate_observation_count=0,
+            missing_required_field_count=0, invalid_price_volume_count=0,
+            timestamp_regression_count=0, future_available_at_count=0,
+            security_coverage_ratio=1.0, source_lineage_verified=True,
+            corporate_actions_point_in_time=True, trading_calendar_verified=True),
     )
     values.update(changes)
     return ResearchCandidate(**values)
