@@ -74,7 +74,7 @@ class ProviderFailoverTests(unittest.TestCase):
                 self.request, self.store,
             )
         self.assertNotIn("secret-value", str(caught.exception))
-        self.assertIn("RuntimeError", str(caught.exception))
+        self.assertIn("ProviderTransportError", str(caught.exception))
 
     def test_data_contract_exceptions_do_not_trigger_provider_failover(self):
         with self.assertRaisesRegex(ValueError,"malformed vendor payload"):
