@@ -749,6 +749,8 @@ class ResearchExperimentRecorder:
                     if payload.get("_experiment_execution_context") != start_payload.get("execution_context", {}):
                         raise PermissionError("实验结果与持久化STARTED执行上下文不一致")
                 evidence_sha256 = sha256(result_json.encode("utf-8")).hexdigest()
+            except PermissionError:
+                raise
             except Exception as exc:
                 raise PermissionError(
                     f"算法实验记录缺少可核验的候选/结果/开始事件状态:{experiment_id}"
