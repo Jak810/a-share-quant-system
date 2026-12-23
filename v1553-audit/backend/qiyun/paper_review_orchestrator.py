@@ -255,5 +255,18 @@ class PaperReviewOrderOrchestrator:
         admission_request = dict(req)
         admission_request.pop("strategy_version")
         admission_request.pop("strategy_artifact_sha256")
-        authorization = self.admission.admit(**admission_request)
+        approval_binding = {
+            "review_id": review_id,
+            "approval_digest": digest,
+            "approval_signature_sha256": sha256(approval.signature.encode("utf-8")).hexdigest(),
+            "issuer_id": approval.issuer_id,
+            "issuer_role": approval.issuer_role,
+            "strategy_version": strategy_version,
+            "strategy_artifact_sha256": strategy_artifact_sha256,
+            "issued_at": approval.issued_at,
+            "expires_at": approval.expires_at,
+            "nonce": approval.nonce,
+        }
+        authorization = self.admission.admit(
+            _approval_binding=approval_binding, **admission_request)
         return PaperOrchestrationResult(authorization, review_id, digest)
