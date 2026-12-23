@@ -554,6 +554,39 @@ class ReconciliationTests(unittest.TestCase):
                 request_id=request_id, approver_id="risk-b", signature=second_signature)
         self.assertTrue(self.engine.is_locked("acct"))
 
+    def test_lifecycle_event_added_between_unlock_approvals_invalidates_request(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.assertEqual(self.engine.reconcile(account_id="acct").status, "PASS")
+        request_id = self.engine.request_unlock(account_id="acct")
+        digest = self._request_ledger_hash(request_id)
+        hashes = self._request_hashes(request_id)
+        first_message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-a")
+        first_signature = self.approval_verifier.sign(
+            approver_id="risk-a", message=first_message)
+        self.assertFalse(self.engine.approve_unlock(
+            request_id=request_id, approver_id="risk-a", signature=first_signature))
+        # Append-only lifecycle evidence must be covered by the same fingerprint.
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                """INSERT INTO lifecycle_events(
+                    order_id,account_id,event_type,event_key,payload
+                ) VALUES(?,?,?,?,?)""",
+                ("audit-event-order", "acct", "RECOVERY_EVIDENCE_CHANGED",
+                 "test-event-1", "{}"),
+            )
+        second_message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-b")
+        second_signature = self.approval_verifier.sign(
+            approver_id="risk-b", message=second_message)
+        with self.assertRaisesRegex(ValueError, "证据已变化"):
+            self.engine.approve_unlock(
+                request_id=request_id, approver_id="risk-b", signature=second_signature)
+        self.assertTrue(self.engine.is_locked("acct"))
+
     def test_revoked_broker_source_key_blocks_final_unlock_approval(self):
         self.engine.lock_account("acct", "prior mismatch")
         self.complete_reports()
