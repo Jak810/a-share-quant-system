@@ -280,6 +280,14 @@ class SQLiteDurableNonceStore:
                     PRIMARY KEY(namespace, nonce)
                 )
             """)
+            db.executescript("""
+                CREATE TRIGGER IF NOT EXISTS reconciliation_consumed_nonces_no_update
+                BEFORE UPDATE ON reconciliation_consumed_nonces
+                BEGIN SELECT RAISE(ABORT,'consumed reconciliation nonces are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS reconciliation_consumed_nonces_no_delete
+                BEFORE DELETE ON reconciliation_consumed_nonces
+                BEGIN SELECT RAISE(ABORT,'consumed reconciliation nonces are immutable'); END;
+            """)
 
     def consume(self, *, namespace: str, nonce: str, authorization_digest: str,
                 expires_at: datetime, now: datetime) -> bool:
