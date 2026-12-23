@@ -111,7 +111,7 @@ class RiskPolicyTests(unittest.TestCase):
 
     def test_duplicate_json_keys_are_rejected(self):
         content = (ROOT / "config" / "risk.json").read_text()
-        content = content.replace('"schema_version": 1,', '"schema_version": 1,\\n  "schema_version": 1,', 1)
+        content = content.replace('"schema_version": 1,', '"schema_version": 1,\n  "schema_version": 1,', 1)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "risk.json"
             path.write_text(content)
