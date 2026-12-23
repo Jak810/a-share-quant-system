@@ -11,6 +11,7 @@ from hashlib import sha256
 import json
 import re
 from typing import Any
+from types import MappingProxyType
 
 from .reconciliation_importer import ReconciliationOnlyImporter
 from .reconciliation_recovery_plan import RecoveryPlan
@@ -55,13 +56,28 @@ def _canonical(value: Any) -> bytes:
 
 
 def _plain(value: Any) -> Any:
+    """Convert the preview to canonical JSON-compatible containers."""
     if hasattr(value, "items"):
-        return {str(key): _plain(item) for key, item in value.items()}
+        result = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError("recovery preview mapping keys must be strings")
+            result[key] = _plain(item)
+        return result
     if isinstance(value, (tuple, list)):
         return [_plain(item) for item in value]
     if isinstance(value, (str, int, bool)) or value is None:
         return value
     raise TypeError("recovery preview contains a non-canonical value")
+
+
+def _freeze(value: Any) -> Any:
+    """Recursively freeze the published preview after its digest is calculated."""
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    return value
 
 
 @dataclass(frozen=True)
@@ -142,7 +158,7 @@ def build_recovery_commit_proposal(plan: RecoveryPlan) -> RecoveryCommitProposal
         authorization_nonce_state=plan.authorization_nonce_state,
         write_set=_REQUIRED_WRITE_SET,
         invariants=_REQUIRED_INVARIANTS,
-        preview=preview,
+        preview=_freeze(preview),
         blockers=blockers,
         commit_enabled=False,
     )
