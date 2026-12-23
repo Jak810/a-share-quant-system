@@ -82,6 +82,16 @@ class MarketStoreTests(unittest.TestCase):
     def test_empty_provider_rejected(self):
         with self.assertRaisesRegex(ValueError,"未返回"):
             sync_provider(DemoProvider([]),self.request,self.store)
+    def test_load_bars_rejects_corrupt_persisted_market_flags(self):
+        sync_provider(DemoProvider([BAR]),self.request,self.store)
+        with self.store._connect() as con:
+            con.execute(
+                "UPDATE market_bars SET limit_up=2 WHERE code=?",
+                ("000001.SZ",),
+            )
+        with self.assertRaisesRegex(ValueError,"无效停牌/涨跌停标志"):
+            self.store.load_bars(["000001.SZ"],date(2026,1,1),date(2026,1,31))
+
     def test_partial_requested_code_coverage_rejected_without_writes(self):
         request=BarRequest(("000001.SZ","000002.SZ"),date(2026,1,1),date(2026,1,31),"raw")
         with self.assertRaisesRegex(ValueError,"未覆盖全部请求证券:000002.SZ"):
