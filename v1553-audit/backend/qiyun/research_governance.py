@@ -237,8 +237,8 @@ def verify_experiment_family_attestation(
 def _verified_dataset_bindings(
     candidates: Sequence[ResearchCandidate], *, verifier: Callable[[str, bytes, str], bool] | None,
     allowed_providers: frozenset[str] | None, as_of: datetime,
-) -> frozenset[str]:
-    """Return only dataset hashes backed by a valid, trusted, point-in-time signature."""
+) -> frozenset[tuple[str, str, str, str]]:
+    """Return candidate-specific bindings backed by trusted, point-in-time signatures."""
     if verifier is None or not callable(verifier) or not isinstance(allowed_providers, frozenset) or not allowed_providers:
         return frozenset()
     verified = set()
@@ -260,7 +260,7 @@ def _rank_candidates_core(
     max_pbo: float = 0.20,
     max_drawdown: float = 0.35,
     min_observations: int = 100,
-    verified_dataset_bindings: frozenset[str] = frozenset(),
+    verified_dataset_bindings: frozenset[tuple[str, str, str, str]] = frozenset(),
 ) -> tuple[RankedCandidate, ...]:
     """Internal ranking primitive; callers must pass the signed public gate first."""
     if not isinstance(candidates, Sequence) or isinstance(candidates, (str, bytes)) or not candidates:
@@ -294,7 +294,11 @@ def _rank_candidates_core(
             blockers.append("DATA_QUALITY_EVIDENCE_MISSING")
         else:
             blockers.extend(item.dataset_quality.blockers)
-            if item.dataset_quality.dataset_sha256 not in verified_dataset_bindings:
+            manifest = item.dataset_provenance
+            binding = None if manifest is None else (
+                item.candidate_id, item.version, item.artifact_sha256, manifest.manifest_sha256,
+            )
+            if binding not in verified_dataset_bindings:
                 blockers.append("DATASET_PROVENANCE_UNVERIFIED")
         assessed.append((item, q_value, tuple(blockers)))
     eligible = sorted(
