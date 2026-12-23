@@ -1,9 +1,11 @@
-"""Multi-process lifecycle transition races for the single-host SQLite reference ledger."""
+"""Multi-process lifecycle transition and authoritative-report race regressions."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import multiprocessing
 from pathlib import Path
 import tempfile
+import time
 import unittest
 
 from support.unsafe_builders import (
@@ -12,6 +14,13 @@ from support.unsafe_builders import (
 )
 from qiyun.risk_budget import RiskBudgetLedger
 from qiyun.order_lifecycle import OrderLifecycleLedger
+
+
+class _AcceptSyntheticReport:
+    """Test-only verifier; never a production trust root."""
+
+    def verify(self, *, source_id, account_id, message, signature):
+        return signature.startswith("synthetic-test-signature-")
 
 
 def _lifecycle_race_worker(database, order_id, operation, barrier, queue):
@@ -25,8 +34,32 @@ def _lifecycle_race_worker(database, order_id, operation, barrier, queue):
         else:
             raise AssertionError("unknown worker operation")
         queue.put(("ok", operation, result.status))
-    except Exception as exc:  # expected loser is a rejected state transition
+    except Exception as exc:
         queue.put(("error", operation, type(exc).__name__, str(exc)))
+
+
+def _terminal_report_race_worker(database, order_id, status, barrier, queue):
+    try:
+        ledger = OrderLifecycleLedger(
+            database,
+            authoritative_report_verifier=_AcceptSyntheticReport(),
+            clock=time.time,
+        )
+        as_of = datetime.now(timezone.utc).isoformat()
+        barrier.wait(timeout=20)
+        result = ledger.apply_authoritative_terminal_report(
+            order_id,
+            source_id="synthetic-broker-feed",
+            source_sequence=77,
+            status=status,
+            cumulative_filled_quantity=0,
+            as_of=as_of,
+            nonce="synthetic-nonce-" + status.lower(),
+            signature="synthetic-test-signature-" + status.lower(),
+        )
+        queue.put(("ok", status, result.status))
+    except Exception as exc:
+        queue.put(("error", status, type(exc).__name__, str(exc)))
 
 
 class OrderLifecycleConcurrencyTests(unittest.TestCase):
@@ -52,76 +85,52 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
         orders.acknowledge(order.order_id, acknowledgement_id="race-ack")
         return budget, orders, reservation, order
 
+    def _run_race(self, database, order_id, operations, worker):
+        ctx = multiprocessing.get_context("fork")
+        barrier = ctx.Barrier(len(operations))
+        queue = ctx.Queue()
+        processes = [
+            ctx.Process(target=worker, args=(database, order_id, operation, barrier, queue))
+            for operation in operations
+        ]
+        for process in processes:
+            process.start()
+        results = [queue.get(timeout=30) for _ in processes]
+        for process in processes:
+            process.join(timeout=30)
+            if process.is_alive():
+                process.terminate()
+                process.join()
+                self.fail("订单生命周期竞争进程未能退出")
+            self.assertEqual(process.exitcode, 0)
+        return results
+
     def test_cancel_request_racing_unknown_fails_closed_and_keeps_budget_frozen(self):
         with tempfile.TemporaryDirectory() as tmp:
             database = str(Path(tmp) / "lifecycle-race.sqlite3")
             budget, orders, reservation, order = self._prepare(database)
-            ctx = multiprocessing.get_context("fork")
-            barrier = ctx.Barrier(2)
-            queue = ctx.Queue()
-            processes = [
-                ctx.Process(target=_lifecycle_race_worker,
-                            args=(database, order.order_id, op, barrier, queue))
-                for op in ("cancel", "unknown")
-            ]
-            for process in processes:
-                process.start()
-            results = [queue.get(timeout=30) for _ in processes]
-            for process in processes:
-                process.join(timeout=30)
-                if process.is_alive():
-                    process.terminate()
-                    process.join()
-                    self.fail("订单生命周期竞争进程未能退出")
-                self.assertEqual(process.exitcode, 0)
-
-            # Regardless of lock acquisition order, UNKNOWN is the final state:
-            # if cancel wins first, UNKNOWN may follow; if UNKNOWN wins first,
-            # the cancel request is rejected. No caller can clear the freeze.
+            results = self._run_race(
+                database, order.order_id, ("cancel", "unknown"), _lifecycle_race_worker
+            )
             current = orders.get_order(order.order_id)
             held = budget.get_reservation(reservation.reservation_id)
             self.assertEqual(current.status, "UNKNOWN")
             self.assertEqual(held.status, "UNKNOWN")
             self.assertEqual(held.remaining, 30)
             self.assertEqual(budget.get_state("acct-race", "ACCOUNT", "*").reserved, 30)
-
             events = orders.list_events(order.order_id)
             event_types = [event["event_type"] for event in events]
             self.assertEqual(event_types.count("ORDER_UNKNOWN_BUDGET_FROZEN"), 1)
-            self.assertIn("ACKNOWLEDGED", event_types)
-            self.assertIn(sum(1 for result in results if result[0] == "ok"), (1, 2))
-            # Both operations succeed only in the serial order CANCEL_PENDING
-            # then UNKNOWN. If UNKNOWN wins first, cancel is rejected before mutation.
-            self.assertTrue(
-                any(result[0] == "ok" and result[1] == "unknown" for result in results)
-            )
-            self.assertEqual(held.remaining, 30)
+            self.assertEqual(sum(result[0] == "ok" for result in results), 2)
+            self.assertTrue(any(result[0] == "ok" and result[1] == "unknown" for result in results))
 
     def test_concurrent_unknown_transitions_create_one_freeze_event(self):
         with tempfile.TemporaryDirectory() as tmp:
             database = str(Path(tmp) / "duplicate-unknown.sqlite3")
             budget, orders, reservation, order = self._prepare(database)
-            ctx = multiprocessing.get_context("fork")
-            barrier = ctx.Barrier(2)
-            queue = ctx.Queue()
-            processes = [
-                ctx.Process(
-                    target=_lifecycle_race_worker,
-                    args=(database, order.order_id, "unknown", barrier, queue),
-                )
-                for _ in range(2)
-            ]
-            for process in processes:
-                process.start()
-            results = [queue.get(timeout=30) for _ in processes]
-            for process in processes:
-                process.join(timeout=30)
-                if process.is_alive():
-                    process.terminate()
-                    process.join()
-                    self.fail("重复UNKNOWN竞争进程未能退出")
-                self.assertEqual(process.exitcode, 0)
-
+            results = self._run_race(
+                database, order.order_id, ("unknown", "unknown"), _lifecycle_race_worker
+            )
             self.assertEqual(orders.get_order(order.order_id).status, "UNKNOWN")
             self.assertEqual(budget.get_reservation(reservation.reservation_id).status, "UNKNOWN")
             self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 30)
@@ -131,6 +140,39 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
                 1,
             )
             self.assertEqual(sum(result[0] == "ok" for result in results), 2)
+
+    def test_conflicting_concurrent_terminal_reports_lock_account_and_never_double_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = str(Path(tmp) / "terminal-report-race.sqlite3")
+            budget, orders, reservation, order = self._prepare(database)
+            results = self._run_race(
+                database, order.order_id, ("CANCELLED", "REJECTED"),
+                _terminal_report_race_worker,
+            )
+            self.assertEqual(sum(result[0] == "ok" for result in results), 1)
+            self.assertEqual(sum(result[0] == "error" for result in results), 1)
+            # A same-sequence conflicting signed report is a reconciliation
+            # incident even when one report already won the serialized commit.
+            with orders._session() as db:
+                lock = db.execute(
+                    "SELECT locked,reason FROM reconciliation_locks WHERE account_id='acct-race'"
+                ).fetchone()
+                self.assertIsNotNone(lock)
+                self.assertEqual(lock["locked"], 1)
+                self.assertIn("报告冲突", lock["reason"])
+                self.assertEqual(
+                    db.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT COUNT(*) FROM budget_events WHERE event_type='AUTHORITATIVE_TERMINAL_RESERVATION_RELEASED'"
+                    ).fetchone()[0],
+                    1,
+                )
+            self.assertIn(orders.get_order(order.order_id).status, {"CANCELLED", "REJECTED"})
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 0)
+            self.assertEqual(budget.get_state("acct-race", "ACCOUNT", "*").reserved, 0)
 
 
 if __name__ == "__main__":
