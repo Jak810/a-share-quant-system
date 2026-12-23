@@ -380,9 +380,9 @@ A separate append-only research admission ledger requires two distinct authentic
 
 The new GitHub Actions security/acceptance workflow installs the optional AkShare market-data dependency, checks dependency consistency, audits installed packages with pip-audit, runs the complete backend suite, compiles Python sources and builds/checks the production wheel. The earlier scan identified vulnerable runner-provided setuptools 79.0.1; the workflow now upgrades setuptools before scanning. The corrected run found no known vulnerabilities.
 
-**Verified push acceptance at commit `dbb085e8c96c6985a8eddcb43dfa2805bfec2bfa`:**
-- Archive validation workflow #51341512499: SUCCESS.
-- Security and acceptance workflow #51341512585: SUCCESS.
+**Verified push acceptance at commit `f910b7dd13c88574a2f8c12843ad6008bfd2d8df`:**
+- Archive validation workflow #51342040833: SUCCESS.
+- Security and acceptance workflow #51342040601: SUCCESS.
 - Complete backend suite: **774 tests passed**.
 - Python compileall: SUCCESS.
 - `pip check`: no broken requirements.
