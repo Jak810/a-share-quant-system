@@ -474,7 +474,7 @@ class ResearchExperimentQueue:
                     f"{row['job_id']}|{lease_token}".encode("utf-8")
                 ).hexdigest()
                 result = run_method(
-                    row["candidate_id"], execute=execute_validated, clock=clock,
+                    row["candidate_id"], execute=execute_validated,
                     family_id=candidate.family, experiment_id=research_experiment_id,
                     dataset_sha256=ds.content_sha256, dataset_cutoff=ds.cutoff,
                     config_sha256=row["config_sha256"],
