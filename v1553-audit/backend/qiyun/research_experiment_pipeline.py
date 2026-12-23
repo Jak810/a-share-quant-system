@@ -68,6 +68,8 @@ class ResearchExperimentRecorder:
         candidate = self.algorithm_registry.get(candidate_id)
         if candidate.family != family_id or candidate.code_sha256 != artifact_sha256:
             raise ValueError("实验开始事件与已登记候选或代码摘要不一致")
+        if self.inventory_registry.is_sealed(family_id):
+            raise PermissionError("实验族已封存，禁止追加新实验")
         if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
             raise ValueError("started_at必须为带时区datetime")
         # Reuse the registry's strict canonical validators before persisting.
