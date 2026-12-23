@@ -77,6 +77,17 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_sealed_family_rejects_out_of_band_inventory_insert(self):
+        self.registry.register(entry())
+        self.registry.seal("family-a", now=NOW)
+        with sqlite3.connect(self.db) as db:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "sealed experiment family"):
+                db.execute(
+                    "INSERT INTO experiment_inventory VALUES(?,?,?)",
+                    ("family-a", "out-of-band-trial", '{"experiment_id":"out-of-band-trial"}'),
+                )
+        self.assertEqual(self.registry.get_sealed("family-a").experiment_count, 1)
+
     def test_out_of_band_inventory_tampering_is_detected_after_seal(self):
         self.registry.register(entry())
         self.registry.seal("family-a", now=NOW)
