@@ -191,3 +191,12 @@ The controlled order coordinator now creates the reconciliation-lock table as pa
 Regression coverage constructs the normal controlled-order coordinator, confirms the lock table exists without relying on unified-fill initialization, sets an account reconciliation lock, and proves that new order admission is rejected without creating a reservation or order.
 
 This is an account-level new-risk admission barrier in the local single-host SQLite reference implementation. It does not prevent an authorized late fill or terminal broker report from being ingested to resolve an existing order; nor does it supply production-grade multi-host fencing, broker trust roots, or an independently operated reconciliation service.
+
+
+## Additional G-017/G-023 review — recheck account freezes when consuming PAPER authorization
+
+A time-of-check/time-of-use gap existed between PAPER authorization issuance and consumption. The account could enter reconciliation or risk-control freeze after order admission had created an authorization but before a downstream execution component consumed that authorization. The consume path previously validated the token and order evidence but did not re-read the account freeze state.
+
+PAPER authorization consumption now runs inside its existing write transaction and requires both reconciliation-lock and risk-control-lock tables to exist. It reads both account-level lock states before changing authorization status. A missing lock table or an active freeze rejects consumption; the authorization remains unconsumed. Regression tests independently establish each freeze after issuance and verify that consumption fails while the authorization remains ISSUED.
+
+This closes the local PAPER authorization-consumption window only. A production execution gateway must still enforce the same account freeze atomically at its own final dispatch boundary; a local PAPER token is not a broker-side cancellation or execution guarantee.
