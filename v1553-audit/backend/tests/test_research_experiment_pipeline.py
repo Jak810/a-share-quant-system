@@ -105,7 +105,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             config_sha256=C, result={"status": "complete"},
             created_by="runner-a", created_at=NOW,
         )
-        with self.assertRaisesRegex(PermissionError, "实验族库存与算法研究库"):
+        with self.assertRaisesRegex(PermissionError, "算法实验记录缺少可核验"):
             self.recorder.verify_family_inventory_parity("momentum")
 
     def test_artifact_hash_must_match_registered_algorithm_code(self):
