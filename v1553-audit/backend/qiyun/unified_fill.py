@@ -596,8 +596,12 @@ class UnifiedFillCoordinator:
                        UNION ALL
                        SELECT source_sequence FROM lifecycle_authoritative_reports
                        WHERE account_id=? AND source_id=?
+                       UNION ALL
+                       SELECT source_sequence FROM execution_report_quarantine
+                       WHERE account_id=? AND source_id=?
                    )""",
                 (order["account_id"], execution_report.source_id,
+                 order["account_id"], execution_report.source_id,
                  order["account_id"], execution_report.source_id)).fetchone()[0]
             if latest_sequence is not None and execution_report.source_sequence <= int(latest_sequence):
                 reason = "成交来源序号非单调递增，报告进入隔离并冻结账户"
@@ -610,8 +614,15 @@ class UnifiedFillCoordinator:
                 db.commit()
                 raise RuntimeError(reason)
             duplicate_report = db.execute(
-                "SELECT fill_id FROM execution_report_evidence WHERE account_id=? AND source_id=? AND (broker_execution_id=? OR nonce=?)",
-                (order["account_id"], execution_report.source_id, execution_report.broker_execution_id, execution_report.nonce)).fetchone()
+                """SELECT fill_id FROM execution_report_evidence
+                   WHERE account_id=? AND source_id=? AND (broker_execution_id=? OR nonce=?)
+                   UNION ALL
+                   SELECT fill_id FROM execution_report_quarantine
+                   WHERE account_id=? AND source_id=? AND broker_execution_id=?""",
+                (order["account_id"], execution_report.source_id,
+                 execution_report.broker_execution_id, execution_report.nonce,
+                 order["account_id"], execution_report.source_id,
+                 execution_report.broker_execution_id)).fetchone()
             if duplicate_report:
                 reason = "券商成交执行ID或报告nonce重复，报告进入隔离并触发账户对账冻结"
                 db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -652,7 +663,17 @@ class UnifiedFillCoordinator:
                     db.rollback()
                     raise RuntimeError("迟到成交关联预算金额异常，无法建立风险冻结")
                 late_fill_hold = amount - committed
-                if late_fill_hold > 0:
+                already_held = Decimal(reservation["remaining"])
+                if (not already_held.is_finite() or already_held < 0
+                        or already_held > late_fill_hold):
+                    db.rollback()
+                    raise RuntimeError("迟到成交预算已冻结金额与预留余额不一致")
+                # Multiple distinct late fills can arrive while the account is
+                # locked. Re-hold only the shortfall, never the full reservation
+                # repeatedly. The reservation's remaining amount is the
+                # per-order idempotency anchor for this containment operation.
+                additional_hold = late_fill_hold - already_held
+                if additional_hold > 0:
                     for scope, key in (
                         ("ACCOUNT", "*"),
                         ("ASSET", reservation["asset_type"]),
@@ -667,17 +688,20 @@ class UnifiedFillCoordinator:
                             raise RuntimeError("迟到成交风险冻结缺少层级预算账本")
                         db.execute(
                             "UPDATE budget_limits SET reserved_amount=? WHERE account_id=? AND scope=? AND scope_key=?",
-                            (str(Decimal(budget["reserved_amount"]) + late_fill_hold),
+                            (str(Decimal(budget["reserved_amount"]) + additional_hold),
                              order["account_id"], scope, key),
                         )
-                    db.execute(
-                        "UPDATE reservations SET remaining=?,status='UNKNOWN' WHERE reservation_id=?",
-                        (str(late_fill_hold), order["reservation_id"]),
-                    )
+                db.execute(
+                    "UPDATE reservations SET remaining=?,status='UNKNOWN' WHERE reservation_id=?",
+                    (str(late_fill_hold), order["reservation_id"]),
+                )
+                if additional_hold > 0:
                     RiskBudgetLedger._event(
                         db, "LATE_FILL_QUARANTINE_RISK_REHELD", order["account_id"],
                         order["reservation_id"], fill_id,
-                        {"reheld_uncommitted_risk": str(late_fill_hold),
+                        {"reheld_uncommitted_risk": str(additional_hold),
+                         "target_uncommitted_risk_hold": str(late_fill_hold),
+                         "previously_held": str(already_held),
                          "original_reservation": str(amount),
                          "already_committed": str(committed),
                          "reason": reason, "execution_report_sha256": report_digest},
@@ -691,7 +715,8 @@ class UnifiedFillCoordinator:
                 db.execute("INSERT INTO lifecycle_events(order_id,account_id,event_type,event_key,payload) VALUES(?,?,?,?,?)",
                            (order_id, order["account_id"], "LATE_FILL_AFTER_CANCEL_QUARANTINED", fill_id,
                             json.dumps({"fill_id": fill_id, "quantity": quantity, "reason": reason,
-                                        "reheld_uncommitted_risk": str(late_fill_hold),
+                                        "target_uncommitted_risk_hold": str(late_fill_hold),
+                                        "additional_risk_reheld": str(additional_hold),
                                         "execution_report_sha256": report_digest}, sort_keys=True)))
                 db.commit()
                 raise RuntimeError("撤单后迟到成交触发账户对账冻结；未丢弃真实成交证据，已重新冻结未占用风险预算，等待独立对账")
