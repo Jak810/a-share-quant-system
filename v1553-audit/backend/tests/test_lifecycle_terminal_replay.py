@@ -154,5 +154,44 @@ class TerminalReportReplayTests(unittest.TestCase):
                 )
 
 
+    def test_reused_nonce_with_new_sequence_locks_account_without_second_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "nonce-replay.sqlite3"
+            budget, ledger, trusted, reservation, order = self._fixture(db)
+            common = dict(
+                source_id="synthetic-source",
+                status="CANCELLED",
+                cumulative_filled_quantity=0,
+                as_of=datetime.now(timezone.utc).isoformat(),
+                signature="synthetic-signature",
+            )
+            trusted.apply_authoritative_terminal_report(
+                order.order_id, source_sequence=11, nonce="reused-nonce", **common
+            )
+            with self.assertRaisesRegex(ValueError, "nonce重复"):
+                trusted.apply_authoritative_terminal_report(
+                    order.order_id, source_sequence=12, nonce="reused-nonce", **common
+                )
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCELLED")
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 0)
+            with ledger._session() as conn:
+                lock = conn.execute(
+                    "SELECT locked,reason FROM reconciliation_locks WHERE account_id=?",
+                    ("acct-replay",),
+                ).fetchone()
+                self.assertEqual(lock["locked"], 1)
+                self.assertIn("nonce", lock["reason"])
+                self.assertEqual(
+                    conn.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM budget_events WHERE event_type='AUTHORITATIVE_TERMINAL_RESERVATION_RELEASED'"
+                    ).fetchone()[0],
+                    1,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
