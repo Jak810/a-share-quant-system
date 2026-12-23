@@ -380,3 +380,15 @@ This is a test-fixture correction plus exact-head revalidation; it does not rela
 - Test commit `3eef74acf16ff9982305a0274ed2ed8d114ed463`: added tests proving memory databases fail closed and all child ledgers receive the same canonical database path.
 - Exact tested head `679a4b937579a324642436c989d28d5fb60a61d2`: push and PR security/acceptance passed **956 backend tests**; push and PR archive validation passed. Existing runner-quiescence hardening is included.
 - Scope boundary: this hardens the existing PAPER unified-fill transaction's database identity only. It does not implement the disabled reconciliation recovery commit coordinator, does not create or consume recovery receipts/nonces for missing fills, and does not authorize quarantine resolution or account unlock. Cross-host HA/fencing and independent full-account review remain open.
+
+
+## 2026-12-24 — Unified ledger database identity hardening
+
+Exact tested source head: `74ff1ba40477e83f2b14bc7ec143b85483f952f9`.
+
+- `UnifiedFillCoordinator` now accepts only `str`/`Path` persistent database paths, rejects `:memory:` and SQLite URI aliases (including shared-cache memory URIs), rejects malformed path strings, and canonicalizes the path to one resolved absolute filesystem location.
+- The same canonical database path is passed to the risk-budget, order-lifecycle and accounting ledgers, preventing accidental per-connection in-memory databases from splitting what is intended to be a single SQLite transaction.
+- Tests cover memory/URI rejection, invalid path input types and canonical shared-path identity across all sub-ledgers.
+- Exact-head push and PR security/acceptance passed **957 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+This hardens the single-file atomic PAPER posting foundation. It does not implement or enable the quarantined-fill recovery importer; the recovery commit protocol remains non-executable, and no nonce is consumed, no reservation is released and no account is unlocked.
