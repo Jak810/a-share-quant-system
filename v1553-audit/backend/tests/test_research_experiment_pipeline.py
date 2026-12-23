@@ -70,9 +70,9 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.assertEqual(self.inventory.seal("momentum", now=NOW + timedelta(minutes=3)).experiment_count, 2)
 
     def test_inventory_failure_is_explicit_and_retry_is_idempotent(self):
-        original = self.inventory.register
+        original = self.inventory.complete_run
         def fail_once(entry):
-            self.inventory.register = original
+            self.inventory.complete_run = original
             raise OSError("simulated inventory outage")
         self.inventory.register = fail_once
         with self.assertRaises(ExperimentInventorySyncError) as caught:
@@ -114,6 +114,56 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "artifact_sha256"):
             self.record(artifact_sha256="d" * 64)
         self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
+
+    def test_active_runner_lease_prevents_concurrent_family_seal(self):
+        moments = iter((NOW, NOW + timedelta(seconds=2)))
+        def execute():
+            with self.assertRaisesRegex(PermissionError, "活跃运行"):
+                self.inventory.seal("momentum", now=NOW + timedelta(seconds=1))
+            return {"sharpe": 1.0}
+        self.recorder.run_experiment(
+            "candidate-1", execute=execute, clock=lambda: next(moments),
+            family_id="momentum", experiment_id="active-seal-race",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+        )
+        self.assertEqual(self.inventory.list_active_runs("momentum"), ())
+        self.assertEqual(self.inventory.seal(
+            "momentum", now=NOW + timedelta(seconds=3),
+        ).experiment_count, 1)
+
+    def test_orphaned_active_slot_recovery_requires_confirmed_process_exit(self):
+        self.inventory.begin_run(
+            "momentum", "orphan-before-start",
+            started_at=NOW - timedelta(minutes=10),
+            context={"queue_job_id": "job-orphan", "worker_id": "worker-a"},
+        )
+        self.assertEqual(
+            self.recorder.recover_orphaned_active_runs(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: True,
+            ),
+            (),
+        )
+        self.assertEqual(
+            self.recorder.recover_orphaned_active_runs(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: 0,
+            ),
+            (),
+        )
+        self.assertEqual(
+            self.recorder.recover_orphaned_active_runs(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: False,
+            ),
+            ("orphan-before-start",),
+        )
+        self.assertEqual(self.inventory.list_active_runs(), ())
+        self.assertEqual(
+            [event["action"] for event in self.inventory.run_events("orphan-before-start")],
+            ["STARTED", "CANCELLED_BEFORE_START"],
+        )
 
     def test_sealed_family_rejects_new_runner_start_before_execution(self):
         self.record()
@@ -251,6 +301,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             (),
         )
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        self.assertEqual(self.inventory.list_active_runs("momentum"), ())
         with sqlite3.connect(self.algorithm.database) as db:
             status = db.execute(
                 "SELECT status FROM research_experiment_starts WHERE experiment_id=?",
