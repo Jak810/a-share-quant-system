@@ -181,10 +181,10 @@ class BrokerTrustTests(unittest.TestCase):
         for field, value in (
             ("broker_source_id", " broker-a"),
             ("key_id", "key-7 "),
-            ("account_id", "acct-1\\n"),
-            ("report_id", "report-17\\x00"),
+            ("account_id", "acct-1\n"),
+            ("report_id", "report-17\x00"),
             ("nonce", " nonce-17"),
-            ("signature_algorithm", "ED25519\\t"),
+            ("signature_algorithm", "ED25519\t"),
         ):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "envelope field"):
                 self.verify(envelope=make_envelope(**{field: value}))
