@@ -43,10 +43,11 @@ def sync_with_failover(providers: Sequence[MarketDataProvider], request: BarRequ
                        store: SQLiteMarketStore) -> FailoverSyncReport:
     """Try providers in caller-defined priority order.
 
-    Fallback occurs only if fetching raises or returns no rows. Once a provider
-    returns rows, all schema/range/source/storage checks are fail-closed and an
-    error is propagated rather than trying another vendor and hiding the issue.
+    Fallback occurs only for classified transport failures or empty responses.
+    Returned data that violates its contract is never hidden by another vendor.
     """
+    if not isinstance(request, BarRequest) or not isinstance(store, SQLiteMarketStore):
+        raise TypeError("sync_with_failover必须接收BarRequest和SQLiteMarketStore")
     if (not isinstance(providers, Sequence)
             or isinstance(providers, (str, bytes)) or not providers):
         raise ValueError("至少需要配置一个行情供应商")
