@@ -379,6 +379,24 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(executed, [])
         self.assertEqual(strict_queue.get("job-requires-recorder").status, "QUEUED")
 
+    def test_queue_rejects_structural_fake_recorder_before_claim(self):
+        strict_queue = ResearchExperimentQueue(Path(self.tmp.name) / "fake-recorder.sqlite3")
+        strict_queue.enqueue(
+            job_id="job-fake-recorder", candidate_id="candidate",
+            dataset=self.manifest(), config={"window": 10}, seed=2,
+            created_at=NOW,
+        )
+        class FakeRecorder:
+            algorithm_registry = object()
+            def run_experiment(self, *args, **kwargs):
+                raise AssertionError("fake recorder must never be invoked")
+        with self.assertRaisesRegex(TypeError, "必须为ResearchExperimentRecorder实例"):
+            strict_queue.run_one(
+                worker_id="worker", runner=lambda **kwargs: {},
+                now=NOW, experiment_recorder=FakeRecorder(),
+            )
+        self.assertEqual(strict_queue.get("job-fake-recorder").status, "QUEUED")
+
     def test_empty_queue_returns_none(self):
         self.assertIsNone(self.queue.run_one(worker_id='worker', runner=lambda **_: {}, now=NOW))
 
