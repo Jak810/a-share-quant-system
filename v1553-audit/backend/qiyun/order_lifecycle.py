@@ -486,13 +486,33 @@ class OrderLifecycleLedger:
                     raise ValueError("权威终态报告与本地终态冲突，账户已锁定")
                 conn.rollback()
                 raise ValueError("当前订单状态不允许权威终态报告")
-            if cumulative_filled_quantity != current["filled_quantity"]:
-                conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
-                             (order["account_id"], "权威累计成交量与本地已入账成交不一致"))
-                self._event(conn, oid, order["account_id"], "AUTHORITATIVE_FILL_MISMATCH", report_id,
-                            {"reported_cumulative": cumulative_filled_quantity, "ledger_cumulative": current["filled_quantity"]})
+            # The denormalized order counter is not sufficient evidence by itself:
+            # independently sum the immutable fill ledger before trusting the
+            # cumulative quantity in a terminal report.
+            fill_total_row = conn.execute(
+                "SELECT COALESCE(SUM(quantity),0) AS total FROM lifecycle_fills WHERE order_id=?",
+                (oid,),
+            ).fetchone()
+            ledger_fill_total = int(fill_total_row["total"])
+            if ledger_fill_total != int(current["filled_quantity"]):
+                reason = "订单累计成交计数与逐笔成交账本不一致"
+                conn.execute(
+                    "INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) "
+                    "ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                    (order["account_id"], reason),
+                )
+                self._event(conn, oid, order["account_id"], "ORDER_FILL_LEDGER_MISMATCH", report_id,
+                            {"order_filled_quantity": current["filled_quantity"],
+                             "lifecycle_fill_sum": ledger_fill_total})
                 conn.commit()
-                raise ValueError("权威报告含本地尚未入账成交；必须先经成交报告协调器入账，账户已锁定")
+                raise ValueError("订单累计成交计数与逐笔成交账本不一致，账户已锁定")
+            if cumulative_filled_quantity != ledger_fill_total:
+                conn.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                             (order["account_id"], "权威累计成交量与本地逐笔成交账本不一致"))
+                self._event(conn, oid, order["account_id"], "AUTHORITATIVE_FILL_MISMATCH", report_id,
+                            {"reported_cumulative": cumulative_filled_quantity, "ledger_cumulative": ledger_fill_total})
+                conn.commit()
+                raise ValueError("权威报告累计成交量与本地逐笔成交账本不一致；必须先经成交报告协调器入账，账户已锁定")
             reservation = conn.execute("SELECT * FROM reservations WHERE reservation_id=?", (current["reservation_id"],)).fetchone()
             if reservation is None or reservation["status"] in {"CANCELLED", "REJECTED", "COMPLETED"}:
                 conn.rollback()
@@ -578,6 +598,19 @@ class OrderLifecycleLedger:
                         "envelope_sha256", "broker_key_id",
                         "trust_registry_version", "broker_verified_at")):
                     differences.append("无原始信封却存在终态验签收据:" + row["report_id"])
+
+                order_row = conn.execute(
+                    "SELECT filled_quantity FROM lifecycle_orders WHERE order_id=? AND account_id=?",
+                    (row["order_id"], aid),
+                ).fetchone()
+                fill_sum_row = conn.execute(
+                    "SELECT COALESCE(SUM(quantity),0) AS total FROM lifecycle_fills WHERE order_id=?",
+                    (row["order_id"],),
+                ).fetchone()
+                if (order_row is None or fill_sum_row is None
+                        or int(order_row["filled_quantity"]) != int(fill_sum_row["total"])
+                        or int(row["cumulative_filled_quantity"]) != int(fill_sum_row["total"])):
+                    differences.append("终态报告累计成交量与订单/逐笔成交账本不一致:" + row["report_id"])
 
                 event = conn.execute(
                     """SELECT payload FROM lifecycle_events
