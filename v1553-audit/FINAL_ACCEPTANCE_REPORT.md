@@ -353,3 +353,12 @@ Exact tested source head: `b151273e80633038cd690e71ff0ad3929fc3297a`.
 - Exact-head push and PR security/acceptance both passed **952 backend tests**; push and PR archive validation passed. Dependency consistency passed, pip-audit found no known vulnerabilities, compileall passed, production wheel built and 72 entries were verified.
 
 The barrier proves only what the trusted runner controller attests about its registered runner inventory; it does not independently prove that every external/custom runner or search path was registered or reported every trial. Independent upstream completeness audit, runner-controller governance, signer/key governance, cross-database atomicity and multi-host HA/fencing remain open. PR #2 remains Draft/Open/unmerged; live trading and reconciliation importer remain disabled.
+
+## 2026-12-24 研究队列过期租约恢复门禁
+
+- 源码提交：`2eb31ee9cfc9d189db7d3761e96a926ff4e04ef4`；测试修正提交：`10a89dd0dc7b2bd42ecd92c0931457768ce7631f`。
+- `RUNNING`任务租约过期不再自动允许接管。只有注入独立Worker状态验证器，并对原`worker_id`与原始`lease_token`明确返回字面值`False`，才允许接管；缺少验证器、状态不确定或验证异常均拒绝接管。
+- 事件字段改为`previous_attempt_commit_fenced`，明确表示旧队列提交被令牌隔离，不声称旧进程已被终止。
+- 回归测试覆盖无验证器拒绝接管、非字面值`False`拒绝接管、确认停止后允许接管，以及原Worker仍运行时拒绝抢占。
+- 精确提交`10a89dd0dc7b2bd42ecd92c0931457768ce7631f`：Push/PR安全验收均通过，后端**954项测试通过**；Push/PR归档验证均通过；依赖一致性、pip-audit、compileall、生产wheel构建及72项wheel内容验证通过。
+- 限制：验证器必须由部署环境提供可信、独立的Worker/租约状态权威；当前仓库不提供跨主机进程终止或HA fencing 服务。SQLite单机边界不变，不能据此宣称exactly-once或生产级多主机恢复。PR #2仍Draft/Open/unmerged；实盘交易与对账恢复导入器保持关闭。
