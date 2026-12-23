@@ -96,6 +96,12 @@ class PaperReviewOrderOrchestrator:
         if environment != "PAPER":
             raise PermissionError("统一编排器仅允许PAPER；MANUAL_LIVE/PRODUCTION永久拒绝")
         review_id, policy_hash = self._required_review(cycle)
+        if len(policy_hash) != 64:
+            raise PermissionError("集成审查缺少有效的中央风险政策SHA-256身份")
+        try:
+            int(policy_hash, 16)
+        except ValueError as exc:
+            raise PermissionError("中央风险政策身份不是SHA-256") from exc
         if not isinstance(approval, StrategyApproval):
             raise PermissionError("缺少可信策略人工审批记录")
         now = float(self.clock())
@@ -109,6 +115,26 @@ class PaperReviewOrderOrchestrator:
             raise PermissionError("审批nonce或数字签名缺失")
 
         req = dict(order_request)
+        intent = getattr(getattr(cycle, "review", None), "order_intent", None)
+        if not isinstance(intent, Mapping):
+            raise PermissionError("人工审查缺少可绑定的交易意图")
+        expected_intent = {
+            "code": req.get("instrument"),
+            "side": str(req.get("side", "")).lower(),
+            "shares": req.get("quantity"),
+            "limit_price": req.get("price"),
+        }
+        for key, value in expected_intent.items():
+            actual = intent.get(key)
+            if key == "limit_price":
+                try:
+                    matches = float(actual) == float(value)
+                except (TypeError, ValueError, OverflowError):
+                    matches = False
+            else:
+                matches = actual == value
+            if not matches:
+                raise PermissionError("订单请求与人工审查意图不一致：" + key)
         binding = {
             "environment": "PAPER",
             "review_id": review_id,
