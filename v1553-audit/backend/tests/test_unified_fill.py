@@ -32,6 +32,11 @@ class AcceptTestSnapshot:
         return snapshot.source_signature == "test-signature"
 
 class AcceptTestExecutionReport:
+    def is_source_authorized(self, account_id, source_id):
+        return account_id.startswith("acct") and source_id in {
+            "test-execution-source", "broker-execution-stream"
+        }
+
     def verify(self, report):
         return report.source_signature == "test-execution-signature"
 
