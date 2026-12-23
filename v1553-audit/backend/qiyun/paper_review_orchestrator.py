@@ -17,6 +17,7 @@ from typing import Mapping, Protocol
 from numbers import Real
 
 from .paper_order_admission import PaperOrderAdmissionService, PaperRiskAuthorization
+from .models import AuthorizationStage
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,8 @@ class PaperReviewOrderOrchestrator:
 
     @staticmethod
     def _required_review(cycle) -> tuple[str, str]:
+        if getattr(cycle, "stage", None) != AuthorizationStage.PAPER:
+            raise PermissionError("统一订单编排器仅接受PAPER阶段的集成审查结果")
         if getattr(cycle, "status", None) != "READY_FOR_HUMAN_REVIEW":
             raise PermissionError("集成审查未达到READY_FOR_HUMAN_REVIEW")
         review = getattr(cycle, "review", None)
@@ -90,8 +93,13 @@ class PaperReviewOrderOrchestrator:
             raise PermissionError("研究审查层不得授予券商权限")
         checks = dict(getattr(review, "checks", ()))
         from .pretrade_gate import REQUIRED_CHECKS, CheckStatus
-        if any(checks.get(name) != CheckStatus.PASS.value for name in REQUIRED_CHECKS):
-            raise PermissionError("预交易审查必需检查项未全部通过")
+        for name in REQUIRED_CHECKS:
+            status = checks.get(name)
+            if status == CheckStatus.PASS.value:
+                continue
+            if name in {"central_risk_budget", "exposure_ledgers"} and status == CheckStatus.DEFERRED.value:
+                continue
+            raise PermissionError("预交易审查必需检查项未通过或未获允许的PAPER延后核验：" + name)
         blockers = tuple(getattr(review, "blockers", ()))
         if blockers or tuple(getattr(cycle, "blockers", ())):
             raise PermissionError("集成审查仍存在阻断项")
