@@ -34,7 +34,7 @@ jobs:
       - name: Install project and optional A-share market-data dependencies
         working-directory: v1553-audit
         run: |
-          python -m pip install --upgrade pip build pip-audit
+          python -m pip install --upgrade pip setuptools>=84.1.0 build pip-audit
           python -m pip install -e ".[market-data]"
 
       - name: Verify dependency consistency
