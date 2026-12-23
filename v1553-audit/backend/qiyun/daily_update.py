@@ -229,6 +229,7 @@ def build_daily_update_run_key(
         "start": request.start.isoformat(),
         "end": request.end.isoformat(),
         "adjustment_basis": request.adjustment_basis,
+        "schema_sha256": OHLCV_SCHEMA_SHA256,
         "expected_sessions": sessions,
         "provider_priority": provider_ids,
         "market_store": market_store.path,
