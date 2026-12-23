@@ -19,6 +19,7 @@ _STATES = {
     "APPROVED", "RELEASE_CANDIDATE", "SUSPENDED", "RETIRED",
 }
 _HASH_LEN = 64
+_MULTIPLE_TESTING_METHOD_VERSION = "cscv-pbo-v1"
 # Only licenses explicitly approved for derivative implementation may pass this gate.
 # Research access or public availability alone never grants code-reuse permission.
 _IMPLEMENTATION_LICENSES = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"}
@@ -259,7 +260,8 @@ class AlgorithmResearchRegistry:
             raise PermissionError("未配置可信的独立证据验证器，禁止进入VALIDATED")
         checks_digest = sha256(_canonical(dict(checks)).encode("utf-8")).hexdigest()
         required_manifest = {"candidate_id", "experiment_id", "code_sha256",
-                             "dataset_sha256", "config_sha256", "report_sha256", "checks_sha256"}
+                             "dataset_sha256", "config_sha256", "report_sha256", "checks_sha256",
+                             "multiple_testing_report_sha256", "multiple_testing_method_version"}
         if not isinstance(evidence_manifest, Mapping) or set(evidence_manifest) != required_manifest:
             raise ValueError("evidence_manifest字段必须完整且精确")
         manifest = {
@@ -270,7 +272,15 @@ class AlgorithmResearchRegistry:
             "config_sha256": _hash(evidence_manifest["config_sha256"], "manifest.config_sha256"),
             "report_sha256": _hash(evidence_manifest["report_sha256"], "manifest.report_sha256"),
             "checks_sha256": _hash(evidence_manifest["checks_sha256"], "manifest.checks_sha256"),
+            "multiple_testing_report_sha256": _hash(
+                evidence_manifest["multiple_testing_report_sha256"],
+                "manifest.multiple_testing_report_sha256"),
+            "multiple_testing_method_version": _text(
+                evidence_manifest["multiple_testing_method_version"],
+                "manifest.multiple_testing_method_version", 64),
         }
+        if manifest["multiple_testing_method_version"] != _MULTIPLE_TESTING_METHOD_VERSION:
+            raise ValueError("多重检验证据方法版本不受支持")
         if manifest["checks_sha256"] != checks_digest:
             raise ValueError("证据清单未绑定本次完整验证门槛结果")
         if manifest["candidate_id"] != cid or manifest["report_sha256"] != report:
