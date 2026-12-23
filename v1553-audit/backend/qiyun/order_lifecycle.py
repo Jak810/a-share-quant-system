@@ -532,6 +532,104 @@ class OrderLifecycleLedger:
             conn.commit()
             return self._record(conn.execute("SELECT * FROM lifecycle_orders WHERE order_id=?", (oid,)).fetchone())
 
+    def audit_authoritative_reports(self, account_id: str) -> dict:
+        """Cross-check immutable terminal-report rows against their append-only events.
+
+        This checks local persistence integrity, not the external truth of a
+        broker key registry or the cryptographic validity of a historical report.
+        """
+        aid = _id(account_id, "account_id")
+        differences = []
+        with self._session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM lifecycle_authoritative_reports WHERE account_id=? ORDER BY created_at,report_id",
+                (aid,),
+            ).fetchall()
+            for row in rows:
+                expected_id = sha256((
+                    row["source_id"] + "|" + row["account_id"] + "|" +
+                    row["order_id"] + "|" + str(row["source_sequence"]) + "|" +
+                    row["payload_sha256"]
+                ).encode()).hexdigest()
+                if row["report_id"] != expected_id:
+                    differences.append("终态报告身份摘要不匹配:" + row["report_id"])
+                if row["signed_envelope"] is not None:
+                    raw = row["signed_envelope"]
+                    if (not isinstance(raw, bytes) or not raw
+                            or row["envelope_sha256"] != sha256(raw).hexdigest()):
+                        differences.append("终态报告原始签名信封摘要不匹配:" + row["report_id"])
+                    try:
+                        verified_at = datetime.fromisoformat(
+                            row["broker_verified_at"].replace("Z", "+00:00"))
+                        receipt_valid = (
+                            isinstance(row["broker_key_id"], str)
+                            and bool(row["broker_key_id"].strip())
+                            and isinstance(row["trust_registry_version"], int)
+                            and not isinstance(row["trust_registry_version"], bool)
+                            and row["trust_registry_version"] > 0
+                            and verified_at.tzinfo is not None
+                            and verified_at.utcoffset() is not None
+                        )
+                    except (AttributeError, TypeError, ValueError):
+                        receipt_valid = False
+                    if not receipt_valid:
+                        differences.append("终态报告券商验签收据缺失或无效:" + row["report_id"])
+                elif any(row[field] is not None for field in (
+                        "envelope_sha256", "broker_key_id",
+                        "trust_registry_version", "broker_verified_at")):
+                    differences.append("无原始信封却存在终态验签收据:" + row["report_id"])
+
+                event = conn.execute(
+                    """SELECT payload FROM lifecycle_events
+                       WHERE account_id=? AND event_type='AUTHORITATIVE_TERMINAL_CONFIRMED'
+                         AND event_key=? ORDER BY event_id DESC LIMIT 1""",
+                    (aid, row["report_id"]),
+                ).fetchone()
+                if event is None:
+                    differences.append("终态报告缺少不可变确认事件:" + row["report_id"])
+                else:
+                    try:
+                        payload = json.loads(event["payload"])
+                        expected = {
+                            "status": row["status"],
+                            "source_id": row["source_id"],
+                            "source_sequence": row["source_sequence"],
+                            "cumulative_filled_quantity": row["cumulative_filled_quantity"],
+                            "report_sha256": row["payload_sha256"],
+                            "envelope_sha256": row["envelope_sha256"],
+                            "broker_key_id": row["broker_key_id"],
+                            "trust_registry_version": row["trust_registry_version"],
+                            "broker_verified_at": row["broker_verified_at"],
+                        }
+                        if any(payload.get(key) != value for key, value in expected.items()):
+                            differences.append("终态报告与不可变事件证据不一致:" + row["report_id"])
+                    except (TypeError, ValueError):
+                        differences.append("终态报告不可变事件格式无效:" + row["report_id"])
+
+            locked = False
+            if differences:
+                conn.execute("BEGIN IMMEDIATE")
+                reason = "终态报告持久化证据审计不一致"
+                conn.execute(
+                    """INSERT INTO reconciliation_locks(account_id,locked,reason)
+                       VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET
+                       locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP""",
+                    (aid, reason),
+                )
+                event_key = sha256((aid + "|" + "|".join(differences)).encode()).hexdigest()
+                self._event(conn, "", aid, "AUTHORITATIVE_REPORT_AUDIT_MISMATCH",
+                            event_key, {"differences": differences})
+                conn.commit()
+                locked = True
+            else:
+                lock = conn.execute(
+                    "SELECT locked FROM reconciliation_locks WHERE account_id=?", (aid,)
+                ).fetchone()
+                locked = bool(lock and lock["locked"])
+        return {"status": "MISMATCH" if differences else "PASS",
+                "locked": locked, "differences": differences,
+                "reports_checked": len(rows)}
+
     def list_events(self, order_id: str) -> tuple[dict, ...]:
         oid = _id(order_id, "order_id")
         with self._session() as conn:
