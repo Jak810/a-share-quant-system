@@ -909,6 +909,57 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
             ).fetchone()[0], 1)
 
+    def test_verified_late_fill_after_cancel_reholds_uncommitted_risk_budget(self):
+        from qiyun.order_lifecycle import OrderLifecycleLedger
+
+        terminal = OrderLifecycleLedger(
+            self.db,
+            authoritative_report_verifier=AcceptTestTerminalReport(),
+            clock=lambda: datetime.now(timezone.utc).timestamp(),
+        )
+        terminal.apply_authoritative_terminal_report(
+            self.order.order_id,
+            source_id="test-order-status-source",
+            source_sequence=1,
+            status="CANCELLED",
+            cumulative_filled_quantity=0,
+            as_of=datetime.now(timezone.utc).isoformat(),
+            nonce="late-fill-terminal-nonce",
+            signature="test-terminal-signature",
+        )
+        # The authenticated fill is preserved in quarantine, not silently
+        # booked against a terminal cancel. Its released uncommitted reserve
+        # must nevertheless be re-held while the account is frozen.
+        with self.assertRaisesRegex(RuntimeError, "已重新冻结未占用风险预算"):
+            self.post(fill_id="verified-late-fill-after-cancel")
+
+        order = self.c.orders.get_order(self.order.order_id)
+        reservation = self.c.budget.get_reservation(self.res.reservation_id)
+        self.assertEqual(order.status, "CANCELLED")
+        self.assertEqual(order.filled_quantity, 0)
+        self.assertEqual(reservation.status, "UNKNOWN")
+        self.assertEqual(reservation.remaining, Decimal("250"))
+        self.assertEqual(reservation.committed, Decimal("0"))
+        for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "s1")):
+            self.assertEqual(
+                self.c.budget.get_state("acct", scope, key).reserved,
+                Decimal("250"),
+            )
+        self.assertEqual(self.c.accounting.snapshot("acct").positions, {})
+        with self.c._session() as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM execution_report_quarantine WHERE fill_id=?",
+                ("verified-late-fill-after-cancel",),
+            ).fetchone()[0], 1)
+            self.assertEqual(db.execute(
+                "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+            ).fetchone()[0], 1)
+            event = db.execute(
+                "SELECT payload FROM budget_events WHERE event_type='LATE_FILL_QUARANTINE_RISK_REHELD'"
+            ).fetchone()
+            self.assertIsNotNone(event)
+            self.assertEqual(json.loads(event[0])["reheld_uncommitted_risk"], "250")
+
     def test_fill_sequence_is_fenced_by_newer_terminal_report(self):
         with self.c._session() as db:
             db.execute(
