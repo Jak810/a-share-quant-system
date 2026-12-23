@@ -91,3 +91,10 @@ The experiment adapter now binds artifact hashes to the registered strategy code
 Eight focused tests cover retry, concurrency, missing mirror, conflicting replay and evidence binding. On exact source head `a19c58f021265beddac1fe40d84257a13d9ddb4a`, push and PR security/acceptance both passed **892 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed. No known dependency vulnerabilities were reported.
 
 Mandatory runner integration, independent completeness audit, governed signing keys and multi-host HA/fencing remain production blockers. Research admission still does not authorize strategy execution.
+
+
+## Research runner wrapper — verified source head ebdaf67
+
+Added an opt-in `run_experiment` wrapper that records a successful result before returning, records a failed outcome before re-raising an experiment exception, and rejects non-mapping results after recording failure. It stores exception type and a digest rather than raw exception text. This does not prove all existing runner/search paths use the wrapper, and abrupt process termination before completion is not yet captured as ABANDONED.
+
+Exact-head verification: push and PR security/acceptance both passed **895 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed. No known dependency vulnerabilities were reported. Mandatory runner migration, durable start-event capture, independent inventory audit, signer governance and HA/fencing remain production blockers.
