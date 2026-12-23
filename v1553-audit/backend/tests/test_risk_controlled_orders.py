@@ -410,6 +410,23 @@ class RiskControlledOrderTests(unittest.TestCase):
                     if exists else None)
         self.assertTrue(lock is None or lock["locked"] == 0)
 
+    def test_reconciliation_lock_is_always_present_and_blocks_new_order_creation(self):
+        with self.coordinator._session() as ctx:
+            table = ctx.db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='reconciliation_locks'"
+            ).fetchone()
+            self.assertIsNotNone(table)
+            ctx.db.execute(
+                "INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES('acct',1,'audit mismatch')"
+            )
+        with self.assertRaisesRegex(PermissionError, "对账锁定状态"):
+            self.create(snapshot=make_snapshot(nonce="reconciliation-locked-order"),
+                        reservation_idempotency_key="reconciliation-locked-reserve",
+                        client_order_id="reconciliation-locked-client")
+        self.assertEqual(self.budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
+        with self.budget._session() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM lifecycle_orders").fetchone()[0], 0)
+
     def test_risk_control_lock_blocks_new_order_creation(self):
         with self.coordinator._session() as ctx:
             ctx.db.execute("INSERT INTO risk_control_locks(account_id,locked,reason) VALUES('acct',1,'test risk breach')")
