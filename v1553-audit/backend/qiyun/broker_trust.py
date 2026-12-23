@@ -65,8 +65,10 @@ def canonical_json_bytes(value) -> bytes:
 
 
 def _timestamp(value, field):
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{field} must be an ISO-8601 timestamp")
+    if (not isinstance(value, str) or not value
+            or value != value.strip()
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{field} must be a canonical ISO-8601 timestamp")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
@@ -78,8 +80,10 @@ def _timestamp(value, field):
 
 def _required_text(envelope, field, limit=256):
     value = envelope.get(field)
-    if not isinstance(value, str) or not value.strip() or len(value) > limit:
-        raise ValueError(f"invalid envelope field: {field}")
+    if (not isinstance(value, str) or not value
+            or value != value.strip() or len(value) > limit
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"invalid or non-canonical envelope field: {field}")
     return value
 
 
