@@ -447,7 +447,8 @@ class GlobalResearchTests(unittest.TestCase):
             'config_sha256': __import__('hashlib').sha256(b'{"x":4}').hexdigest(),
             'dataset_cutoff': kw['dataset'].cutoff.isoformat(), 'seed': kw['seed'],
             'metrics': {'observations': 200, 'fold_count': 4, 'oos_sharpe': 0.4, 'max_drawdown': 0.1, 'total_return': 0.08, 'turnover': 0.2, 'cost_bps': 6.0}},
-            now=NOW + timedelta(seconds=2))
+            now=NOW + timedelta(seconds=2),
+            worker_liveness_verifier=lambda worker_id, lease_token: False)
         self.assertEqual(result.job_id, 'job-reclaim')
         self.assertEqual(result.status, 'SUCCEEDED')
         events = self.queue.events('job-reclaim')
@@ -458,7 +459,7 @@ class GlobalResearchTests(unittest.TestCase):
             __import__('hashlib').sha256(b'dead-worker-token').hexdigest())
         self.assertEqual(reclaimed['payload']['previous_research_experiment_id'],
             __import__('hashlib').sha256(b'job-reclaim|dead-worker-token').hexdigest())
-        self.assertTrue(reclaimed['payload']['previous_attempt_fenced'])
+        self.assertTrue(reclaimed['payload']['previous_attempt_commit_fenced'])
         self.assertEqual(len(reclaimed['payload']['lease_token_sha256']), 64)
 
     def test_expired_lease_fences_stale_worker_even_when_worker_id_is_reused(self):
@@ -480,30 +481,47 @@ class GlobalResearchTests(unittest.TestCase):
             # reclaims the expired job before the original invocation returns.
             recovered.append(self.queue.run_one(worker_id='shared-worker', runner=valid_result,
                 now=NOW + timedelta(seconds=6), lease_seconds=30,
-                experiment_recorder=recorder))
+                experiment_recorder=recorder,
+                worker_liveness_verifier=lambda old_worker, old_token: True))
             return valid_result(**kw)
 
-        with self.assertRaisesRegex(RuntimeError, "租约状态冲突"):
-            self.queue.run_one(worker_id='shared-worker', runner=stale_runner,
-                now=NOW, lease_seconds=5, experiment_recorder=recorder)
+        final = self.queue.run_one(worker_id='shared-worker', runner=stale_runner,
+            now=NOW, lease_seconds=5, experiment_recorder=recorder)
 
-        final = self.queue.get('job-fenced')
-        self.assertEqual(len(recovered), 1)
-        self.assertEqual(recovered[0].status, 'SUCCEEDED')
         self.assertEqual(final.status, 'SUCCEEDED')
-        self.assertEqual(final.result['metrics']['oos_sharpe'], 0.45)
-        # Both actual lease attempts are independent trials in the family-wide
-        # multiple-testing inventory, even though the stale queue result is fenced.
-        self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 2)
-        queue_events = self.queue.events('job-fenced')
-        reclaimed = next(event for event in queue_events if event["action"] == "LEASE_RECLAIMED")
-        previous_experiment_id = reclaimed["payload"]["previous_research_experiment_id"]
-        self.assertEqual(len(previous_experiment_id), 64)
-        previous_start = recorder.get_start_event(previous_experiment_id)
-        self.assertEqual(previous_start["payload"]["execution_context"]["queue_job_id"], "job-fenced")
-        self.assertEqual(previous_start["payload"]["execution_context"]["worker_id"], "shared-worker")
-        actions = [event['action'] for event in queue_events]
-        self.assertEqual(actions, ['ENQUEUED', 'CLAIMED', 'LEASE_RECLAIMED', 'SUCCEEDED'])
+        self.assertEqual(len(recovered), 1)
+        self.assertIsNone(recovered[0])  # old worker is still live: no reclaim
+        self.assertEqual(self.queue.get('job-fenced').status, 'SUCCEEDED')
+        self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 1)
+        actions = [event['action'] for event in self.queue.events('job-fenced')]
+        self.assertEqual(actions, ['ENQUEUED', 'CLAIMED', 'SUCCEEDED'])
+
+    def test_expired_lease_without_liveness_authority_is_not_reclaimed(self):
+        self.queue.enqueue(job_id='job-no-authority', candidate_id='alg-no-authority',
+            dataset=self.manifest(), config={'x': 1}, seed=1, created_at=NOW)
+        with self.queue._db() as db:
+            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id='possibly-live',lease_until=?,lease_token=? WHERE job_id=?",
+                ((NOW - timedelta(seconds=1)).isoformat(), "opaque-token", "job-no-authority"))
+        called = []
+        result = self.queue.run_one(worker_id='replacement', runner=lambda **_: called.append(True) or {},
+            now=NOW, require_experiment_recorder=False)
+        self.assertIsNone(result)
+        self.assertEqual(called, [])
+        self.assertEqual(self.queue.get('job-no-authority').status, 'RUNNING')
+
+    def test_expired_lease_liveness_verifier_must_return_literal_false(self):
+        self.queue.enqueue(job_id='job-live', candidate_id='alg-live',
+            dataset=self.manifest(), config={'x': 1}, seed=1, created_at=NOW)
+        with self.queue._db() as db:
+            db.execute("UPDATE research_jobs SET status='RUNNING',worker_id='live-worker',lease_until=?,lease_token=? WHERE job_id=?",
+                ((NOW - timedelta(seconds=1)).isoformat(), "live-token", "job-live"))
+        called = []
+        result = self.queue.run_one(worker_id='replacement', runner=lambda **_: called.append(True) or {},
+            now=NOW, require_experiment_recorder=False,
+            worker_liveness_verifier=lambda worker, token: None)
+        self.assertIsNone(result)
+        self.assertEqual(called, [])
+        self.assertEqual(self.queue.get('job-live').status, 'RUNNING')
 
     def test_dataset_licenses_requiring_legal_review_are_blocked(self):
         for license_id in ("CC-BY-SA-4.0", "CC-BY-NC-4.0"):
