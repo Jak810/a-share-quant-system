@@ -12,7 +12,7 @@ from qiyun.reconciliation_security import SQLiteDurableNonceStore
 from qiyun.reconciliation_importer import (
     ReconciliationAuthorizationEnvelope, ReconciliationImportScope,
 )
-from qiyun.reconciliation_recovery_plan import prepare_recovery_plan
+from qiyun.reconciliation_recovery_plan import prepare_recovery_plan, _json_safe
 
 
 NOW = datetime(2026, 12, 23, 10, 0, 30, tzinfo=timezone.utc)
@@ -279,6 +279,14 @@ class RecoveryPlanTests(unittest.TestCase):
         self.assertEqual(replay.authorization_nonce_state, "CONSUMED")
         self.assertTrue(any("nonce状态" in item for item in replay.blockers))
         self.assertFalse(replay.executable)
+
+    def test_ledger_value_canonicalization_rejects_nonfinite_and_unknown_values(self):
+        with self.assertRaises(ValueError):
+            _json_safe(float("nan"))
+        with self.assertRaises(ValueError):
+            _json_safe(float("inf"))
+        with self.assertRaises(TypeError):
+            _json_safe(object())
 
     def test_unknown_quarantine_id_is_not_guessed(self):
         with self.assertRaises(KeyError):
