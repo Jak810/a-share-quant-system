@@ -260,7 +260,8 @@ class ReconciliationEngine:
     def _local_ledger_snapshot(db: sqlite3.Connection, account_id: str) -> tuple[dict, str]:
         """Deterministic account-scoped PAPER ledger snapshot; caller must hold transaction."""
         required = {"accounting_accounts","accounting_lots","accounting_fills","accounting_events",
-                    "lifecycle_orders","lifecycle_fills","lifecycle_authoritative_reports",
+                    "lifecycle_orders","lifecycle_fills","lifecycle_events",
+                    "lifecycle_authoritative_reports","fill_snapshot_nonces",
                     "reconciliation_locks","budget_limits","reservations","fills",
                     "budget_releases","budget_events","unified_fill_commits","fill_portfolio_risk_evidence",
                     "execution_report_evidence","execution_report_quarantine","risk_control_locks","risk_control_events"}
@@ -278,6 +279,7 @@ class ReconciliationEngine:
             "accounting_events":("SELECT * FROM accounting_events WHERE account_id=? ORDER BY event_id",(account_id,)),
             "lifecycle_orders":("SELECT * FROM lifecycle_orders WHERE account_id=? ORDER BY order_id",(account_id,)),
             "lifecycle_fills":("SELECT * FROM lifecycle_fills WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id",(account_id,)),
+            "lifecycle_events":("SELECT * FROM lifecycle_events WHERE account_id=? ORDER BY event_id",(account_id,)),
             "lifecycle_authoritative_reports":("SELECT * FROM lifecycle_authoritative_reports WHERE account_id=? ORDER BY report_id",(account_id,)),
             "reconciliation_locks":("SELECT * FROM reconciliation_locks WHERE account_id=?",(account_id,)),
             "budget_limits":("SELECT * FROM budget_limits WHERE account_id=? ORDER BY scope,scope_key",(account_id,)),
@@ -288,6 +290,7 @@ class ReconciliationEngine:
             "unified_fill_commits":("SELECT * FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id",(account_id,)),
             "fill_portfolio_risk_evidence":("SELECT * FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id",(account_id,)),
             "execution_report_evidence":("SELECT * FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id",(account_id,)),
+            "fill_snapshot_nonces":("SELECT * FROM fill_snapshot_nonces WHERE account_id=? ORDER BY nonce",(account_id,)),
             "execution_report_quarantine":("SELECT * FROM execution_report_quarantine WHERE account_id=? ORDER BY quarantine_id",(account_id,)),
             "risk_control_locks":("SELECT * FROM risk_control_locks WHERE account_id=?",(account_id,)),
             "risk_control_events":("SELECT * FROM risk_control_events WHERE account_id=? ORDER BY event_id",(account_id,)),
