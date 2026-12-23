@@ -63,8 +63,25 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
             context={"worker_id": "worker-a", "lease_token_sha256": H},
         ))
         self.assertEqual(len(self.registry.list_active_runs("family-a")), 1)
+        with sqlite3.connect(self.db) as db:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "completion event"):
+                db.execute(
+                    "UPDATE experiment_active_runs SET active=0 WHERE experiment_id=?",
+                    ("active-trial",),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "history is retained"):
+                db.execute(
+                    "DELETE FROM experiment_active_runs WHERE experiment_id=?",
+                    ("active-trial",),
+                )
         with self.assertRaisesRegex(PermissionError, "活跃运行"):
             self.registry.seal("family-a", now=NOW + timedelta(minutes=1))
+        with self.assertRaisesRegex(PermissionError, "开始时间"):
+            self.registry.complete_run(entry(
+                "active-trial", outcome="SUCCEEDED",
+                started_at=NOW + timedelta(seconds=1),
+                finished_at=NOW + timedelta(seconds=3),
+            ))
         self.registry.complete_run(entry(
             "active-trial", outcome="SUCCEEDED",
             started_at=NOW, finished_at=NOW + timedelta(seconds=2),
@@ -73,6 +90,10 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
         self.assertEqual(
             [event["action"] for event in self.registry.run_events("active-trial")],
             ["STARTED", "COMPLETED"],
+        )
+        self.assertEqual(
+            self.registry.run_events("active-trial")[-1]["context"],
+            {"lease_token_sha256": H, "worker_id": "worker-a"},
         )
         self.assertEqual(
             self.registry.seal("family-a", now=NOW + timedelta(minutes=2)).experiment_count,
