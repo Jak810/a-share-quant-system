@@ -23,3 +23,14 @@ The public strategy-ranking API now rejects the legacy caller-supplied `family_c
 At this exact head, Push and PR security/acceptance both passed **865 backend tests**; Push and PR archive validation both passed. Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel verification passed.
 
 Residual limitation: cryptographic verification authenticates the signer and signed claim; it does not independently prove that the signer actually enumerated every experiment. A production-grade append-only experiment registry, independently audited inventory generation and signer trust lifecycle remain outstanding. Research admission is not a broker or production execution grant. PAPER/reference only; live trading remains disabled.
+
+
+## Admission-time family proof revalidation — 2026-12-23
+
+Source head: `4fa37be10d3ae75e9d445005b37924be48d310d8`.
+
+Research admission now requires the signed family attestation and candidate set again. It re-verifies the signature and expiry, confirms that the exact candidate revision is present exactly once, recomputes the full-family ranking using the supplied gates, and rejects any ranking object that does not exactly match the recomputed result. This prevents a forged `RankedCandidate` object from bypassing the signed ranking path at admission.
+
+Push and PR security/acceptance both passed **865 backend tests**; Push and PR archive validation both passed. Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel verification passed.
+
+The independent signer and complete-inventory generation remain trust assumptions requiring a production append-only experiment registry and independent audit. This change does not confer execution rights.
