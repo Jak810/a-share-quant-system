@@ -1,0 +1,64 @@
+# V1.55.3 Consolidated Acceptance Report
+
+**Report date:** 2026-12-23  
+**Repository:** `Jak810/a-share-quant-system`  
+**Review branch:** `release/v1.55.3`  
+**Code acceptance commit:** `dbb085e8c96c6985a8eddcb43dfa2805bfec2bfa`  
+**Delivery status:** PAPER/reference candidate; production release blocked.
+
+## 1. Executive result
+
+The reviewed code passed the consolidated GitHub Actions acceptance at the code commit above. This is not a production deployment or broker-sandbox acceptance. The system remains PAPER-only, and the live trading gate must remain closed.
+
+## 2. Acceptance matrix
+
+| Area | Result | Evidence / remaining boundary |
+|---|---|---|
+| Atomic cash, position, budget and order posting | PASS — single-host reference | Unified fill coordinator uses one SQLite transaction; rollback, process-crash, replay, multiprocess and partial-fill tests pass. Not a distributed transaction. |
+| Dual-person approval | PASS — PAPER/research contracts | PAPER review requires independently verified human approval; research admission requires distinct research and risk approvers, signed scope, expiry and one-time nonce. Production identity/KMS is not supplied. |
+| Exception containment and reconciliation | PARTIAL | UNKNOWN, cancel/fill races and late fills are quarantined, risk re-held and account-locked. The missing-fill importer remains disabled; no operational recovery coordinator can book a quarantined fill and then safely clear the lock. |
+| Dataset quality | PASS — evidence contract | Checks duplicate rows, missing required fields, invalid OHLCV, timestamp regressions, future-available data, security coverage, source lineage, point-in-time corporate actions and trading calendar. Evidence must be populated by a trusted ingestion/validation process. |
+| Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
+| Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
+| Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
+| Consolidated tests / compile / package | PASS | 774 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
+| Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
+| Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
+
+## 3. Verified CI evidence
+
+- Archive validation run: [#51341512499](https://github.com/Jak810/a-share-quant-system/actions/runs/51341512499) — SUCCESS.
+- Security and acceptance run: [#51341512585](https://github.com/Jak810/a-share-quant-system/actions/runs/51341512585) — SUCCESS.
+- Backend tests: **774 passed**.
+- Python compilation: SUCCESS.
+- Dependency consistency: SUCCESS.
+- Dependency vulnerability scan: **No known vulnerabilities found**.
+- Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`, 67 entries; test-only helpers excluded.
+
+The report-only documentation commit that follows the code acceptance commit triggers the same branch workflows again. Its final CI status must be checked separately; the results above are tied to the exact code acceptance commit shown at the top.
+
+## 4. Order and recovery scenarios covered by PAPER tests
+
+The test suite includes:
+- Atomic multi-ledger fill posting and rollback when cash/evidence writes fail.
+- Exactly-once fill replay and conflicting payload rejection.
+- Partial fills, cancel-pending partial fills and reservation remainder handling.
+- UNKNOWN-order budget freeze and prevention of accidental budget release.
+- Late fill after cancellation: quarantine, account lock and risk re-hold.
+- Concurrent fill/cancel and terminal-report races.
+- Simulated process crash mid-transaction and all-ledger rollback/recovery.
+- Independent reconciliation, stale/duplicate/out-of-order report rejection and two-person unlock gates.
+
+These are deterministic local/PAPER tests with injected verifiers and synthetic evidence. They do not prove production broker interoperability.
+
+## 5. Production blockers — release must remain closed
+
+1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
+2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
+3. Provide multi-host transaction serialization/fencing, HA database, failover and crash-recovery acceptance. SQLite remains single-host reference only.
+4. Select a domestic broker and provide its approved sandbox endpoint, API contract, test account and credentials through an approved secret channel. Then run reconnect, duplicate callback, delayed fill, partial fill, cancel/fill race, order rejection and full cash/position reconciliation tests against that sandbox.
+5. Validate an approved domestic production market-data source, entitlements/licensing, freshness, corporate-action adjustments, PIT history and outage behavior.
+6. Perform independent production readiness review and explicit human release approval.
+
+**No broker orders, production credentials, production deployment, automatic strategy promotion or live trading were enabled by this work.**
