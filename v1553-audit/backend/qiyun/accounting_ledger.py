@@ -12,6 +12,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import sqlite3
 
@@ -29,8 +30,9 @@ def _dec(value: object, name: str, *, positive: bool = False, nonnegative: bool 
 
 
 def _identifier(value: object, name: str) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 128:
-        raise ValueError(f"{name}不能为空且长度不得超过128")
+    if (not isinstance(value, str) or not value.strip() or len(value.strip()) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{name}不能为空、不得含控制字符且长度不得超过128")
     return value.strip()
 
 
@@ -48,8 +50,15 @@ class PersistentPaperAccountingLedger:
 
     def __init__(self, database: str | Path, *, timeout: float = 10.0):
         self.database = str(database)
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
-            raise ValueError("timeout必须为正数")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise ValueError("timeout必须为有限正数且不超过300秒")
+        try:
+            timeout_value = float(timeout)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("timeout必须为有限正数且不超过300秒") from None
+        if not math.isfinite(timeout_value) or not 0 < timeout_value <= 300:
+            raise ValueError("timeout必须为有限正数且不超过300秒")
+        self.timeout = timeout_value
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as db:
             db.executescript("""
@@ -81,11 +90,11 @@ class PersistentPaperAccountingLedger:
 
     @contextmanager
     def _session(self):
-        db = sqlite3.connect(self.database, timeout=10.0, isolation_level=None)
+        db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
-        db.execute("PRAGMA busy_timeout=10000")
+        db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
         try:
             yield db
         finally:
