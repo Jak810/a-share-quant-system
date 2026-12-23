@@ -107,7 +107,7 @@ class DailyUpdateTests(unittest.TestCase):
 
     def test_failed_daily_update_cannot_be_signed_as_dataset_provenance(self):
         failed = self.run_task([Provider("akshare",error=TimeoutError("offline"))],max_attempts=1)
-        with self.assertRaisesRegex(PermissionError,"只有成功"):
+        with self.assertRaisesRegex(PermissionError,"覆盖完整且持久化成功"):
             sign_daily_update_snapshot(
                 failed,run_store=self.runs,dataset_id="a-share-daily-bars",
                 signer_key_id="market-data-signer-v1",
