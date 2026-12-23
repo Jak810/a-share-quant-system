@@ -126,7 +126,7 @@ class AppendOnlyExperimentRegistry:
         db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
-        db.execute("PRAGMA busy_timeout=10000")
+        db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
         return db
 
     def register(self, entry: ExperimentInventoryEntry) -> str:
@@ -134,7 +134,7 @@ class AppendOnlyExperimentRegistry:
             raise ValueError("entry类型无效")
         payload = json.dumps(entry.canonical_record(), sort_keys=True, separators=(",", ":"), allow_nan=False)
         digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT OR IGNORE INTO experiment_families(family_id,state) VALUES(?, 'OPEN')",
                        (entry.family_id,))
