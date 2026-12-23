@@ -144,6 +144,14 @@ class RunnerQuiescenceAttestationTests(unittest.TestCase):
             issued_at=NOW-timedelta(minutes=10),
             expires_at=NOW-timedelta(minutes=1), signature="signature",
         )
+        with self.assertRaisesRegex(ValueError, "不得超过15分钟"):
+            RunnerQuiescenceAttestation(
+                family_id="family-q", inventory_sha256=H1, experiment_count=1,
+                runner_inventory_sha256=H2, barrier_id="barrier-long-lived",
+                active_run_count=0, signer_id="runner-controller",
+                issued_at=NOW-timedelta(minutes=1),
+                expires_at=NOW+timedelta(minutes=16), signature="signature",
+            )
         with self.assertRaisesRegex(PermissionError, "过期"):
             verify_runner_quiescence_attestation(
                 expired, family_id="family-q", inventory_sha256=H1,
