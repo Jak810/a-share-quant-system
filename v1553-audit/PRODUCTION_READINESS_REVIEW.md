@@ -514,3 +514,20 @@ At source head `c35ebb999eeeea62671f18aada7a615ee005bd37`, the immutable unified
 All four current-head workflows passed: push security/acceptance #51350639942, push archive validation #51350639928, PR security/acceptance #51350651252 and PR archive validation #51350651225. The complete backend suite passed **831 tests** in both security/acceptance workflows; compileall, pip check, pip-audit (no known vulnerabilities), production wheel build/content validation (67 entries) and archive validation passed.
 
 This strengthens internal PAPER accounting consistency only. It is not independent broker reconciliation and does not implement quarantined-fill recovery. The importer remains disabled; UNKNOWN reservations and quarantine remain locked.
+
+
+## Read-only quarantined-fill recovery planning — 2026-12-23
+
+At source head `be437adaf249272ccbcc184c801899e952aba088`, a fail-closed recovery planner was added. It opens the PAPER SQLite database read-only/query-only and creates a deterministic immutable plan; it never writes to a ledger or changes quarantine state.
+
+- The planner verifies the exact canonical execution-report payload against its stored SHA-256 digest and request scope, including account/order/source/execution ID/source sequence/cumulative quantity and the fill's quantity, instrument, side, price, fees and timezone-aware execution time.
+- The exact retained broker-signed envelope bytes and digest must pass an injected independent broker-evidence verifier. A full-account broker snapshot must pass an independent verifier and return a receipt bound to snapshot digest, broker source, key ID, trust-registry version and verification time.
+- Snapshot validation requires cash, positions, orders, open orders, fees, reservations and risk budgets, and checks freshness, account/source identity, stream namespace/id/epoch, unique positions and order cumulative fill consistency.
+- A read-only cross-ledger fingerprint covers accounting accounts/lots/fills, lifecycle orders/events, budget limits/events/reservations/releases/fills, execution evidence, quarantine/resolution records and risk-control locks/events.
+- The canonical dual-approval payload now includes `recovery_plan_digest`, bound to the quarantine evidence, original signed envelope, broker snapshot and verification receipt, ledger fingerprint and impact preview. The planner checks nonce replay state read-only and does not consume the nonce.
+- The immutable plan and preview are always non-executable. No fill is booked, no reservation is released, no resolution receipt is written, and no lock is cleared.
+- Thirteen regression tests cover complete synthetic evidence, missing/rejected verifiers, cross-account scope, tampering, incomplete/stale/duplicate snapshots, approval digest binding, nonce replay/non-consumption, immutable preview and read-only invariants.
+
+All four current-head workflows passed: push security/acceptance #51353007208, push archive validation #51353007027, PR security/acceptance #51353024996 and PR archive validation #51353025017. Both security/acceptance runs passed **844 backend tests**. Compileall, dependency consistency, pip-audit (no known vulnerabilities), production wheel build/content validation (68 entries) and archive validation passed.
+
+**Production boundary remains unchanged:** this is not a recovery coordinator. The importer remains disabled; UNKNOWN reservations and quarantined fills remain locked. Local SQLite trust/archive/nonce adapters do not provide production KMS/HSM, authenticated approver identities, WORM retention, multi-host fencing/HA or an atomic multi-ledger recovery commit. No live broker trust root or real broker snapshot was used.
