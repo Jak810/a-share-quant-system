@@ -87,3 +87,11 @@
 - 8项专项回归覆盖正常镜像、失败/放弃实验、镜像故障重试、冲突重放、8路并发重复提交、库存缺失、代码摘要绑定及元数据校验。
 - Push/PR安全验收均通过，完整后端测试 **892项通过**；Push/PR归档验证均通过。依赖一致性、pip-audit、compileall、生产wheel构建和wheel内容验证均通过。
 - 上游runner强制接入、独立库存完整性审计、签名密钥治理和多主机HA/fencing仍未关闭。
+
+
+## 2026-12-24 研究runner执行包装器验收
+
+- 源码验收头：`ebdaf67ff987f12bb304ac529f0f93a35f7de75a`。
+- 新增 `ResearchExperimentRecorder.run_experiment`：执行研究回调；成功时先写入成功实验记录再返回；异常时先写入FAILED记录再重新抛出原始异常；非映射结果记为FAILED并拒绝。失败证据仅保存异常类型和SHA-256摘要，不保存原始异常文本。
+- Push/PR安全验收均通过，完整后端测试 **895项通过**；Push/PR归档验证均通过。依赖一致性、pip-audit、compileall、生产wheel构建和wheel内容验证均通过。
+- 该包装器是可选入口，尚不能证明所有现有runner/搜索分支都已迁移；进程崩溃/断电发生在完成记录之前时，尚不能自动记为ABANDONED。强制runner迁移、持久化开始事件、独立库存审计、签名密钥治理和HA/fencing仍未关闭。
