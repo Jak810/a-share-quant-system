@@ -29,6 +29,25 @@ def _canonical(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
+
+class EvidenceVerifier(Protocol):
+    """Independent broker-source verifier required by reconciliation.
+
+    Implementations must authenticate the source identity, enforce the
+    account/source/report scope, validate the signed canonical report, and
+    consult current key trust/revocation state on every call. Production
+    implementations must use independently governed asymmetric keys; the
+    repository's HMAC fixture is test-only.
+    """
+
+    def verify(
+        self, *, source_id: str, account_id: str, report_type: str,
+        as_of: str, sequence: int, payload: Mapping[str, object],
+        signature: str,
+    ) -> bool:
+        """Return literal True only for a currently trusted, correctly signed report."""
+
+
 class ApprovalVerifier(Protocol):
     """Verifies independently authenticated human approval assertions."""
     def verify(self, *, approver_id: str, message: bytes, signature: str) -> bool: ...
