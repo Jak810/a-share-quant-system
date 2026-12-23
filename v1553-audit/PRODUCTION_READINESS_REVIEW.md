@@ -139,7 +139,7 @@ The append-only family registry now exposes an integrity-checked `is_sealed` che
 
 Exact source head `4d9e248375d9f9ee8e654741f52c7a96211f741e`: PR security/acceptance passed **908 backend tests**; PR archive validation and push archive validation passed. Push security/acceptance is completing.
 
-The guard is not an atomic barrier spanning the two SQLite databases. A caller-managed quiescence barrier is still required to prevent a concurrent seal/start race; this remains a production blocker.
+The guard was superseded by the same-database active-run/seal transaction described in the later readiness section. Cross-database atomicity and universal runner migration remain production blockers.
 
 ## Atomic experiment active-run/seal coordination — 2026-12-24
 
@@ -150,3 +150,11 @@ The recorder acquires the inventory slot before writing its separate algorithm-r
 Exact source head `f9f08b95e18300a4a2975ee76f661a81dd9e55f2`: PR security/acceptance passed **915 backend tests**; PR archive validation passed; push archive validation passed. Push security/acceptance is completing.
 
 This prevents the local family-seal race for recorder-integrated trials but does not provide cross-database atomicity between algorithm and inventory registries. External liveness authority, universal runner migration, independent completeness audit, signer/key governance and multi-host HA/fencing remain blockers.
+
+## Active-run schema migration verification — 2026-12-24
+
+A regression test now opens a database containing the pre-`active`-column active-run table, verifies automatic schema migration, then successfully starts/completes a run and reads its append-only lifecycle events.
+
+Exact source head `a332e7acc3dab33f86cd438d682a979f9787e050`: push and PR security/acceptance both passed **916 backend tests**; push and PR archive validation both passed. Compileall, dependency consistency, pip-audit and production wheel checks passed.
+
+The earlier preflight-only sealed-family guard is superseded by the same-database active-run/seal transaction for recorder-integrated trials. Cross-database atomicity and migration of every upstream runner remain unresolved.
