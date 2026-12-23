@@ -274,3 +274,14 @@ The queue no longer reclaims an expired RUNNING lease solely because its deadlin
 Exact source head `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`: push and PR security/acceptance passed **954 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel verification passed.
 
 This is still dependent on a deployment-supplied trusted liveness authority. The repository does not implement cross-host process termination, durable distributed fencing or HA. Exactly-once execution and production-grade multi-host recovery are not claimed. PR remains Draft/Open/unmerged; live trading and reconciliation importer remain disabled.
+
+
+## 2026-12-24 — Final queue test correction and exact-head revalidation
+
+Latest tested branch head: `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`.
+
+- Corrected two legacy queue tests to configure explicit untracked compatibility mode on the queue instance, rather than passing a constructor option to `run_one`. Runtime default remains recorder-required and fail-closed.
+- Exact-head push and PR security/acceptance both passed **954 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+- Runner quiescence proof and family attestation changes remain included: independent signed zero-active-run barrier, exact sealed inventory binding, 15-minute maximum validity, and barrier digest bound into the family signature.
+
+This is a test-fixture correction plus exact-head revalidation; it does not relax the queue's default recorder requirement or any production safety boundary.
