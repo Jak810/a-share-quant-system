@@ -122,6 +122,14 @@ def verify_broker_execution_evidence(
     return sha256(evidence).hexdigest()
 
 
+def _canonical_text(value: object, field: str, *, limit: int = 256) -> str:
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or len(value) > limit
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{field}必须为规范化的非空字符串")
+    return value
+
+
 def _aware_utc(value: datetime, field: str) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field}必须为带时区datetime")
@@ -322,9 +330,8 @@ class SQLiteDurableNonceStore:
         main_path = next((row[2] for row in database_rows if row[1] == "main"), "")
         if not main_path or Path(main_path).resolve() != Path(self.database).resolve():
             raise ValueError("nonce连接必须指向当前DurableNonceStore数据库")
-        for field, value in (("namespace", namespace), ("nonce", nonce)):
-            if not isinstance(value, str) or not value.strip() or len(value) > 256:
-                raise ValueError(f"{field}必须为非空字符串")
+        _canonical_text(namespace, "namespace")
+        _canonical_text(nonce, "nonce")
         if (not isinstance(authorization_digest, str) or len(authorization_digest) != 64
                 or any(c not in "0123456789abcdef" for c in authorization_digest)):
             raise ValueError("authorization_digest必须为64位小写SHA-256摘要")
