@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `09e93120c914aaa192e926d0e394a32ecab52db0` (documentation updated in later commits)  
+Reviewed implementation/test head: `117d418c77c35b2d61756a38695968504771ff0a` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -572,3 +572,14 @@ At implementation head `09e93120c914aaa192e926d0e394a32ecab52db0`, read-only rec
 Regression coverage includes orphan accounting fills and broker cash/position mismatch. All four CI workflows passed on the same source head: push security/acceptance #51356283243, push archive validation #51356283104, PR security/acceptance #51356295084 and PR archive validation #51356295049. Both security/acceptance runs passed **848 backend tests**; compileall, dependency consistency, pip-audit, wheel content verification (68 entries) and archive validation passed.
 
 **Limit:** this audit is read-only and depends on the correctness of the local PAPER ledger and normalized broker snapshot contract. It is not an independent production reconciliation service, atomic recovery commit, distributed transaction, or broker certification.
+
+
+## Broker order-image and accounting-event chain hardening — 2026-12-23
+
+At implementation head `117d418c77c35b2d61756a38695968504771ff0a`, recovery planning now validates broker open orders as an exact subset of the full orders image, rejects duplicate/malformed order identifiers and duplicate rows across broker order/fee/reservation/risk-budget collections, and checks the target order's filled quantity against local lifecycle fills plus the quarantined fill. If a local lifecycle account exists, the target order must exist and match broker instrument, side and total quantity.
+
+The cross-ledger audit also validates the unique ACCOUNT_OPENED event against initial cash, each UNIFIED_FILL_POSTED event against its accounting fill and unified commit receipt, and the sequential cash-before/cash-after chain through to the recorded account cash. A tampered account-opening event regression test was added.
+
+All four workflows passed on this exact implementation head: push security/acceptance #51357982353, push archive validation #51357982430, PR security/acceptance #51358003208 and PR archive validation #51357997733. Both security/acceptance runs passed **852 backend tests**; compileall, dependency consistency, pip-audit, wheel content verification (68 entries) and archive validation passed.
+
+These checks remain local reference/PAPER controls using injected verifiers. They do not establish production broker trust, complete semantic reconciliation of broker fee/reservation/risk-budget schemas, atomic recovery commit, distributed coordination or production identity controls.
