@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from qiyun.unified_fill import UnifiedFillCoordinator
+from qiyun.reconciliation_security import SQLiteDurableNonceStore
 from qiyun.reconciliation_importer import (
     ReconciliationAuthorizationEnvelope, ReconciliationImportScope,
 )
@@ -44,6 +45,7 @@ class RecoveryPlanTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.database = str(Path(self.tmp.name) / "paper.sqlite3")
         self.coordinator = UnifiedFillCoordinator(self.database)
+        self.nonce_store = SQLiteDurableNonceStore(self.database)
         self.report = {
             "account_id": "acct-1",
             "source_id": "broker-test",
@@ -245,6 +247,20 @@ class RecoveryPlanTests(unittest.TestCase):
         plan = self.plan()
         with self.assertRaises(TypeError):
             plan.ledger_impact_preview["would_unlock_account"] = True
+
+    def test_read_only_plan_does_not_consume_nonce_but_detects_replay(self):
+        first = self.plan()
+        self.assertEqual(first.authorization_nonce_state, "UNUSED")
+        self.assertTrue(self.nonce_store.consume(
+            namespace="paper:broker-test:acct-1", nonce="approval-nonce-1",
+            authorization_digest="a" * 64,
+            expires_at=datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc),
+            now=NOW,
+        ))
+        replay = self.plan()
+        self.assertEqual(replay.authorization_nonce_state, "CONSUMED")
+        self.assertTrue(any("nonce状态" in item for item in replay.blockers))
+        self.assertFalse(replay.executable)
 
     def test_unknown_quarantine_id_is_not_guessed(self):
         with self.assertRaises(KeyError):
