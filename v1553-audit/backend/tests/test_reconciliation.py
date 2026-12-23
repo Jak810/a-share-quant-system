@@ -179,6 +179,19 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(result.status, "MISMATCH")
         self.assertTrue(any("数据结构或数值无效" in item for item in result.differences))
 
+    def test_unpinned_report_sources_cannot_produce_reconciliation_pass(self):
+        self.complete_reports()
+        unpinned = ReconciliationEngine(
+            self.db, self.verifier, approval_verifier=self.approval_verifier,
+        )
+        result = unpinned.reconcile(
+            account_id="acct",
+            paper_snapshot={"positions": {"600000.SH": 100}, "cash": "90000.00"},
+        )
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(result.locked)
+        self.assertTrue(any("未配置" in item for item in result.differences))
+
     def test_configured_report_source_policy_is_enforced(self):
         self.complete_reports()
         strict = ReconciliationEngine(self.db, self.verifier, approval_verifier=self.approval_verifier,
