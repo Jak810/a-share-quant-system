@@ -6,6 +6,14 @@ from datetime import datetime
 from pathlib import Path
 
 REQUIRED_COLUMNS = {"code", "timestamp", "open", "high", "low", "close", "volume", "amount", "source", "adjustment_basis", "suspended", "limit_up", "limit_down"}
+OHLCV_SCHEMA_DESCRIPTOR = (
+    "qiyun.ohlcv.daily.v1|code:str|timestamp:aware-datetime|"
+    "open:finite-positive|high:finite-positive|low:finite-positive|close:finite-positive|"
+    "volume:finite-nonnegative-shares|amount:finite-nonnegative-cny|source:str|"
+    "adjustment_basis:raw-forward-backward|suspended:bool|limit_up:bool|limit_down:bool"
+)
+OHLCV_SCHEMA_SHA256 = hashlib.sha256(OHLCV_SCHEMA_DESCRIPTOR.encode("utf-8")).hexdigest()
+
 
 def _bool(value: str, field: str) -> bool:
     v = value.strip().lower()
