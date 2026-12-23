@@ -14,7 +14,8 @@ import json
 import sqlite3
 from typing import Callable, Mapping
 
-from .algorithm_research import AlgorithmResearchRegistry, _time
+from .algorithm_research import AlgorithmResearchRegistry, _text, _time
+from .dataset_provenance import SignedDatasetManifest
 from .experiment_registry import (
     AppendOnlyExperimentRegistry,
     ExperimentInventoryEntry,
@@ -195,6 +196,83 @@ class ResearchExperimentRecorder:
                 (stamp, experiment_id),
             )
             db.commit()
+
+    def dataset_provenance_for_candidate(
+        self, candidate_id: str, *,
+        verifier: Callable[[str, bytes, str], bool],
+        trusted_providers: frozenset[str],
+        as_of: datetime,
+    ) -> SignedDatasetManifest:
+        """Recover one verified, consistent dataset manifest across all candidate trials.
+
+        This is the bridge used when attaching queue-produced evidence to the
+        research-governance candidate before ranking/admission. Mixed snapshots
+        or legacy trials without signed start context fail closed.
+        """
+        cid = _text(candidate_id, "candidate_id", 128)
+        if not callable(verifier):
+            raise TypeError("verifier必须为可调用的独立签名验证器")
+        if not isinstance(trusted_providers, frozenset) or not trusted_providers:
+            raise ValueError("trusted_providers必须为非空frozenset")
+        if not isinstance(as_of, datetime) or as_of.tzinfo is None or as_of.utcoffset() is None:
+            raise ValueError("as_of必须为带时区datetime")
+        with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute(
+                "SELECT experiment_id,dataset_sha256,result_json FROM algorithm_experiments WHERE candidate_id=? ORDER BY created_at,experiment_id",
+                (cid,),
+            ).fetchall()
+        if not rows:
+            raise ValueError("候选尚无已登记实验，无法取得数据来源证明")
+        selected = None
+        selected_digest = None
+        required_fields = (
+            "dataset_provenance_provider_id",
+            "dataset_provenance_dataset_id",
+            "dataset_provenance_snapshot_id",
+            "dataset_provenance_dataset_sha256",
+            "dataset_provenance_schema_sha256",
+            "dataset_provenance_retrieved_at",
+            "dataset_provenance_available_through",
+            "dataset_provenance_signer_key_id",
+            "dataset_provenance_signature",
+            "dataset_provenance_manifest_sha256",
+        )
+        for row in rows:
+            try:
+                result_payload = json.loads(row["result_json"])
+                context = result_payload["_experiment_execution_context"]
+                if not isinstance(context, Mapping) or any(
+                    not isinstance(context.get(key), str) or not context[key]
+                    for key in required_fields
+                ):
+                    raise ValueError("实验缺少完整签名数据来源开始上下文")
+                manifest = SignedDatasetManifest(
+                    provider_id=context["dataset_provenance_provider_id"],
+                    dataset_id=context["dataset_provenance_dataset_id"],
+                    snapshot_id=context["dataset_provenance_snapshot_id"],
+                    dataset_sha256=context["dataset_provenance_dataset_sha256"],
+                    schema_sha256=context["dataset_provenance_schema_sha256"],
+                    retrieved_at=datetime.fromisoformat(context["dataset_provenance_retrieved_at"]),
+                    available_through=datetime.fromisoformat(context["dataset_provenance_available_through"]),
+                    signer_key_id=context["dataset_provenance_signer_key_id"],
+                    signature=context["dataset_provenance_signature"],
+                )
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise PermissionError("候选实验缺少可验证的签名数据来源证明") from exc
+            if manifest.dataset_sha256 != row["dataset_sha256"]:
+                raise PermissionError("实验数据摘要与签名数据来源证明不匹配")
+            if manifest.manifest_sha256 != context["dataset_provenance_manifest_sha256"]:
+                raise PermissionError("实验签名数据来源证明摘要不匹配")
+            if not manifest.verify(
+                    verifier, expected_dataset_sha256=row["dataset_sha256"],
+                    as_of=as_of, allowed_providers=trusted_providers):
+                raise PermissionError("候选实验签名数据来源证明验证失败")
+            if selected_digest is None:
+                selected, selected_digest = manifest, manifest.manifest_sha256
+            elif manifest.manifest_sha256 != selected_digest:
+                raise PermissionError("候选实验使用了多个数据快照，不能绑定单一ResearchCandidate数据证明")
+        return selected
 
     def recover_orphaned_active_runs(
         self, *, now: datetime, minimum_age: object,
