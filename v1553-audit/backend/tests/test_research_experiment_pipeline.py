@@ -139,6 +139,27 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.assertEqual(row[0], "COMPLETED")
         self.assertIsNotNone(row[1])
 
+    def test_pending_start_blocks_duplicate_runner_execution(self):
+        started = NOW - timedelta(minutes=1)
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="pending-replay",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=started,
+        )
+        executed = []
+        moments = iter((NOW, NOW + timedelta(minutes=1)))
+        with self.assertRaisesRegex(RuntimeError, "禁止重复执行"):
+            self.recorder.run_experiment(
+                "candidate-1", execute=lambda: executed.append(True) or {"sharpe": 1.0},
+                clock=lambda: next(moments), family_id="momentum",
+                experiment_id="pending-replay", dataset_sha256=B,
+                dataset_cutoff=NOW - timedelta(hours=1), config_sha256=C,
+                artifact_sha256=H, created_by="runner-a",
+            )
+        self.assertEqual(executed, [])
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 0)
+
     def test_recovery_requires_literal_not_running_and_records_abandoned(self):
         started = NOW - timedelta(minutes=10)
         self.recorder.start_experiment(
