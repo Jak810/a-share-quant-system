@@ -162,3 +162,10 @@ The research lifecycle now requires a configured independent evidence-verifier i
 Regression coverage includes missing verifier rejection and rejection of a manifest that points to a different experiment. The test suite's accepting verifier is a test fixture only.
 
 **Important trust boundary:** the injected verifier interface is not itself a production trust root. A production deployment must configure a separately administered verifier that fetches the exact code/data/config/report artifacts from controlled immutable storage, recomputes their hashes, verifies signed provenance/attestation and signer authorization, and rejects revoked or untrusted identities. A caller-supplied verifier or a verifier that simply returns true defeats the intended trust boundary. No KMS/HSM, signed CI attestation, artifact-store integration, or production verifier is included here. Therefore this change hardens the registry's fail-closed contract but does not certify validation evidence as authentic or make the system production-ready.
+
+
+## Additional G-017 review — suspension/retirement timestamp monotonicity
+
+The research-candidate suspension and retirement transitions now reject caller-supplied timestamps earlier than the candidate's latest persisted lifecycle change. The check runs inside the same `BEGIN IMMEDIATE` transaction as the state update and event append, so a rejected backdated transition leaves both candidate state and event history unchanged. Regression tests cover backdated repeated suspension and retirement after suspension.
+
+This is an internal chronology invariant only. Actor identifiers and timestamps remain caller-supplied labels; production IAM, trusted time, and independently tamper-evident audit remain external release gates.
