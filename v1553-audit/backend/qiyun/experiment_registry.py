@@ -115,6 +115,29 @@ class AppendOnlyExperimentRegistry:
                     PRIMARY KEY(family_id, experiment_id),
                     FOREIGN KEY(family_id) REFERENCES experiment_families(family_id)
                 );
+                CREATE TABLE IF NOT EXISTS experiment_active_runs(
+                    experiment_id TEXT PRIMARY KEY,
+                    family_id TEXT NOT NULL,
+                    started_at TEXT NOT NULL,
+                    context_json TEXT NOT NULL,
+                    FOREIGN KEY(family_id) REFERENCES experiment_families(family_id)
+                );
+                CREATE INDEX IF NOT EXISTS experiment_active_runs_family
+                    ON experiment_active_runs(family_id,started_at,experiment_id);
+                CREATE TABLE IF NOT EXISTS experiment_run_events(
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    experiment_id TEXT NOT NULL,
+                    family_id TEXT NOT NULL,
+                    action TEXT NOT NULL CHECK(action IN ('STARTED','COMPLETED','CANCELLED_BEFORE_START')),
+                    context_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TRIGGER IF NOT EXISTS experiment_run_events_no_update
+                    BEFORE UPDATE ON experiment_run_events
+                    BEGIN SELECT RAISE(ABORT,'experiment run events are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS experiment_run_events_no_delete
+                    BEFORE DELETE ON experiment_run_events
+                    BEGIN SELECT RAISE(ABORT,'experiment run events are append-only'); END;
                 CREATE TRIGGER IF NOT EXISTS sealed_family_no_inventory_insert
                 BEFORE INSERT ON experiment_inventory
                 WHEN (SELECT state FROM experiment_families WHERE family_id=NEW.family_id)='SEALED'
@@ -140,32 +163,186 @@ class AppendOnlyExperimentRegistry:
         db.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
         return db
 
-    def register(self, entry: ExperimentInventoryEntry) -> str:
-        if not isinstance(entry, ExperimentInventoryEntry):
-            raise ValueError("entry类型无效")
-        payload = json.dumps(entry.canonical_record(), sort_keys=True, separators=(",", ":"), allow_nan=False)
-        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    def begin_run(
+        self, family_id: str, experiment_id: str, *, started_at: datetime,
+        context: dict | None = None,
+    ) -> bool:
+        """Atomically acquire an active-run slot that prevents family sealing."""
+        family = _identifier(family_id, "family_id")
+        eid = _identifier(experiment_id, "experiment_id")
+        stamp = _timestamp(started_at, "started_at")
+        if context is None:
+            context_value = {}
+        elif isinstance(context, dict):
+            context_value = dict(context)
+        else:
+            raise ValueError("context必须为dict")
+        try:
+            context_json = json.dumps(
+                context_value, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("context必须为有限JSON对象") from exc
+        if len(context_json) > 4096:
+            raise ValueError("context超过长度限制")
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("INSERT OR IGNORE INTO experiment_families(family_id,state) VALUES(?, 'OPEN')",
-                       (entry.family_id,))
-            family = db.execute("SELECT state FROM experiment_families WHERE family_id=?",
-                                (entry.family_id,)).fetchone()
-            if family[0] != "OPEN":
+            db.execute(
+                "INSERT OR IGNORE INTO experiment_families(family_id,state) VALUES(?, 'OPEN')",
+                (family,),
+            )
+            state = db.execute(
+                "SELECT state FROM experiment_families WHERE family_id=?",
+                (family,),
+            ).fetchone()[0]
+            if state != "OPEN":
+                raise PermissionError("实验族已封存，拒绝获取运行租约")
+            if db.execute(
+                "SELECT 1 FROM experiment_inventory WHERE family_id=? AND experiment_id=?",
+                (family, eid),
+            ).fetchone():
+                raise ValueError("实验ID已完成登记，不得重新启动")
+            prior = db.execute(
+                "SELECT family_id,started_at,context_json FROM experiment_active_runs WHERE experiment_id=?",
+                (eid,),
+            ).fetchone()
+            if prior is not None:
+                if tuple(prior) != (family, stamp, context_json):
+                    raise PermissionError("实验运行租约幂等冲突")
+                db.commit()
+                return False
+            db.execute(
+                "INSERT INTO experiment_active_runs(experiment_id,family_id,started_at,context_json) VALUES(?,?,?,?)",
+                (eid, family, stamp, context_json),
+            )
+            db.execute(
+                "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'STARTED',?,?)",
+                (eid, family, context_json, stamp),
+            )
+            db.commit()
+        return True
+
+    def complete_run(self, entry: ExperimentInventoryEntry) -> str:
+        """Insert the immutable result and release its active slot atomically."""
+        if not isinstance(entry, ExperimentInventoryEntry):
+            raise ValueError("entry类型无效")
+        family = entry.family_id
+        eid = entry.experiment_id
+        payload = json.dumps(
+            entry.canonical_record(), sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        )
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        finished_at = _timestamp(entry.finished_at, "finished_at")
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "INSERT OR IGNORE INTO experiment_families(family_id,state) VALUES(?, 'OPEN')",
+                (family,),
+            )
+            state = db.execute(
+                "SELECT state FROM experiment_families WHERE family_id=?",
+                (family,),
+            ).fetchone()[0]
+            if state != "OPEN":
                 raise PermissionError("实验族已封存，禁止追加")
+            active = db.execute(
+                "SELECT family_id,context_json FROM experiment_active_runs WHERE experiment_id=?",
+                (eid,),
+            ).fetchone()
+            if active is not None and active["family_id"] != family:
+                raise PermissionError("活动实验租约与结果实验族不匹配")
             existing = db.execute(
                 "SELECT canonical_json FROM experiment_inventory WHERE family_id=? AND experiment_id=?",
-                (entry.family_id, entry.experiment_id),
+                (family, eid),
             ).fetchone()
             if existing is not None:
                 if existing[0] != payload:
                     raise PermissionError("实验ID已登记且内容不一致")
+                if active is not None:
+                    db.execute("DELETE FROM experiment_active_runs WHERE experiment_id=?", (eid,))
+                    db.execute(
+                        "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
+                        (eid, family, active["context_json"], finished_at),
+                    )
                 db.commit()
                 return digest
-            db.execute("INSERT INTO experiment_inventory VALUES(?,?,?)",
-                       (entry.family_id, entry.experiment_id, payload))
+            db.execute(
+                "INSERT INTO experiment_inventory VALUES(?,?,?)",
+                (family, eid, payload),
+            )
+            if active is not None:
+                db.execute("DELETE FROM experiment_active_runs WHERE experiment_id=?", (eid,))
+                db.execute(
+                    "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
+                    (eid, family, active["context_json"], finished_at),
+                )
             db.commit()
         return digest
+
+    def register(self, entry: ExperimentInventoryEntry) -> str:
+        """Compatibility alias for recording an immutable completed inventory row."""
+        return self.complete_run(entry)
+
+    def list_active_runs(self, family_id: str | None = None) -> tuple[dict, ...]:
+        if family_id is not None:
+            family_id = _identifier(family_id, "family_id")
+        with closing(self._connect()) as db:
+            if family_id is None:
+                rows = db.execute(
+                    "SELECT experiment_id,family_id,started_at,context_json FROM experiment_active_runs ORDER BY started_at,experiment_id"
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    "SELECT experiment_id,family_id,started_at,context_json FROM experiment_active_runs WHERE family_id=? ORDER BY started_at,experiment_id",
+                    (family_id,),
+                ).fetchall()
+        return tuple({
+            "experiment_id": row[0], "family_id": row[1],
+            "started_at": row[2], "context": json.loads(row[3]),
+        } for row in rows)
+
+    def cancel_run(
+        self, experiment_id: str, *, family_id: str,
+        confirmed_not_running: bool,
+    ) -> bool:
+        """Release a pre-result slot only after an external liveness authority confirms exit."""
+        eid = _identifier(experiment_id, "experiment_id")
+        family = _identifier(family_id, "family_id")
+        if confirmed_not_running is not True:
+            raise PermissionError("释放活动实验租约必须由外部权威确认进程已停止")
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT context_json FROM experiment_active_runs WHERE experiment_id=? AND family_id=?",
+                (eid, family),
+            ).fetchone()
+            if row is None:
+                db.commit()
+                return False
+            db.execute(
+                "DELETE FROM experiment_active_runs WHERE experiment_id=? AND family_id=?",
+                (eid, family),
+            )
+            db.execute(
+                "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'CANCELLED_BEFORE_START',?,CURRENT_TIMESTAMP)",
+                (eid, family, row[0]),
+            )
+            db.commit()
+        return True
+
+    def run_events(self, experiment_id: str) -> tuple[dict, ...]:
+        eid = _identifier(experiment_id, "experiment_id")
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT family_id,action,context_json,created_at FROM experiment_run_events WHERE experiment_id=? ORDER BY event_id",
+                (eid,),
+            ).fetchall()
+        return tuple({
+            "family_id": row[0], "action": row[1],
+            "context": json.loads(row[2]), "created_at": row[3],
+        } for row in rows)
 
     def seal(self, family_id: str, *, now: datetime, minimum_experiments: int = 1) -> SealedExperimentInventory:
         family_id = _identifier(family_id, "family_id")
@@ -179,6 +356,12 @@ class AppendOnlyExperimentRegistry:
                 raise KeyError("实验族不存在")
             if family[0] != "OPEN":
                 raise PermissionError("实验族已封存")
+            active_count = db.execute(
+                "SELECT COUNT(*) FROM experiment_active_runs WHERE family_id=?",
+                (family_id,),
+            ).fetchone()[0]
+            if active_count:
+                raise PermissionError("实验族仍有活跃运行，拒绝封存")
             rows = db.execute(
                 "SELECT canonical_json FROM experiment_inventory WHERE family_id=? ORDER BY experiment_id",
                 (family_id,),
