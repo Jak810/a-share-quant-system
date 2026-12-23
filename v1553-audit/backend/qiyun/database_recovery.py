@@ -5,6 +5,8 @@ HA, replication, point-in-time recovery, encryption-at-rest, or distributed lock
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 from pathlib import Path
 import sqlite3
@@ -15,6 +17,14 @@ from typing import Any
 
 class DatabaseRecoveryError(RuntimeError):
     """Raised when a database cannot be safely checked, backed up or restored."""
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
@@ -89,7 +99,8 @@ def backup_database(
                 os.close(dir_fd)
         except (AttributeError, OSError):
             pass
-        return {"destination": str(dst), "size_bytes": dst.stat().st_size, "check": check_database(dst)}
+        return {"destination": str(dst), "size_bytes": dst.stat().st_size,
+                "sha256": _sha256_file(dst), "check": check_database(dst)}
     except (sqlite3.DatabaseError, OSError) as exc:
         raise DatabaseRecoveryError(f"备份失败:{exc}") from exc
     finally:
@@ -98,7 +109,8 @@ def backup_database(
 
 
 def restore_database(
-    backup: str | os.PathLike[str], destination: str | os.PathLike[str], *, overwrite: bool = False
+    backup: str | os.PathLike[str], destination: str | os.PathLike[str], *,
+    overwrite: bool = False, expected_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Restore a validated backup to a database path using atomic publication.
 
@@ -110,6 +122,13 @@ def restore_database(
     src, dst = Path(backup), Path(destination)
     if not src.is_file():
         raise DatabaseRecoveryError("备份文件不存在")
+    if expected_sha256 is not None:
+        if (not isinstance(expected_sha256, str) or len(expected_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in expected_sha256)):
+            raise ValueError("expected_sha256必须为64位小写SHA-256十六进制摘要")
+        actual_sha256 = _sha256_file(src)
+        if not hmac.compare_digest(actual_sha256, expected_sha256):
+            raise DatabaseRecoveryError("备份SHA-256与预期摘要不匹配")
     source_check = check_database(src)
     if not source_check["ok"]:
         raise DatabaseRecoveryError("备份文件未通过完整性/外键检查")
@@ -132,7 +151,8 @@ def restore_database(
         with temp.open("rb") as handle:
             os.fsync(handle.fileno())
         os.replace(temp, dst)
-        return {"destination": str(dst), "size_bytes": dst.stat().st_size, "check": check_database(dst)}
+        return {"destination": str(dst), "size_bytes": dst.stat().st_size,
+                "sha256": _sha256_file(dst), "check": check_database(dst)}
     except (sqlite3.DatabaseError, OSError) as exc:
         raise DatabaseRecoveryError(f"恢复失败:{exc}") from exc
     finally:
