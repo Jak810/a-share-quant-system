@@ -458,6 +458,70 @@ class ReconciliationTests(unittest.TestCase):
         self.assertTrue(self.engine.is_locked("acct"))
 
 
+    def test_quarantine_added_between_unlock_approvals_invalidates_request(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.assertEqual(self.engine.reconcile(account_id="acct").status, "PASS")
+        request_id = self.engine.request_unlock(account_id="acct")
+        digest = self._request_ledger_hash(request_id)
+        hashes = self._request_hashes(request_id)
+        message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-a")
+        signature = self.approval_verifier.sign(approver_id="risk-a", message=message)
+        self.assertFalse(self.engine.approve_unlock(
+            request_id=request_id, approver_id="risk-a", signature=signature))
+        # A newly arrived quarantined broker execution must invalidate the PASS
+        # fingerprint even though the original reports and lock row are unchanged.
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                """INSERT INTO execution_report_quarantine(
+                    fill_id,account_id,order_id,source_id,broker_execution_id,
+                    source_sequence,cumulative_filled_quantity,report_sha256,reason
+                ) VALUES(?,?,?,?,?,?,?,?,?)""",
+                ("late-fill-after-pass", "acct", "cancelled-order", "fixture-broker",
+                 "broker-exec-late-after-pass", 2, 100, "b" * 64, "late fill after PASS"),
+            )
+        message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-b")
+        signature = self.approval_verifier.sign(approver_id="risk-b", message=message)
+        with self.assertRaisesRegex(ValueError, "证据已变化"):
+            self.engine.approve_unlock(
+                request_id=request_id, approver_id="risk-b", signature=signature)
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_unknown_reservation_added_between_unlock_approvals_invalidates_request(self):
+        reservation = reserve_uncontrolled_for_test(
+            self.budget, account_id="acct", asset_type="STOCK",
+            strategy_id="alpha", amount=10, idempotency_key="unknown-after-pass",
+            policy_id="p1", policy_version="1", policy_sha256="c" * 64,
+        )
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.assertEqual(self.engine.reconcile(account_id="acct").status, "PASS")
+        request_id = self.engine.request_unlock(account_id="acct")
+        digest = self._request_ledger_hash(request_id)
+        hashes = self._request_hashes(request_id)
+        message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-a")
+        signature = self.approval_verifier.sign(approver_id="risk-a", message=message)
+        self.assertFalse(self.engine.approve_unlock(
+            request_id=request_id, approver_id="risk-a", signature=signature))
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE reservations SET status='UNKNOWN' WHERE reservation_id=?",
+                       (reservation.reservation_id,))
+        message = self.engine.approval_message(
+            request_id=request_id, account_id="acct", report_hashes=hashes,
+            local_ledger_sha256=digest, approver_id="risk-b")
+        signature = self.approval_verifier.sign(approver_id="risk-b", message=message)
+        with self.assertRaisesRegex(ValueError, "证据已变化"):
+            self.engine.approve_unlock(
+                request_id=request_id, approver_id="risk-b", signature=signature)
+        self.assertTrue(self.engine.is_locked("acct"))
+
+
     def test_revoked_broker_source_key_blocks_final_unlock_approval(self):
         self.engine.lock_account("acct", "prior mismatch")
         self.complete_reports()
