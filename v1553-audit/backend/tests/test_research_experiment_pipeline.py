@@ -115,6 +115,82 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             self.record(artifact_sha256="d" * 64)
         self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
 
+    def test_runner_persists_start_event_before_calling_experiment_body(self):
+        moments = iter((NOW - timedelta(minutes=1), NOW))
+        def execute():
+            with sqlite3.connect(self.algorithm.database) as db:
+                row = db.execute(
+                    "SELECT status FROM research_experiment_starts WHERE experiment_id=?",
+                    ("durable-start",),
+                ).fetchone()
+            self.assertEqual(row[0], "STARTED")
+            return {"sharpe": 1.0}
+        self.recorder.run_experiment(
+            "candidate-1", execute=execute, clock=lambda: next(moments),
+            family_id="momentum", experiment_id="durable-start",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+        )
+        with sqlite3.connect(self.algorithm.database) as db:
+            row = db.execute(
+                "SELECT status,completed_at FROM research_experiment_starts WHERE experiment_id=?",
+                ("durable-start",),
+            ).fetchone()
+        self.assertEqual(row[0], "COMPLETED")
+        self.assertIsNotNone(row[1])
+
+    def test_recovery_requires_literal_not_running_and_records_abandoned(self):
+        started = NOW - timedelta(minutes=10)
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="crashed-trial",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=started,
+        )
+        self.assertEqual(
+            self.recorder.recover_abandoned(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: True,
+            ),
+            (),
+        )
+        self.assertEqual(
+            self.recorder.recover_abandoned(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: False,
+            ),
+            ("crashed-trial",),
+        )
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        with sqlite3.connect(self.inventory.database) as db:
+            row = db.execute(
+                "SELECT canonical_json FROM experiment_inventory WHERE experiment_id=?",
+                ("crashed-trial",),
+            ).fetchone()
+        self.assertEqual(json.loads(row[0])["outcome"], "ABANDONED")
+        self.assertEqual(
+            self.recorder.recover_abandoned(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: False,
+            ),
+            (),
+        )
+
+    def test_recovery_refuses_ambiguous_process_state(self):
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="unknown-state",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=NOW - timedelta(minutes=10),
+        )
+        with self.assertRaisesRegex(ValueError, "outcome"):
+            # A non-literal False must never be interpreted as process death.
+            self.recorder.recover_abandoned(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: 0,
+            )
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 0)
+
     def test_runner_wrapper_records_success_before_returning_result(self):
         moments = iter((NOW - timedelta(minutes=1), NOW))
         result = self.recorder.run_experiment(
