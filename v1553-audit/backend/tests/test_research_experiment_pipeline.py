@@ -414,6 +414,38 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(count, 1)
 
+    def test_start_journal_identity_is_immutable_and_completion_is_one_way(self):
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="immutable-start",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=NOW - timedelta(minutes=10),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            with sqlite3.connect(self.algorithm.database) as db:
+                db.execute(
+                    "UPDATE research_experiment_starts SET payload_json='{}' WHERE experiment_id=?",
+                    ("immutable-start",),
+                )
+        with self.assertRaises(sqlite3.IntegrityError):
+            with sqlite3.connect(self.algorithm.database) as db:
+                db.execute(
+                    "DELETE FROM research_experiment_starts WHERE experiment_id=?",
+                    ("immutable-start",),
+                )
+        self.recorder.recover_abandoned(
+            now=NOW, minimum_age=timedelta(minutes=5),
+            is_running=lambda _: False,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            with sqlite3.connect(self.algorithm.database) as db:
+                db.execute(
+                    "UPDATE research_experiment_starts SET status='STARTED',completed_at=NULL "
+                    "WHERE experiment_id=?",
+                    ("immutable-start",),
+                )
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+
     def test_recovery_refuses_ambiguous_process_state(self):
         self.recorder.start_experiment(
             "candidate-1", family_id="momentum", experiment_id="unknown-state",
