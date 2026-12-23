@@ -14,27 +14,22 @@
 
 本配置采用 OpenCode 2.x 的 `providers` 格式；官方安装命令安装当前 2.x。若环境中已有 OpenCode 1.x，需先升级到 2.x，不能直接假设配置格式兼容。
 
-## 在 GitHub Codespaces 中启用
+## 不使用 Terminal 的启用方式
 
-1. 在 Codespaces 的 Terminal 中安装 OpenCode（官方安装方式）：
-   ```bash
-   curl -fsSL https://opencode.ai/v2/install | bash
-   ```
-   或使用 npm：`npm install -g @opencode/cli`。
+本分支已在 `.devcontainer/devcontainer.json` 配置 `postCreateCommand`，并添加安装脚本。Codespaces 重建容器时会自动安装 OpenCode CLI；安装过程不会读取或传输 API Key。
 
-2. 在当前 Terminal 会话中安全设置密钥（输入时不回显）：
-   ```bash
-   read -rsp "Experiential Labs API Key: " EXPLABS_API_KEY
-   echo
-   export EXPLABS_API_KEY
-   ```
-   关闭 Terminal 或 Codespace 后，临时环境变量可能需要重新设置。可改用 Codespaces 的 Secrets 功能安全地注入环境变量；不要提交 `.env`。
+1. 先把 PR 合并到目标分支，或在 Codespaces 中切换到本分支。当前 PR 是 Draft，尚未合并。
+2. 在 GitHub 网页打开 Settings → Codespaces，新增 Secret：
+   - Name：`EXPLABS_API_KEY`
+   - Value：粘贴你自己在 Experiential Labs 创建的 API Key
+   - Repository access：只授权 `Jak810/a-share-quant-system`
+   官方设置入口：https://github.com/settings/codespaces
+3. 在 Codespaces 网页编辑器中打开 Command Palette，选择 `Codespaces: Rebuild Container`。重建会执行仓库中的安装脚本；不需要打开 Terminal 或输入命令。
+4. 等待 Codespace 重建完成。若 GitHub 页面显示创建日志或错误，请把错误截图发来，不要截图或展示密钥。
 
-3. 在仓库根目录启动：
-   ```bash
-   opencode
-   ```
-   模型引用为 `explabs/gpt-6-luna`。
+GitHub 官方说明：新增 Codespaces Secret 后，需要停止并重新启动现有 Codespace 才能注入；Dev Container 配置变更则需要重建容器。参见：
+- https://docs.github.com/en/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces
+- https://docs.github.com/en/codespaces/developing-in-a-codespace/rebuilding-the-container-in-a-codespace
 
 ## 先验证，不自动产生推理费用
 
