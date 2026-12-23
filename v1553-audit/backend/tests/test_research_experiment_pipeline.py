@@ -98,7 +98,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
         self.assertEqual(self.inventory.seal("momentum", now=NOW).experiment_count, 1)
 
-    def test_family_seal_rejects_algorithm_trial_missing_from_inventory(self):
+    def test_inventory_parity_check_detects_unmirrored_algorithm_trial(self):
         self.algorithm.record_experiment(
             "candidate-1", experiment_id="unmirrored-trial",
             dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
@@ -107,6 +107,11 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(PermissionError, "实验族库存与算法研究库"):
             self.recorder.verify_family_inventory_parity("momentum")
+
+    def test_artifact_hash_must_match_registered_algorithm_code(self):
+        with self.assertRaisesRegex(ValueError, "artifact_sha256"):
+            self.record(artifact_sha256="d" * 64)
+        self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
 
     def test_invalid_time_or_outcome_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "outcome"):
