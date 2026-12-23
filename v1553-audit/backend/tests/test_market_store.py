@@ -75,6 +75,10 @@ class MarketStoreTests(unittest.TestCase):
             self.store.write_calendar("SSE",[(date(2026,1,5),False)],"calendar_x","c"*64)
     def test_invalid_request_rejected(self):
         with self.assertRaises(ValueError): BarRequest(("000001.SZ","000001.SZ"),date(2026,1,1),date(2026,1,2))
+        with self.assertRaisesRegex(ValueError,"规范化"):
+            self.store.load_bars([" 000001.SZ"],date(2026,1,1),date(2026,1,31))
+        with self.assertRaisesRegex(ValueError,"不得为字符串"):
+            self.store.load_bars("000001.SZ",date(2026,1,1),date(2026,1,31))
     def test_empty_provider_rejected(self):
         with self.assertRaisesRegex(ValueError,"未返回"):
             sync_provider(DemoProvider([]),self.request,self.store)
