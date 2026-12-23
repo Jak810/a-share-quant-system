@@ -34,3 +34,16 @@ Research admission now requires the signed family attestation and candidate set 
 Push and PR security/acceptance both passed **865 backend tests**; Push and PR archive validation both passed. Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel verification passed.
 
 The independent signer and complete-inventory generation remain trust assumptions requiring a production append-only experiment registry and independent audit. This change does not confer execution rights.
+
+
+## Signed dataset provenance and registry-backed family attestations — 2026-12-23
+
+Source head: `cbfe59ccba1626411b88170702b73a0f99c4c09f`.
+
+Research ranking and admission now require candidate-specific signed dataset provenance in addition to the existing dataset-quality booleans. The candidate's manifest must bind the exact dataset hash, schema hash, provider, snapshot, retrieval time, availability cutoff and signer key ID; an injected independent verifier and explicit trusted-provider allowlist must accept it at the ranking/admission as-of time. Missing, forged, untrusted, mismatched or future-available manifests block eligibility. The signed candidate-family digest includes the manifest payload and signature, and admission repeats verification.
+
+The append-only SQLite experiment registry can now supply a sealed inventory digest/count to `attest_sealed_experiment_family`, which creates the canonical signed proof via an injected signer. Registry integrity, sealed state and minimum inventory size are checked before proof construction.
+
+Exact-head verification: Push and PR security/acceptance both succeeded with **883 backend tests**; Push and PR archive validation succeeded. Dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
+
+Production trust remains incomplete: independent signer/key lifecycle, provider allowlist governance, source-provider truth/completeness, research-runner integration and independent inventory-completeness audit are not established by these modules. The local SQLite registry is a single-host reference and does not establish multi-host HA/fencing. No live broker authorization or execution rights are created. PAPER/reference only; live trading remains disabled.
