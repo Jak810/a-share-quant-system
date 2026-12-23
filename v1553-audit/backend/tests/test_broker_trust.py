@@ -197,8 +197,13 @@ class BrokerTrustTests(unittest.TestCase):
             registry=registry, signature_backend=SignatureBackend(),
             environment="SANDBOX", clock=lambda: NOW)
         self.assertIs(adapter.is_source_authorized("acct-1", "broker-a"), True)
+        receipt = adapter.verify_with_receipt(report)
+        self.assertEqual(receipt.key_id, "key-7")
+        self.assertEqual(receipt.registry_version, 9)
+        self.assertEqual(receipt.envelope_sha256, sha256(raw).hexdigest())
+        self.assertEqual(receipt.verified_at, NOW)
         self.assertIs(adapter.verify(report), True)
-        self.assertEqual(len(registry.calls), 1)
+        self.assertEqual(len(registry.calls), 2)
 
     def test_execution_report_adapter_rejects_payload_substitution_and_missing_envelope(self):
         from dataclasses import replace
