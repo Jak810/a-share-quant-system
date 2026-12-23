@@ -211,3 +211,14 @@ Queue terminal events and the job's `updated_at` now use a validated completion 
 Exact source head `b119a90f3153114eb7c57d5b672a2f5fc1984ac8`: push and PR security/acceptance passed **922 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
 
 This change updates queue terminal-event chronology only; it does not alter experiment recorder start/end clock semantics or lease ownership.
+
+
+## Durable journal and family attestation parity enforcement — 2026-12-24
+
+The experiment STARTED journal is now guarded by SQLite triggers: immutable identity/payload, no deletion, insert-only STARTED state and a one-way STARTED→COMPLETED transition. Family parity requires a matching completed start record bound to the algorithm experiment's candidate/family/experiment/dataset/config/artifact/actor/context and completion timestamp, unless the row is explicitly marked as a legacy import through the controlled legacy path. Direct unstarted algorithm rows, incomplete journals and mismatched records block parity.
+
+The family-attestation helper now requires the concrete `ResearchExperimentRecorder` attached to the same inventory registry, verifies algorithm/inventory parity, and checks that the parity count exactly matches the sealed inventory count before signing.
+
+Exact source head `255d75dff1830796b26a5b4bff2686da232c64d5`: push and PR security/acceptance passed **926 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel-content verification passed.
+
+Residual boundary: parity is a point-in-time comparison across two independent SQLite stores, not an atomic cross-database freeze. Upstream runners must be quiesced and an independent inventory barrier obtained before sealing/signing. The signer’s signature does not independently prove upstream experiment completeness.

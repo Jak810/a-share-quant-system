@@ -285,3 +285,17 @@ Exact source head: `b119a90f3153114eb7c57d5b672a2f5fc1984ac8`.
 - Exact-head push and PR security/acceptance both passed **922 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel-content verification passed.
 
 This corrects queue audit chronology; it does not change the independent experiment recorder's start/end clock or lease semantics.
+
+
+## 2026-12-24 — Durable experiment journal, parity and attestation binding
+
+Exact source head: `255d75dff1830796b26a5b4bff2686da232c64d5`.
+
+- The durable experiment STARTED journal is now database-guarded: immutable experiment identity/payload, no deletion, insert-only STARTED state and one-way STARTED→COMPLETED transition.
+- Family inventory parity now requires each algorithm experiment to have either a matching COMPLETED durable start event (candidate/family/experiment/dataset/config/artifact/actor/context and completion timestamp all bound) or an explicit legacy-import marker. Unstarted direct algorithm rows and incomplete/mismatched journals block parity.
+- Historical imports made through the explicit legacy path are marked `_legacy_import`; callers cannot supply this marker themselves.
+- `attest_sealed_experiment_family` now requires the exact `ResearchExperimentRecorder` bound to the same inventory registry, verifies algorithm/inventory parity, and requires the parity count to equal the sealed inventory count before signing.
+- Added regression coverage for immutable journal transitions, incomplete journal rejection, legacy-import marking, unmirrored algorithm experiments, and parity-gated family attestation.
+- Exact-head push and PR security/acceptance both passed **926 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+Limitations: the parity check reads two independent SQLite stores and is point-in-time, not an atomic cross-database freeze. Upstream runners must be quiesced and an independent inventory barrier obtained before family sealing/signing. A signature still authenticates the signer’s statement; it does not independently prove upstream trial completeness.
