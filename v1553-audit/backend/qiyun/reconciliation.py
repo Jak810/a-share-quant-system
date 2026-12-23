@@ -98,7 +98,7 @@ class ReconciliationEngine:
                 BEGIN SELECT RAISE(ABORT, 'reconciliation reports are immutable'); END;
                 CREATE TABLE IF NOT EXISTS unlock_requests(
                     request_id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
-                    report_hashes TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('PENDING','APPROVED','REJECTED')),
+                    report_hashes TEXT NOT NULL, local_ledger_sha256 TEXT, status TEXT NOT NULL CHECK(status IN ('PENDING','APPROVED','REJECTED')),
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT
                 );
                 CREATE TABLE IF NOT EXISTS unlock_approvals(
@@ -121,6 +121,10 @@ class ReconciliationEngine:
                 CREATE TRIGGER IF NOT EXISTS reconciliation_audit_events_no_delete BEFORE DELETE ON reconciliation_audit_events
                 BEGIN SELECT RAISE(ABORT, 'reconciliation audit events are immutable'); END;
             """)
+            for table in ("reconciliation_runs","unlock_requests"):
+                cols={r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
+                if "local_ledger_sha256" not in cols:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN local_ledger_sha256 TEXT")
 
     def _session(self):
         db = sqlite3.connect(self.database, timeout=10.0, isolation_level=None)
@@ -220,12 +224,58 @@ class ReconciliationEngine:
                 return False
         return False
 
+
+    @staticmethod
+    def _local_ledger_snapshot(db: sqlite3.Connection, account_id: str) -> tuple[dict, str]:
+        """Deterministic account-scoped PAPER ledger snapshot; caller must hold transaction."""
+        required = {"accounting_accounts","accounting_lots","accounting_fills","accounting_events",
+                    "lifecycle_orders","lifecycle_fills","budget_limits","reservations","fills",
+                    "budget_releases","budget_events","unified_fill_commits","fill_portfolio_risk_evidence",
+                    "execution_report_evidence","execution_report_quarantine"}
+        existing = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table''")}
+        missing = sorted(required-existing)
+        if missing:
+            raise ValueError("缺少统一本地账本表:"+",".join(missing))
+        acct = db.execute("SELECT * FROM accounting_accounts WHERE account_id=?", (account_id,)).fetchone()
+        if acct is None:
+            raise ValueError("本地会计账户未初始化")
+        snap = {"account":dict(acct)}
+        queries = {
+            "accounting_lots":("SELECT * FROM accounting_lots WHERE account_id=? ORDER BY lot_id",(account_id,)),
+            "accounting_fills":("SELECT * FROM accounting_fills WHERE account_id=? ORDER BY fill_id",(account_id,)),
+            "accounting_events":("SELECT * FROM accounting_events WHERE account_id=? ORDER BY event_id",(account_id,)),
+            "lifecycle_orders":("SELECT * FROM lifecycle_orders WHERE account_id=? ORDER BY order_id",(account_id,)),
+            "lifecycle_fills":("SELECT * FROM lifecycle_fills WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id",(account_id,)),
+            "budget_limits":("SELECT * FROM budget_limits WHERE account_id=? ORDER BY scope,scope_key",(account_id,)),
+            "reservations":("SELECT * FROM reservations WHERE account_id=? ORDER BY reservation_id",(account_id,)),
+            "fills":("SELECT * FROM fills WHERE reservation_id IN (SELECT reservation_id FROM reservations WHERE account_id=?) ORDER BY fill_id",(account_id,)),
+            "budget_releases":("SELECT * FROM budget_releases WHERE reservation_id IN (SELECT reservation_id FROM reservations WHERE account_id=?) ORDER BY release_id",(account_id,)),
+            "budget_events":("SELECT * FROM budget_events WHERE account_id=? ORDER BY event_id",(account_id,)),
+            "unified_fill_commits":("SELECT * FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id",(account_id,)),
+            "fill_portfolio_risk_evidence":("SELECT * FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id",(account_id,)),
+            "execution_report_evidence":("SELECT * FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id",(account_id,)),
+            "execution_report_quarantine":("SELECT * FROM execution_report_quarantine WHERE account_id=? ORDER BY quarantine_id",(account_id,)),
+        }
+        for name,(sql,args) in queries.items():
+            snap[name]=[dict(r) for r in db.execute(sql,args).fetchall()]
+        cash=Decimal(str(acct["cash"]))
+        if not cash.is_finite() or cash<0: raise ValueError("本地现金账本数值无效")
+        positions={}
+        for lot in snap["accounting_lots"]:
+            if isinstance(lot["quantity"],bool) or not isinstance(lot["quantity"],int) or lot["quantity"]<=0:
+                raise ValueError("本地持仓账本数量无效")
+            positions[lot["instrument"]]=positions.get(lot["instrument"],0)+lot["quantity"]
+        state={"cash":format(cash.normalize(),"f"),"positions":dict(sorted(positions.items()))}
+        return state,sha256(_canonical(snap).encode("utf-8")).hexdigest()
+
     def reconcile(self, *, account_id: str, paper_snapshot: Mapping | None = None) -> ReconciliationResult:
         account_id = _text(account_id, "account_id")
         required = ("ORDERS", "FILLS", "POSITIONS", "CASH")
         differences: list[str] = []
         hashes: list[str] = []
         report_times = []
+        local_state = None
+        local_digest = None
         if self.required_sources is None:
             # An authenticated signature alone does not establish that the
             # source is the account's authoritative broker/data source.
@@ -233,6 +283,7 @@ class ReconciliationEngine:
             # unlock an account without an explicit four-book source pin.
             differences.append("未配置ORDERS/FILLS/POSITIONS/CASH四类权威报告来源策略")
         with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
             reports = {}
             for kind in required:
                 row = db.execute("SELECT * FROM reconciliation_reports WHERE account_id=? AND report_type=? ORDER BY sequence DESC LIMIT 1",
@@ -267,6 +318,22 @@ class ReconciliationEngine:
                 local = [dict(r) for r in db.execute("SELECT fill_id,order_id,quantity,risk_amount,payload_sha256 FROM lifecycle_fills WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()]
                 if _canonical(sorted(local, key=lambda x: x["fill_id"])) != _canonical(sorted(reports["FILLS"].get("fills", []), key=lambda x: x.get("fill_id", ""))):
                     differences.append("成交记录与独立成交报告不一致")
+            try:
+                local_state, local_digest = self._local_ledger_snapshot(db, account_id)
+            except (sqlite3.Error, ValueError, InvalidOperation, KeyError) as exc:
+                differences.append(f"本地统一账本不可用，禁止PASS:{exc}")
+            if local_state is not None:
+                if "POSITIONS" in reports and _canonical(reports["POSITIONS"].get("positions")) != _canonical(local_state["positions"]):
+                    differences.append("positions与持久化本地会计账本不一致")
+                if "CASH" in reports:
+                    try:
+                        cash_value = format(Decimal(str(reports["CASH"].get("cash"))).normalize(), "f")
+                        if cash_value != local_state["cash"]:
+                            differences.append("cash与持久化本地会计账本不一致")
+                    except (InvalidOperation, ValueError):
+                        differences.append("独立现金报告数值无效")
+            if paper_snapshot is not None:
+                differences.append("调用方paper_snapshot不作为可信本地账本证据")
             # Internal hierarchical budget invariant: totals must remain finite/nonnegative.
             budget_rows = db.execute("SELECT scope,scope_key,limit_amount,reserved_amount,committed_amount FROM budget_limits WHERE account_id=?", (account_id,)).fetchall()
             if not budget_rows:
@@ -278,42 +345,25 @@ class ReconciliationEngine:
                         differences.append(f"预算账本超限或数值无效:{row['scope']}:{row['scope_key']}")
                 except (InvalidOperation, ValueError):
                     differences.append(f"预算账本数值不可解析:{row['scope']}:{row['scope_key']}")
-        # A PASS must never be issued from broker reports alone: without an
-        # independently supplied local ledger snapshot, positions and cash have
-        # not actually been reconciled. This reference project does not yet own
-        # a durable unified cash/position ledger, so absence is a hard failure.
-        if paper_snapshot is None:
-            differences.append("缺少独立本地持仓与现金账本快照，禁止判定PASS")
-        elif not isinstance(paper_snapshot, Mapping):
-            differences.append("纸面账本快照格式无效")
-        elif not {"positions", "cash"}.issubset(paper_snapshot):
-            differences.append("纸面账本快照缺少positions或cash字段")
-        else:
-            for kind, key in (("POSITIONS", "positions"), ("CASH", "cash")):
-                if kind in reports and _canonical(reports[kind].get(key)) != _canonical(paper_snapshot.get(key)):
-                    differences.append(f"{key}与纸面账本快照不一致")
-        status = "PASS" if not differences else "MISMATCH"
-        if differences:
-            self.lock_account(account_id, ";".join(differences))
+        status = "PASS" if not differences and local_digest else "MISMATCH"
+        if status != "PASS":
+            db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
+                       (account_id, ";".join(differences) or "本地账本指纹缺失"))
+        db.execute("INSERT INTO reconciliation_runs(account_id,status,differences,report_hashes,local_ledger_sha256) VALUES(?,?,?,?,?)",
+                   (account_id, status, _canonical(differences), _canonical(hashes), local_digest))
+        db.commit()
         locked = self.is_locked(account_id)
-        with self._session() as db:
-            db.execute("INSERT INTO reconciliation_runs(account_id,status,differences,report_hashes) VALUES(?,?,?,?)",
-                       (account_id, status, _canonical(differences), _canonical(hashes)))
         return ReconciliationResult(account_id, status, tuple(differences), tuple(hashes), locked)
 
 
     @staticmethod
-    def approval_message(*, request_id: str, account_id: str, report_hashes: str, approver_id: str) -> bytes:
+    def approval_message(*, request_id: str, account_id: str, report_hashes: str, local_ledger_sha256: str, approver_id: str) -> bytes:
         return _canonical({"action": "UNLOCK_ACCOUNT", "request_id": request_id,
                            "account_id": account_id, "report_hashes": report_hashes,
-                           "approver_id": approver_id}).encode()
+                           "local_ledger_sha256": local_ledger_sha256, "approver_id": approver_id}).encode()
 
     def request_unlock(self, *, account_id: str) -> str:
-        """Create a two-person unlock request only after a fresh successful reconciliation.
-
-        Creating a request never unlocks the account. The approval verifier is an
-        injected trust boundary; the bundled HMAC verifier is test-only.
-        """
+        """Create a two-person request bound to the current local-ledger fingerprint."""
         account_id = _text(account_id, "account_id")
         request_id = str(uuid.uuid4())
         with self._session() as db:
@@ -324,13 +374,19 @@ class ReconciliationEngine:
                 db.rollback(); raise PermissionError("账户仍处于独立风险控制冻结，不能通过对账审批解除")
             if not lock or not lock["locked"]:
                 db.rollback(); raise ValueError("账户未锁定，无需解锁审批")
-            run = db.execute("SELECT status,report_hashes FROM reconciliation_runs WHERE account_id=? ORDER BY run_id DESC LIMIT 1", (account_id,)).fetchone()
-            if not run or run["status"] != "PASS":
-                db.rollback(); raise ValueError("必须先完成PASS独立对账，方可申请解锁")
-            db.execute("INSERT INTO unlock_requests(request_id,account_id,report_hashes,status) VALUES(?,?,?,'PENDING')",
-                       (request_id, account_id, run["report_hashes"]))
+            run = db.execute("SELECT status,report_hashes,local_ledger_sha256 FROM reconciliation_runs WHERE account_id=? ORDER BY run_id DESC LIMIT 1", (account_id,)).fetchone()
+            if not run or run["status"] != "PASS" or not run["local_ledger_sha256"]:
+                db.rollback(); raise ValueError("必须先完成绑定本地账本指纹的PASS对账，方可申请解锁")
+            try:
+                _, digest = self._local_ledger_snapshot(db, account_id)
+            except (sqlite3.Error, ValueError, InvalidOperation, KeyError) as exc:
+                db.rollback(); raise ValueError(f"本地账本不可验证，拒绝解锁:{exc}") from None
+            if digest != run["local_ledger_sha256"]:
+                db.rollback(); raise ValueError("PASS对账后本地账本已变化，解锁申请拒绝")
+            db.execute("INSERT INTO unlock_requests(request_id,account_id,report_hashes,local_ledger_sha256,status) VALUES(?,?,?,?, 'PENDING')",
+                       (request_id, account_id, run["report_hashes"], digest))
             db.execute("INSERT INTO reconciliation_audit_events(account_id,request_id,event_type,actor_id,payload) VALUES(?,?, 'UNLOCK_REQUESTED','SYSTEM',?)",
-                       (account_id, request_id, _canonical({"report_hashes": run["report_hashes"]})))
+                       (account_id, request_id, _canonical({"report_hashes": run["report_hashes"], "local_ledger_sha256": digest})))
             db.commit()
         return request_id
 
@@ -352,7 +408,7 @@ class ReconciliationEngine:
             if request["status"] != "PENDING":
                 db.rollback(); raise ValueError("解锁申请不处于PENDING状态")
             message = self.approval_message(request_id=request_id, account_id=request["account_id"],
-                                            report_hashes=request["report_hashes"], approver_id=approver_id)
+                                            report_hashes=request["report_hashes"], local_ledger_sha256=request["local_ledger_sha256"], approver_id=approver_id)
             if not self.approval_verifier.verify(approver_id=approver_id, message=message, signature=signature):
                 db.rollback(); raise PermissionError("审批人身份/签名验证失败")
             duplicate = db.execute("SELECT 1 FROM unlock_approvals WHERE request_id=? AND approver_id=?", (request_id, approver_id)).fetchone()
@@ -366,7 +422,7 @@ class ReconciliationEngine:
             if len({r["approver_id"] for r in approvers}) < 2:
                 db.commit(); return False
             # Re-check latest reconciliation and report set under the same write lock.
-            latest = db.execute("SELECT status,report_hashes FROM reconciliation_runs WHERE account_id=? ORDER BY run_id DESC LIMIT 1", (request["account_id"],)).fetchone()
+            latest = db.execute("SELECT status,report_hashes,local_ledger_sha256 FROM reconciliation_runs WHERE account_id=? ORDER BY run_id DESC LIMIT 1", (request["account_id"],)).fetchone()
             lock = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?", (request["account_id"],)).fetchone()
             risk_lock = db.execute("SELECT locked FROM risk_control_locks WHERE account_id=?", (request["account_id"],)).fetchone()
             current_hashes = []
@@ -395,8 +451,16 @@ class ReconciliationEngine:
             if len(current_times) == 4 and (max(current_times) - min(current_times)).total_seconds() > self.max_report_skew_seconds:
                 stale_or_wrong_source = True
             current_hashes_json = _canonical(current_hashes)
+            try:
+                _, current_digest = self._local_ledger_snapshot(db, request["account_id"])
+            except (sqlite3.Error, ValueError, InvalidOperation, KeyError):
+                current_digest = None
             if (not latest or latest["status"] != "PASS" or latest["report_hashes"] != request["report_hashes"]
-                    or current_hashes_json != request["report_hashes"] or not lock or not lock["locked"]
+                    or current_hashes_json != request["report_hashes"]
+                    or not request["local_ledger_sha256"]
+                    or latest["local_ledger_sha256"] != request["local_ledger_sha256"]
+                    or current_digest != request["local_ledger_sha256"]
+                    or not lock or not lock["locked"]
                     or (risk_lock is not None and risk_lock["locked"])):
                 db.rollback(); raise ValueError("对账证据已变化或账户锁状态异常，解锁申请失效")
             if stale_or_wrong_source:
