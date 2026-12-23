@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed branch head: `02050b24f11d7181d43497b0cf86c8a6ca77a2b1`  
+Reviewed implementation commit: `c3db5f38369967054609e278d9bf47a7c2fb529f` (later commits update review documentation)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
