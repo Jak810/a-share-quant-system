@@ -151,6 +151,40 @@ class UpdateRunStore:
                 raise RuntimeError("更新任务租约已失效或已被恢复，拒绝覆盖终态记录")
 
 
+def sign_daily_update_snapshot(
+    report: DailyUpdateReport, *, dataset_id: str, schema_sha256: str,
+    retrieved_at: datetime, available_through: datetime, signer_key_id: str,
+    signer: Callable[[str, bytes], str],
+) -> SignedDatasetManifest:
+    """Turn a successful, hashed daily update into a signed point-in-time manifest.
+
+    The signer and its key lifecycle are externally governed. This helper binds
+    the run evidence; it does not certify provider truth or completeness.
+    """
+    if (not isinstance(report, DailyUpdateReport) or report.status != "success"
+            or not report.provider or not report.batch_sha256):
+        raise PermissionError("只有成功且具备批次SHA-256的日更任务才能签发数据集清单")
+    if not callable(signer):
+        raise TypeError("signer必须为可调用签名器")
+    unsigned = SignedDatasetManifest(
+        provider_id=report.provider, dataset_id=dataset_id,
+        snapshot_id=report.run_id, dataset_sha256=report.batch_sha256,
+        schema_sha256=schema_sha256, retrieved_at=retrieved_at,
+        available_through=available_through, signer_key_id=signer_key_id,
+        signature="signature-pending",
+    )
+    signature = signer(signer_key_id, unsigned.signed_payload())
+    if not isinstance(signature, str) or not signature or signature == "signature-pending":
+        raise ValueError("签名器未返回有效签名")
+    return SignedDatasetManifest(
+        provider_id=report.provider, dataset_id=dataset_id,
+        snapshot_id=report.run_id, dataset_sha256=report.batch_sha256,
+        schema_sha256=schema_sha256, retrieved_at=retrieved_at,
+        available_through=available_through, signer_key_id=signer_key_id,
+        signature=signature,
+    )
+
+
 def build_daily_update_run_key(
     *, as_of: date, request: BarRequest, providers: Sequence[MarketDataProvider],
     expected_sessions: Sequence[str], market_store: SQLiteMarketStore,
