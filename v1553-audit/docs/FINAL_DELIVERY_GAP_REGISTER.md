@@ -50,3 +50,12 @@
 - 新增直接SQL追加回归测试，确认插入失败且封存库存数量不变。
 - Push/PR安全验收均通过，完整后端测试 **884项通过**；Push/PR归档验证均通过。依赖一致性、pip-audit、compileall、生产wheel构建和wheel内容验证均通过。
 - 此项仅增强单机SQLite登记库的封存完整性，不等于WORM存储、跨主机共识或上游实验全量完整性证明；runner集成、独立审计、外部签名密钥治理和HA/fencing仍未关闭。
+
+
+## 2026-12-24 恢复事务边界复核：区分常规成交协调与隔离成交恢复
+
+- 复核文件：`unified_fill.py`、`accounting_ledger.py`、`order_lifecycle.py`、`risk_budget.py`、`reconciliation_importer.py`及恢复计划/提案模块。
+- 已存在的 `UnifiedFillCoordinator` 将风险预算、订单生命周期和纸面会计账本绑定到同一SQLite数据库，并通过统一事务处理常规已验证成交；这是单机PAPER常规成交路径，不是分布式/HA能力。
+- 该协调器尚未提供隔离成交恢复提交路径。隔离证据、恢复双人授权、恢复nonce消费、quarantine resolution、恢复回执、完整账户快照复核及独立解锁，尚未被证明在同一事务中形成完整写入闭环。
+- 因此不能仅因常规成交已有统一协调器，就启用 `ReconciliationOnlyImporter` 或把 `RecoveryCommitProposal` 变成可执行提交。恢复功能继续禁用；不得补记隔离成交、消费恢复nonce、释放UNKNOWN预留或解除对账锁。
+- 下一阶段必须在现有单一事务边界内设计专用恢复提交，并补齐崩溃注入、并发重放、幂等回执、账本指纹过期、nonce重放和全量回滚测试；生产启用仍需独立信任根、HA/fencing与独立全账户复核。
