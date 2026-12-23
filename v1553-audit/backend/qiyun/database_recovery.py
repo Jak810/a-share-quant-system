@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import os
+from numbers import Real
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -45,7 +47,10 @@ def _publish_temp(temp: Path, destination: Path, *, overwrite: bool) -> None:
 
 def _connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     if readonly:
-        uri = f"file:{path.resolve().as_posix()}?mode=ro"
+        # Path.as_uri() percent-encodes URI-significant characters such as
+        # '#', '?' and '%'. Without this, a legitimate filename can be
+        # truncated or interpreted as URI query parameters.
+        uri = f"{path.resolve().as_uri()}?mode=ro"
         return sqlite3.connect(uri, uri=True, timeout=10)
     return sqlite3.connect(str(path), timeout=10)
 
@@ -90,8 +95,11 @@ def backup_database(
         raise DatabaseRecoveryError("备份目标不能与源数据库相同")
     if dst.exists():
         raise DatabaseRecoveryError("备份目标已存在；拒绝覆盖既有备份")
-    if pages <= 0 or sleep < 0:
-        raise ValueError("备份参数无效")
+    if isinstance(pages, bool) or not isinstance(pages, int) or pages <= 0:
+        raise ValueError("pages必须为正整数")
+    if (isinstance(sleep, bool) or not isinstance(sleep, Real)
+            or not math.isfinite(float(sleep)) or sleep < 0):
+        raise ValueError("sleep必须为有限非负数")
     dst.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".tmp", dir=dst.parent)
     os.close(fd)
