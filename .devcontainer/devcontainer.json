@@ -13,6 +13,7 @@
       ]
     }
   },
+  "postCreateCommand": "bash .devcontainer/install-opencode.sh",
   "forwardPorts": [8000, 8080],
   "shutdownAction": "stopContainer"
 }
