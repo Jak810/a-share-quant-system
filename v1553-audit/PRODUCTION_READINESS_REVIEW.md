@@ -82,3 +82,12 @@ This is deliberately not described as a cross-database atomic transaction. The a
 The explicit adapter mirrors completed algorithm experiments to the sealed-family inventory. Six tests cover normal sync, failed/abandoned outcomes, outage/retry, conflicting retries, invalid metadata and concurrent duplicate submission. On exact source head `076c0d64d792381a1cab3a01ed5bfcb84388e590`, push and PR security/acceptance both passed **890 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
 
 The adapter is intentionally not a cross-database atomic commit. It is an explicit integration point, not proof all research execution paths call it. Upstream runner enforcement, start/termination event capture, independent inventory completeness audit, production signer lifecycle and multi-host HA/fencing remain blockers. Research admission still does not authorize execution.
+
+
+## Experiment inventory parity gate — verified source head a19c58f
+
+The experiment adapter now binds artifact hashes to the registered strategy code hash and records candidate ID/outcome in canonical evidence. A read-only parity check compares algorithm-registry experiments with family-inventory rows and rejects missing/malformed mirrors. It does not seal or attest: the two SQLite stores are read independently, and this check does not prove upstream runner completeness or provide a cross-database freeze.
+
+Eight focused tests cover retry, concurrency, missing mirror, conflicting replay and evidence binding. On exact source head `a19c58f021265beddac1fe40d84257a13d9ddb4a`, push and PR security/acceptance both passed **892 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed. No known dependency vulnerabilities were reported.
+
+Mandatory runner integration, independent completeness audit, governed signing keys and multi-host HA/fencing remain production blockers. Research admission still does not authorize strategy execution.
