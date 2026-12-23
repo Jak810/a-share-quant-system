@@ -232,3 +232,20 @@ broker cash/position evidence, and does not satisfy production identity/KMS/HSM
 or multi-host transaction requirements. Production reconciliation remains
 blocked until those external trust and deployment controls are independently
 implemented and accepted.
+
+## 2026-12-23 — Revalidate broker-source trust at final unlock
+
+The two-person unlock path now re-verifies each latest persisted ORDERS,
+FILLS, POSITIONS and CASH report against the currently injected evidence
+verifier while holding the final `BEGIN IMMEDIATE` transaction. This is
+in addition to checking the immutable report envelope hashes, freshness,
+source pinning, report-time skew, and local-ledger fingerprint. If a source
+key is revoked, a source trust-registry lookup no longer authorizes the
+account/source pair, or verification raises/fails, the unlock request is
+marked REJECTED and the account remains locked.
+
+This closes the interval in which a report could be valid at import/PASS time
+but no longer trusted at the final human approval. The included HMAC verifier
+is a test fixture only; this change does not supply production broker key
+management, revocation infrastructure, independent source governance, or a
+production asymmetric-signature verifier.
