@@ -57,11 +57,38 @@ def _dataset_verifier(key_id, payload, signature):
     return key_id == "dataset-test-key" and signature == hashlib.sha256(payload).hexdigest()
 
 
+def _runner_barrier(family_id, inventory_sha256, experiment_count):
+    from qiyun.research_governance import RunnerQuiescenceAttestation
+    draft = RunnerQuiescenceAttestation(
+        family_id=family_id, inventory_sha256=inventory_sha256,
+        experiment_count=experiment_count, runner_inventory_sha256=H2,
+        barrier_id="runner-barrier-" + family_id, active_run_count=0,
+        signer_id="runner-controller", issued_at=NOW-timedelta(minutes=1),
+        expires_at=NOW+timedelta(minutes=5), signature="pending",
+    )
+    return RunnerQuiescenceAttestation(
+        family_id=draft.family_id, inventory_sha256=draft.inventory_sha256,
+        experiment_count=draft.experiment_count,
+        runner_inventory_sha256=draft.runner_inventory_sha256,
+        barrier_id=draft.barrier_id, active_run_count=draft.active_run_count,
+        signer_id=draft.signer_id, issued_at=draft.issued_at,
+        expires_at=draft.expires_at,
+        signature=hashlib.sha256(draft.canonical_payload()).hexdigest(),
+    )
+
+
+def _runner_barrier_verifier(**payload):
+    return payload["signer_id"] == "runner-controller" and payload["signature"] == hashlib.sha256(
+        payload["canonical_payload"]
+    ).hexdigest()
+
+
 def _rank(items, **kwargs):
     proof = ExperimentFamilyAttestation(
         family_id="test-family", inventory_sha256="e" * 64,
         experiment_count=len(items) + 3,
         candidate_set_sha256=candidate_family_digest(items),
+        runner_barrier_sha256="f" * 64,
         signer_id="test-independent-auditor",
         issued_at=NOW - timedelta(minutes=1),
         expires_at=NOW + timedelta(minutes=5),
@@ -99,6 +126,7 @@ class ExperimentFamilyAttestationTests(unittest.TestCase):
         proof = ExperimentFamilyAttestation(
             family_id="family-2026-q4", inventory_sha256="c" * 64,
             experiment_count=17, candidate_set_sha256=candidate_family_digest(items),
+            runner_barrier_sha256="f" * 64,
             signer_id="independent-audit-service", issued_at=NOW - timedelta(minutes=1),
             expires_at=NOW + timedelta(minutes=5), signature="signed-payload",
         )
@@ -128,6 +156,7 @@ class ExperimentFamilyAttestationTests(unittest.TestCase):
         proof = ExperimentFamilyAttestation(
             family_id="family-expired", inventory_sha256="d" * 64,
             experiment_count=2, candidate_set_sha256=candidate_family_digest(items),
+            runner_barrier_sha256="f" * 64,
             signer_id="auditor", issued_at=NOW - timedelta(minutes=10),
             expires_at=NOW - timedelta(minutes=1), signature="signature",
         )
