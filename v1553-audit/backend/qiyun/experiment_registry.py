@@ -195,6 +195,21 @@ class AppendOnlyExperimentRegistry:
             db.commit()
         return SealedExperimentInventory(family_id, digest, len(rows), sealed_at)
 
+    def is_sealed(self, family_id: str) -> bool:
+        """Return whether a family is sealed; verify the digest before trusting SEALED."""
+        family_id = _identifier(family_id, "family_id")
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT state FROM experiment_families WHERE family_id=?",
+                (family_id,),
+            ).fetchone()
+        if row is None or row[0] == "OPEN":
+            return False
+        if row[0] != "SEALED":
+            raise RuntimeError("实验族状态无效")
+        self.get_sealed(family_id)
+        return True
+
     def get_sealed(self, family_id: str) -> SealedExperimentInventory:
         family_id = _identifier(family_id, "family_id")
         with closing(self._connect()) as db:
