@@ -60,12 +60,15 @@ class IntegrationTests(unittest.TestCase):
         args = dict(self.kwargs); args.update(overrides)
         return run_integrated_review(**args)
 
-    def test_complete_cycle_reaches_human_review_only(self):
+    def test_complete_paper_cycle_reaches_human_review_with_atomic_risk_deferred(self):
         result = self.run_cycle()
-        self.assertEqual(result.status, "BLOCKED")
+        self.assertEqual(result.status, "READY_FOR_HUMAN_REVIEW")
         self.assertTrue(result.allocation.lines)
-        self.assertTrue(any("中央风险服务" in x for x in result.blockers))
-        self.assertEqual(result.review.status, "BLOCKED")
+        self.assertFalse(result.blockers)
+        checks = dict(result.review.checks)
+        self.assertEqual(checks["central_risk_budget"], "DEFERRED")
+        self.assertEqual(checks["exposure_ledgers"], "DEFERRED")
+        self.assertTrue(any("延后至人工审批后的订单准入事务内" in x for x in result.warnings))
         self.assertFalse(result.order_created)
         self.assertFalse(result.broker_authorized)
 
