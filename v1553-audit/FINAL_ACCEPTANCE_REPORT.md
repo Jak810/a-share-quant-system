@@ -39,3 +39,21 @@ The two-person research-admission ledger now independently re-verifies the signe
 At this exact head, Push and PR security/acceptance both passed **865 backend tests**; Push and PR archive validation both passed. Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel validation passed.
 
 The signer/inventory limitations described in section 22 remain: the signed assertion still depends on a trusted independent signer and a genuinely complete inventory-generation process. No production experiment registry or independently audited global inventory is claimed.
+
+
+## 24. Signed dataset provenance enforced by research ranking and admission — 2026-12-23
+
+Source head: `cbfe59ccba1626411b88170702b73a0f99c4c09f`.
+
+Research candidates now carry a `SignedDatasetManifest` binding provider, dataset, snapshot, data SHA-256, schema SHA-256, retrieval/availability timestamps and signer key ID. The public ranking path verifies the manifest signature through an injected verifier, checks the provider against an explicit allowlist, requires the manifest data hash to match the candidate's dataset-quality evidence, and rejects data that was not available as of the ranking timestamp. Missing, untrusted, mismatched, forged or future-dated provenance adds `DATASET_PROVENANCE_UNVERIFIED`; such candidates cannot rank as eligible. Research admission repeats the same verification while recomputing the family ranking. Candidate-family signing now binds the exact signed manifest payload and signature, and provenance verification is bound to the individual candidate revision to prevent proof reuse across candidates sharing a data hash.
+
+The append-only experiment registry is now connected to attestation construction. `attest_sealed_experiment_family` obtains the sealed inventory digest and count from the registry and asks an injected signer to sign the canonical family proof. It refuses an unsealed family and rejects an inventory count smaller than the candidate set. Tests cover successful signing/verification, unsealed and undersized inventories, untrusted providers, missing manifests, forged signatures and candidate-specific proof reuse.
+
+Verification on this exact source head:
+- Push security/acceptance #51377478805: SUCCESS — **883 backend tests passed**.
+- Pull-request security/acceptance #51377489660: SUCCESS — **883 backend tests passed**.
+- Push archive validation #51377478753: SUCCESS.
+- Pull-request archive validation #51377489598: SUCCESS.
+- Dependency consistency, pip-audit (no known vulnerabilities), Python compileall, production wheel build and wheel-content verification passed.
+
+Residual limitations: signature verification depends on the configured independent verifier, trusted key lifecycle and provider allowlist. The registry proves integrity of submitted rows and sealed inventory, but does not independently prove that an upstream research runner submitted every experiment. Runner integration, external signer governance and independent completeness audit remain outstanding. The dataset manifest does not certify the upstream provider's truthfulness or completeness. Research admission remains non-executable and grants no broker or live-trading authority.
