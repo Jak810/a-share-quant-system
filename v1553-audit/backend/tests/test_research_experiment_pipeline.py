@@ -74,7 +74,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         def fail_once(entry):
             self.inventory.complete_run = original
             raise OSError("simulated inventory outage")
-        self.inventory.register = fail_once
+        self.inventory.complete_run = fail_once
         with self.assertRaises(ExperimentInventorySyncError) as caught:
             self.record()
         self.assertEqual(caught.exception.experiment_id, "trial-1")
@@ -274,9 +274,9 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         )
 
     def test_recovery_resumes_algorithm_record_after_inventory_mirror_outage(self):
-        original = self.inventory.register
+        original = self.inventory.complete_run
         def fail_once(entry):
-            self.inventory.register = original
+            self.inventory.complete_run = original
             raise OSError("temporary mirror outage")
         self.inventory.register = fail_once
         started = NOW - timedelta(minutes=10)
