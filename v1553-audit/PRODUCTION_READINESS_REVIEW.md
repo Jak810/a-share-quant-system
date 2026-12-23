@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `860533d16848fe8952b3ec666d3b3f75480dddcf` (documentation updated in later commits)  
+Reviewed implementation/test head: `db4483135c7c6ff805577157a0704047eef90a6d` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -589,6 +589,6 @@ These checks remain local reference/PAPER controls using injected verifiers. The
 
 Implementation head `860533d16848fe8952b3ec666d3b3f75480dddcf` adds `reconciliation_commit_protocol.py`, a pure immutable proposal builder derived from the read-only `RecoveryPlan`. It enumerates the intended all-ledger transaction write set and explicit atomicity/idempotency/fencing/revalidation/nonce-consumption/unlock invariants. It has no database handle or SQL writer, does not consume a nonce, and cannot resolve quarantine or release a reservation. `reject_commit_attempt()` always raises.
 
-The proposal is a design artifact only, not an implemented coordinator. In particular, the target receipt/nonce write set is not evidence that production receipt storage or production nonce infrastructure has been implemented. Production broker trust, KMS/HSM, independently authenticated approver identities, WORM, multi-host fencing/HA and independent post-recovery full-account review remain unimplemented. The account remains locked and UNKNOWN reservations remain held.
+The proposal is a design artifact only, not an implemented coordinator. Its nonce entry now names the existing `reconciliation_consumed_nonces` table; the proposed `recovery_commit_receipts` table does not yet exist and must not be mistaken for a deployed store. In particular, the target receipt/nonce write set is not evidence that production receipt storage or production nonce infrastructure has been implemented. Production broker trust, KMS/HSM, independently authenticated approver identities, WORM, multi-host fencing/HA and independent post-recovery full-account review remain unimplemented. The account remains locked and UNKNOWN reservations remain held.
 
-At this exact implementation head, all four GitHub Actions workflows passed: push security/acceptance #51359734984, push archive validation #51359735003, PR security/acceptance #51359755936 and PR archive validation #51359756390. Both security/acceptance runs passed **854 tests**; compileall, dependency consistency, pip-audit, production wheel verification (69 entries) and archive validation passed.
+At this exact implementation head, all four GitHub Actions workflows passed: push security/acceptance #51360267216, push archive validation #51360267310, PR security/acceptance #51360289292 and PR archive validation #51360289128. Both security/acceptance runs passed **854 tests**; compileall, dependency consistency, pip-audit, production wheel verification (69 entries) and archive validation passed.
