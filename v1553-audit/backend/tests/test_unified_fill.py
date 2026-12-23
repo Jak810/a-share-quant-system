@@ -534,6 +534,41 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row["executed_at"], "2026-12-21T02:00:00+00:00")
 
+    def test_raw_signed_execution_envelope_is_persisted_and_audited(self):
+        import hashlib
+        raw = b'{"exact":"broker-signed-bytes","signature":"fixture"}'
+        report = make_execution_report(
+            self.db, account_id="acct", order_id=self.order.order_id,
+            instrument="600000.SH", side="BUY", quantity=100, price="10",
+            fees="5", executed_at=self.when, cumulative=100, fill_id="raw-envelope-fill")
+        report = ExecutionReport(**(report.__dict__ | {"signed_envelope": raw}))
+        self.post(fill_id="raw-envelope-fill", execution_report=report)
+        with self.c._session() as db:
+            row = db.execute(
+                "SELECT signed_envelope,broker_envelope_sha256 FROM execution_report_evidence WHERE fill_id=?",
+                ("raw-envelope-fill",)).fetchone()
+            self.assertEqual(row["signed_envelope"], raw)
+            self.assertEqual(row["broker_envelope_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
+
+    def test_raw_signed_execution_envelope_tampering_locks_account(self):
+        import hashlib
+        raw = b'{"exact":"original"}'
+        report = make_execution_report(
+            self.db, account_id="acct", order_id=self.order.order_id,
+            instrument="600000.SH", side="BUY", quantity=100, price="10",
+            fees="5", executed_at=self.when, cumulative=100, fill_id="tampered-envelope-fill")
+        report = ExecutionReport(**(report.__dict__ | {"signed_envelope": raw}))
+        self.post(fill_id="tampered-envelope-fill", execution_report=report)
+        with self.c._session() as db:
+            db.execute("DROP TRIGGER execution_report_evidence_no_update")
+            db.execute("UPDATE execution_report_evidence SET signed_envelope=? WHERE fill_id=?",
+                       (b'{"exact":"tampered"}', "tampered-envelope-fill"))
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("签名信封完整性" in item for item in result["differences"]))
+
     def test_internal_audit_locks_account_when_execution_report_evidence_is_missing(self):
         self.post()
         with self.c._session() as db:
