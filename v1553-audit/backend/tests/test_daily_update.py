@@ -3,7 +3,10 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from qiyun.data_ingest import OHLCVBar
-from qiyun.daily_update import DailyUpdateReport, UpdateRunStore, build_daily_update_run_key, run_daily_update
+from qiyun.daily_update import (
+    DailyUpdateReport, UpdateRunStore, build_daily_update_run_key,
+    run_daily_update, sign_daily_update_snapshot,
+)
 from qiyun.market_store import BarRequest, SQLiteMarketStore
 
 TZ = timezone(timedelta(hours=8))
@@ -67,6 +70,33 @@ class DailyUpdateTests(unittest.TestCase):
         self.assertNotEqual(first,different_universe)
         self.assertNotEqual(first,different_calendar)
         self.assertNotEqual(first,different_label)
+
+    def test_successful_daily_update_can_be_signed_as_dataset_provenance(self):
+        report = self.run_task([Provider("akshare",[make_bar()])])
+        signer = lambda key_id, payload: hashlib.sha256(key_id.encode()+payload).hexdigest()
+        manifest = sign_daily_update_snapshot(
+            report, dataset_id="a-share-daily-bars", schema_sha256="b"*64,
+            retrieved_at=self.now(), available_through=self.now()-timedelta(days=1),
+            signer_key_id="market-data-signer-v1", signer=signer,
+        )
+        self.assertEqual(manifest.dataset_sha256,report.batch_sha256)
+        self.assertEqual(manifest.snapshot_id,report.run_id)
+        self.assertTrue(manifest.verify(
+            lambda key_id,payload,signature:
+                signature == hashlib.sha256(key_id.encode()+payload).hexdigest(),
+            expected_dataset_sha256=report.batch_sha256,as_of=self.now(),
+            allowed_providers=frozenset({"akshare"}),
+        ))
+
+    def test_failed_daily_update_cannot_be_signed_as_dataset_provenance(self):
+        failed = self.run_task([Provider("akshare",error=TimeoutError("offline"))],max_attempts=1)
+        with self.assertRaisesRegex(PermissionError,"只有成功"):
+            sign_daily_update_snapshot(
+                failed,dataset_id="a-share-daily-bars",schema_sha256="b"*64,
+                retrieved_at=self.now(),available_through=self.now()-timedelta(days=1),
+                signer_key_id="market-data-signer-v1",
+                signer=lambda key,payload:"signature",
+            )
 
     def test_success_for_one_universe_does_not_skip_another_universe(self):
         first = self.run_task([Provider("p",[make_bar()])])
