@@ -111,8 +111,18 @@ def run_integrated_review(
         blockers.append(policy_blocker)
     central_risk_verified = False
     exposure_ledgers_verified = False
+    # PAPER does not reserve budget before human approval. The controlled-order
+    # coordinator performs the authoritative risk revaluation, exposure checks,
+    # budget reservation and order creation atomically after approval. Defer
+    # only these two checks to that transaction; never defer them for live stages.
+    paper_risk_deferred = (
+        stage == AuthorizationStage.PAPER
+        and central_risk_service is None and central_risk_result is None
+    )
     if stage in {AuthorizationStage.PAPER, AuthorizationStage.MANUAL_LIVE}:
-        if central_risk_service is None or central_risk_result is None or not account_id or risk_policy is None:
+        if paper_risk_deferred:
+            pass
+        elif central_risk_service is None or central_risk_result is None or not account_id or risk_policy is None:
             blockers.append("集成交易入口缺少中央风险服务的有效预算预留及穿透风险快照，旧入口已封闭")
         else:
             central_risk_verified = central_risk_service.verify_result(
@@ -131,6 +141,8 @@ def run_integrated_review(
                 blockers.append("市场价值敞口账或集中度风险账不完整")
     trusted_central_result = central_risk_result if isinstance(central_risk_result, CentralRiskResult) else None
     warnings: list[str] = []
+    if paper_risk_deferred:
+        warnings.append("PAPER中央风险重估、穿透敞口与预算预留延后至人工审批后的订单准入事务内强制复核")
 
     portfolio = assess_portfolio_risk(account, sector_by_code, correlations, policy=risk_policy) if risk_policy is not None else assess_portfolio_risk(account, sector_by_code, correlations, cfg)
     if not portfolio.valid or not portfolio.allowed_for_research:
@@ -210,13 +222,13 @@ def run_integrated_review(
             else CheckStatus.UNKNOWN,
             policy_evidence, now),
         "central_risk_budget": _check(
-            CheckStatus.PASS if central_risk_verified else CheckStatus.FAIL
+            CheckStatus.DEFERRED if paper_risk_deferred else CheckStatus.PASS if central_risk_verified else CheckStatus.FAIL
             if stage in {AuthorizationStage.PAPER, AuthorizationStage.MANUAL_LIVE} else CheckStatus.UNKNOWN,
             {"verified": central_risk_verified,
              "reservation_id": (trusted_central_result.reservation.reservation_id
                                 if trusted_central_result and trusted_central_result.reservation else None)}, now),
         "exposure_ledgers": _check(
-            CheckStatus.PASS if exposure_ledgers_verified else CheckStatus.FAIL
+            CheckStatus.DEFERRED if paper_risk_deferred else CheckStatus.PASS if exposure_ledgers_verified else CheckStatus.FAIL
             if stage in {AuthorizationStage.PAPER, AuthorizationStage.MANUAL_LIVE} else CheckStatus.UNKNOWN,
             {"verified": exposure_ledgers_verified,
              "source_digest": (trusted_central_result.exposure.market_value.source_digest
