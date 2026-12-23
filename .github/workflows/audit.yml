@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   audit:
@@ -103,10 +103,9 @@ jobs:
           print("Audit report generated.")
           PY
 
-      - name: Commit audit report
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add audit_report.md
-          git commit -m "Add automated code audit report" || echo "No report changes"
-          git push
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: qiyun-code-audit
+          path: audit_report.md
+          if-no-files-found: error
