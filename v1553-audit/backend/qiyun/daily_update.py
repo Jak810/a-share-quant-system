@@ -12,7 +12,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Sequence
@@ -34,6 +34,8 @@ class DailyUpdateReport:
     coverage_complete: bool | None
     error: str | None
     batch_sha256: str | None = None
+    available_through: str | None = None
+    retrieved_at: str | None = None
 
 
 @contextmanager
@@ -137,23 +139,25 @@ class UpdateRunStore:
                 return False
         return True
 
-    def finish(self, report: DailyUpdateReport) -> None:
+    def finish(self, report: DailyUpdateReport) -> DailyUpdateReport:
+        finished_at = datetime.now(timezone.utc).isoformat()
+        final_report = replace(report, retrieved_at=finished_at)
         with _db(self.path) as con:
             changed = con.execute("""UPDATE update_runs SET status=?,finished_at=?,attempts=?,provider=?,
                 inserted_bars=?,unchanged_bars=?,coverage_complete=?,error=?,report_json=?,batch_sha256=?
                 WHERE run_key=? AND run_id=? AND status='running'""",
-                (report.status, datetime.now(timezone.utc).isoformat(), report.attempts,
-                 report.provider, report.inserted_bars, report.unchanged_bars,
-                 None if report.coverage_complete is None else int(report.coverage_complete),
-                 report.error, json.dumps(asdict(report), ensure_ascii=False), report.batch_sha256,
-                 report.run_key, report.run_id)).rowcount
+                (final_report.status, finished_at, final_report.attempts,
+                 final_report.provider, final_report.inserted_bars, final_report.unchanged_bars,
+                 None if final_report.coverage_complete is None else int(final_report.coverage_complete),
+                 final_report.error, json.dumps(asdict(final_report), ensure_ascii=False), final_report.batch_sha256,
+                 final_report.run_key, final_report.run_id)).rowcount
             if changed != 1:
                 raise RuntimeError("更新任务租约已失效或已被恢复，拒绝覆盖终态记录")
+        return final_report
 
 
 def sign_daily_update_snapshot(
-    report: DailyUpdateReport, *, dataset_id: str,
-    retrieved_at: datetime, available_through: datetime, signer_key_id: str,
+    report: DailyUpdateReport, *, dataset_id: str, signer_key_id: str,
     signer: Callable[[str, bytes], str],
 ) -> SignedDatasetManifest:
     """Turn a successful, hashed daily update into a signed point-in-time manifest.
@@ -162,10 +166,13 @@ def sign_daily_update_snapshot(
     the run evidence; it does not certify provider truth or completeness.
     """
     if (not isinstance(report, DailyUpdateReport) or report.status != "success"
-            or not report.provider or not report.batch_sha256):
+            or not report.provider or not report.batch_sha256
+            or not report.available_through or not report.retrieved_at):
         raise PermissionError("只有成功且具备批次SHA-256的日更任务才能签发数据集清单")
     if not callable(signer):
         raise TypeError("signer必须为可调用签名器")
+    retrieved_at = datetime.fromisoformat(report.retrieved_at)
+    available_through = datetime.fromisoformat(report.available_through)
     unsigned = SignedDatasetManifest(
         provider_id=report.provider, dataset_id=dataset_id,
         snapshot_id=report.run_id, dataset_sha256=report.batch_sha256,
@@ -283,6 +290,7 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
     provider_name = None
     inserted = unchanged = 0
     batch_sha256: str | None = None
+    available_through: str | None = None
     coverage_ok: bool | None = None
     error = None
     status = "failed"
@@ -317,7 +325,8 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
                 break
             if retry_delay_seconds:
                 sleeper(retry_delay_seconds * attempt)
-    report = DailyUpdateReport(run_id, run_key, status, attempts, provider_name,
-                               inserted, unchanged, coverage_ok, error, batch_sha256)
-    run_store.finish(report)
-    return report
+    report = DailyUpdateReport(
+        run_id, run_key, status, attempts, provider_name,
+        inserted, unchanged, coverage_ok, error, batch_sha256, available_through,
+    )
+    return run_store.finish(report)
