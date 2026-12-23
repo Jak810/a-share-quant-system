@@ -1,0 +1,158 @@
+import base64
+import json
+import unittest
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+
+from qiyun.broker_trust import (
+    TrustSnapshot, canonical_json_bytes, verify_broker_envelope,
+)
+
+
+NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+
+
+class Registry:
+    def __init__(self, snapshot):
+        self.value = snapshot
+        self.calls = []
+
+    def snapshot(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.value
+
+
+class SignatureBackend:
+    def __init__(self, result=True):
+        self.result = result
+        self.calls = []
+
+    def verify(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.result
+
+
+def make_envelope(**overrides):
+    payload = {"cash": "100000.00", "positions": []}
+    envelope = {
+        "schema_version": 1,
+        "canonicalization_profile": "JCS-LIKE-UTF8-V1",
+        "environment": "SANDBOX",
+        "broker_source_id": "broker-a",
+        "key_id": "key-7",
+        "account_id": "acct-1",
+        "report_type": "CASH",
+        "source_sequence": 17,
+        "report_id": "report-17",
+        "as_of": "2026-12-23T11:59:00Z",
+        "issued_at": "2026-12-23T11:59:30Z",
+        "expires_at": "2026-12-23T12:05:00Z",
+        "nonce": "nonce-17",
+        "payload_sha256": sha256(canonical_json_bytes(payload)).hexdigest(),
+        "payload": payload,
+        "signature_algorithm": "ED25519",
+        "signature": base64.b64encode(b"signature").decode("ascii"),
+    }
+    envelope.update(overrides)
+    return envelope
+
+
+def make_registry(**overrides):
+    values = dict(
+        source_id="broker-a", account_id="acct-1", environment="SANDBOX",
+        report_types=("CASH", "POSITIONS"), key_id="key-7", public_key=b"public-key",
+        signature_algorithm="ED25519", status="ACTIVE",
+        not_before=NOW - timedelta(days=1), not_after=NOW + timedelta(days=30),
+        registry_version=9, fetched_at=NOW,
+    )
+    values.update(overrides)
+    return Registry(TrustSnapshot(**values))
+
+
+class BrokerTrustTests(unittest.TestCase):
+    def verify(self, envelope=None, registry=None, backend=None, **kwargs):
+        raw = json.dumps(envelope or make_envelope(), separators=(",", ":")).encode()
+        return verify_broker_envelope(raw=raw, registry=registry or make_registry(),
+                                      signature_backend=backend or SignatureBackend(),
+                                      now=NOW, **kwargs)
+
+    def test_valid_report_uses_one_current_snapshot_and_signed_envelope(self):
+        registry, backend = make_registry(), SignatureBackend()
+        result = self.verify(registry=registry, backend=backend)
+        self.assertEqual(result.registry_version, 9)
+        self.assertEqual(result.key_id, "key-7")
+        self.assertEqual(len(registry.calls), 1)
+        self.assertEqual(backend.calls[0]["algorithm"], "ED25519")
+        self.assertIn(b'"payload_sha256"', backend.calls[0]["message"])
+
+    def test_duplicate_json_keys_rejected_before_registry_lookup(self):
+        raw = b'{"schema_version":1,"schema_version":1}'
+        registry = make_registry()
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            verify_broker_envelope(raw=raw, registry=registry,
+                                   signature_backend=SignatureBackend(), now=NOW)
+        self.assertEqual(registry.calls, [])
+
+    def test_unknown_extra_or_missing_fields_rejected(self):
+        for change in ({"extra": "x"}, {"nonce": None}):
+            envelope = make_envelope(**change)
+            if change == {"nonce": None}:
+                envelope.pop("nonce")
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.verify(envelope=envelope)
+
+    def test_payload_tampering_rejected_before_registry_lookup(self):
+        envelope = make_envelope()
+        envelope["payload"]["cash"] = "1.00"
+        registry = make_registry()
+        with self.assertRaisesRegex(ValueError, "digest"):
+            self.verify(envelope=envelope, registry=registry)
+        self.assertEqual(registry.calls, [])
+
+    def test_decimal_float_and_non_finite_values_rejected(self):
+        with self.assertRaisesRegex(ValueError, "floating-point"):
+            canonical_json_bytes({"price": 1.25})
+        with self.assertRaises(ValueError):
+            self.verify(envelope=make_envelope(expires_at="2026-12-23T11:59:59Z"))
+
+    def test_revoked_expired_or_wrong_scope_key_rejected(self):
+        cases = [
+            {"status": "REVOKED"},
+            {"not_after": NOW},
+            {"account_id": "other-account"},
+            {"report_types": ("POSITIONS",)},
+        ]
+        for change in cases:
+            with self.subTest(change=change), self.assertRaises(PermissionError):
+                self.verify(registry=make_registry(**change))
+
+    def test_stale_registry_and_registry_outage_fail_closed(self):
+        stale = make_registry(fetched_at=NOW - timedelta(seconds=16))
+        with self.assertRaisesRegex(PermissionError, "stale"):
+            self.verify(registry=stale)
+        unavailable = Registry(None)
+        with self.assertRaises(PermissionError):
+            self.verify(registry=unavailable)
+
+    def test_signature_backend_must_return_literal_true(self):
+        for value in (False, 1, None):
+            with self.subTest(value=value), self.assertRaises(PermissionError):
+                self.verify(backend=SignatureBackend(value))
+
+    def test_future_report_and_wrong_environment_rejected(self):
+        with self.assertRaisesRegex(ValueError, "future"):
+            self.verify(envelope=make_envelope(issued_at="2026-12-23T12:01:00Z"))
+        with self.assertRaisesRegex(PermissionError, "scope"):
+            self.verify(registry=make_registry(environment="PRODUCTION"))
+
+    def test_signature_is_bound_to_every_envelope_field(self):
+        backend = SignatureBackend()
+        self.verify(envelope=make_envelope(report_id="other-id"), backend=backend)
+        message = backend.calls[0]["message"]
+        self.assertIn(b"other-id", message)
+        self.assertIn(b"nonce-17", message)
+        self.assertIn(b"2026-12-23T11:59:30Z", message)
+
+
+if __name__ == "__main__":
+    unittest.main()
