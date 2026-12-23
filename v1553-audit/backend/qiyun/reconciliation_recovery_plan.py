@@ -85,12 +85,15 @@ def _json_safe(value: object):
 
 
 def _aware(value: object, field: str) -> datetime:
-    if not isinstance(value, str):
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError(f"{field}必须为带时区ISO-8601时间") from None
+    else:
         raise ValueError(f"{field}必须为带时区ISO-8601时间")
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        raise ValueError(f"{field}必须为带时区ISO-8601时间") from None
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{field}必须为带时区ISO-8601时间")
     return parsed.astimezone(timezone.utc)
