@@ -101,7 +101,7 @@ Tests must cover at least:
 - unrelated stream sequence numbers are never compared;
 - nonce replay and same-sequence/different-payload conflict lock the account;
 - expired/future timestamps, invalid signature, verifier exception and key revocation fail closed;
-- existing account reconciliation lock blocks all recovery writes;
+- existing account reconciliation lock blocks all recovery writes, including ordinary fill ingestion for an UNKNOWN order; regression coverage: `test_reconciliation_lock_blocks_normal_fill_ingestion` and `test_reconciliation_lock_blocks_fill_recovery_for_unknown_order`;
 - simultaneous fill/status/cancel workers and process crash/restart cannot double-post or release twice;
 - audit proves every state and budget mutation is bound to the exact authenticated evidence digest.
 
