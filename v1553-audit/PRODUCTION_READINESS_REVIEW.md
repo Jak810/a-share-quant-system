@@ -169,3 +169,14 @@ Regression coverage includes missing verifier rejection and rejection of a manif
 The research-candidate suspension and retirement transitions now reject caller-supplied timestamps earlier than the candidate's latest persisted lifecycle change. The check runs inside the same `BEGIN IMMEDIATE` transaction as the state update and event append, so a rejected backdated transition leaves both candidate state and event history unchanged. Regression tests cover backdated repeated suspension and retirement after suspension.
 
 This is an internal chronology invariant only. Actor identifiers and timestamps remain caller-supplied labels; production IAM, trusted time, and independently tamper-evident audit remain external release gates.
+
+
+## Additional G-001/G-003 review — terminal evidence freshness at transaction boundary
+
+A terminal order report's timestamp was originally checked before signature verification and before waiting to acquire SQLite's `BEGIN IMMEDIATE` write lock. A slow verifier or a contended writer could therefore allow a report to expire while queued, yet the stale report could still reach the reservation-release transaction.
+
+The terminal-report path now rechecks the report's age after acquiring the write lock and before reading reconciliation state or mutating any ledger. If the report has expired while signature verification or lock acquisition was in progress, the transaction is rolled back and the order/reservation remain unchanged.
+
+Regression test: `test_report_expiring_during_signature_verification_is_rejected` advances a controlled clock during verifier execution and proves the stale report cannot change order state, release budget, or persist terminal evidence.
+
+This closes the local transaction-boundary freshness gap in the single-host SQLite reference adapter. It does not provide a trusted external clock, broker adapter, production trust root, or multi-host coordination. CI verification for the current commit is pending.
