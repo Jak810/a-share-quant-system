@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `09e93120c914aaa192e926d0e394a32ecab52db0`  
+**Acceptance-tested source head:** `117d418c77c35b2d61756a38695968504771ff0a`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,18 +21,18 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 848 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 852 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Push security/acceptance: [#51356283243](https://github.com/Jak810/a-share-quant-system/actions/runs/51356283243) — SUCCESS.
-- Push archive validation: [#51356283104](https://github.com/Jak810/a-share-quant-system/actions/runs/51356283104) — SUCCESS.
-- Pull-request security/acceptance: [#51356295084](https://github.com/Jak810/a-share-quant-system/actions/runs/51356295084) — SUCCESS.
-- Pull-request archive validation: [#51356295049](https://github.com/Jak810/a-share-quant-system/actions/runs/51356295049) — SUCCESS.
-- Backend tests: **848 passed** in both security/acceptance runs.
+- Push security/acceptance: [#51357982353](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982353) — SUCCESS.
+- Push archive validation: [#51357982430](https://github.com/Jak810/a-share-quant-system/actions/runs/51357982430) — SUCCESS.
+- Pull-request security/acceptance: [#51358003208](https://github.com/Jak810/a-share-quant-system/actions/runs/51358003208) — SUCCESS.
+- Pull-request archive validation: [#51357997733](https://github.com/Jak810/a-share-quant-system/actions/runs/51357997733) — SUCCESS.
+- Backend tests: **852 passed** in both security/acceptance runs.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
@@ -207,3 +207,14 @@ This remains a read-only, fail-closed planner. It does not post a recovery fill,
 6. Perform independent production readiness review and explicit human release approval.
 
 **No broker orders, production credentials, production deployment, automatic strategy promotion or live trading were enabled by this work.**
+
+
+## 17. Broker order-image and accounting-event chain hardening — 2026-12-23
+
+At source head `117d418c77c35b2d61756a38695968504771ff0a`, the read-only recovery planner now requires the broker `open_orders` collection to be an exact subset of the full `orders` image, rejects duplicate/malformed order identifiers and duplicate rows in the order/fee/reservation/risk-budget collections, and requires the broker target order's filled quantity to equal known local lifecycle fills plus the quarantined fill (or the quarantined report's cumulative quantity when no local account ledger exists). When a local lifecycle account exists, the target order must also exist locally and match instrument, side and total quantity.
+
+The accounting cross-ledger audit now validates the unique ACCOUNT_OPENED event against initial cash, validates each UNIFIED_FILL_POSTED event against the accounting fill and unified commit receipt, and reconstructs the sequential cash-before/cash-after chain through to the current account balance. A tampered account-opening event regression test was added.
+
+All four workflows passed on this exact source head: push security/acceptance #51357982353, push archive validation #51357982430, PR security/acceptance #51358003208 and PR archive validation #51357997733. Both security/acceptance runs passed **852 backend tests**. Compileall, pip check, pip-audit (no known vulnerabilities), production wheel build/content verification (68 entries) and archive validation passed.
+
+The planner remains read-only and fail-closed; it does not post missing fills, consume nonces, release reservations or unlock accounts.
