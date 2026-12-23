@@ -139,12 +139,12 @@ class ExecutionEvidenceTests(unittest.TestCase):
     def test_report_identity_fields_reject_padding_and_controls(self):
         for field, value in (
             ("account_id", " acct"),
-            ("source_id", "broker\\nfixture"),
+            ("source_id", "broker\nfixture"),
             ("broker_execution_id", "exec-1 "),
-            ("order_id", "order-1\\x00"),
-            ("instrument", "600000.SH\\t"),
+            ("order_id", "order-1\x00"),
+            ("instrument", "600000.SH\t"),
             ("nonce", " n-1"),
-            ("source_signature", "fixture-valid\\n"),
+            ("source_signature", "fixture-valid\n"),
         ):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "规范化"):
                 self.verify(report=replace(self.report, **{field: value}))
@@ -153,7 +153,7 @@ class ExecutionEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "规范化十进制"):
             self.verify(report=replace(self.report, price=" 10.00"))
         with self.assertRaisesRegex(ValueError, "规范化十进制"):
-            self.verify(report=replace(self.report, fees="5.00\\n"))
+            self.verify(report=replace(self.report, fees="5.00\n"))
 
     def test_requested_fill_quantity_rejects_boolean_and_nonpositive_values(self):
         for value in (True, False, 0, -1, 100.0):
