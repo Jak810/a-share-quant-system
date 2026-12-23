@@ -293,3 +293,15 @@ This is a test-fixture correction plus exact-head revalidation; it does not rela
 Exact tested head `679a4b937579a324642436c989d28d5fb60a61d2`: push and PR security/acceptance passed **956 backend tests**; push and PR archive validation passed.
 
 This does not enable reconciliation-only missing-fill recovery. The importer remains disabled; no recovery receipt or nonce is consumed; quarantine is not resolved and reconciliation locks are not released. Multi-host transaction coordination, HA/fencing, production broker trust roots and independent full-account review remain unresolved.
+
+
+## 2026-12-24 — Unified ledger database identity hardening
+
+Exact tested source head: `74ff1ba40477e83f2b14bc7ec143b85483f952f9`.
+
+- `UnifiedFillCoordinator` now accepts only `str`/`Path` persistent database paths, rejects `:memory:` and SQLite URI aliases (including shared-cache memory URIs), rejects malformed path strings, and canonicalizes the path to one resolved absolute filesystem location.
+- The same canonical database path is passed to the risk-budget, order-lifecycle and accounting ledgers, preventing accidental per-connection in-memory databases from splitting what is intended to be a single SQLite transaction.
+- Tests cover memory/URI rejection, invalid path input types and canonical shared-path identity across all sub-ledgers.
+- Exact-head push and PR security/acceptance passed **957 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+This hardens the single-file atomic PAPER posting foundation. It does not implement or enable the quarantined-fill recovery importer; the recovery commit protocol remains non-executable, and no nonce is consumed, no reservation is released and no account is unlocked.
