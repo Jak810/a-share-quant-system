@@ -168,7 +168,7 @@ class AppendOnlyExperimentRegistry:
         sealed_at = _timestamp(now, "now")
         if isinstance(minimum_experiments, bool) or not isinstance(minimum_experiments, int) or minimum_experiments < 1:
             raise ValueError("minimum_experiments必须为正整数")
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             family = db.execute("SELECT state FROM experiment_families WHERE family_id=?", (family_id,)).fetchone()
             if family is None:
@@ -193,7 +193,7 @@ class AppendOnlyExperimentRegistry:
 
     def get_sealed(self, family_id: str) -> SealedExperimentInventory:
         family_id = _identifier(family_id, "family_id")
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             row = db.execute(
                 "SELECT state,inventory_sha256,experiment_count,sealed_at FROM experiment_families WHERE family_id=?",
                 (family_id,),
