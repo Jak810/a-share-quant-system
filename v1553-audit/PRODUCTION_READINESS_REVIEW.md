@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation commit: `e1e5909a05110ce78c62a805192cde5ea5b8aab8` (later commits update review documentation)  
+Reviewed implementation/test head: `ed6db36e65bb4a66c75285d4ac2008d4c81f1630` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -411,3 +411,16 @@ This is an evidence-preservation improvement only. The importer remains disabled
 - Security and acceptance run #51343415477: SUCCESS.
 - Complete backend suite: **774 tests passed**.
 - Compileall, wheel build, dependency consistency and pip-audit: SUCCESS.
+
+
+## Additional non-broker recovery hardening — 2026-12-23
+
+The generic recovery surface received two fail-closed improvements that do not require a vendor adapter:
+
+- `ReconciliationImportScope` and `ReconciliationAuthorizationEnvelope` reject identity strings with leading/trailing whitespace or ASCII control characters; approver IDs are also length-bounded. This reduces ambiguous scope and approver identifiers before a future production identity verifier is invoked. Structural validation is not authentication.
+- `backup_database` and `restore_database` now return a SHA-256 digest. Restore optionally pins the expected digest and rejects a mismatch before publication. No-overwrite publication uses an atomic same-directory hard link rather than a check-then-replace sequence, closing a destination-clobber race. The restore path fsyncs its containing directory after publication.
+- Added 13 regression tests covering canonical identity fields, digest pinning, mismatch rejection, existing-target preservation and atomic no-clobber publication.
+
+Latest acceptance-tested head: `ed6db36e65bb4a66c75285d4ac2008d4c81f1630`; 787 backend tests passed, and archive validation, compilation, wheel build/content checks, dependency consistency and vulnerability scanning passed.
+
+**Boundary:** these improvements do not implement broker evidence authentication, production key management, multi-host fencing, active fill recovery, UNKNOWN reservation resolution or account unlock. The importer remains disabled and production readiness remains blocked.
