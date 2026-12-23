@@ -584,6 +584,86 @@ class ResearchExperimentRecorder:
         self._complete_start(experiment_id, finished_at)
         return result
 
+    def run_backtest(
+        self, candidate_id: str, *, backtester: object,
+        bars, orders, clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+        family_id: str, experiment_id: str, dataset_sha256: str,
+        dataset_cutoff: datetime, config_sha256: str, artifact_sha256: str,
+        created_by: str, execution_context: Mapping | None = None,
+    ) -> Mapping:
+        """Run the repository's research-only backtester under durable trial capture.
+
+        Input iterables are materialized before the STARTED event; the backtest
+        itself is never repeated during recovery. Only bounded summary metrics
+        are persisted, not the full equity curve or trade tape.
+        """
+        run = getattr(backtester, "run", None)
+        if not callable(run):
+            raise TypeError("backtester必须提供可调用run方法")
+        bar_rows, order_rows = tuple(bars), tuple(orders)
+
+        def execute() -> Mapping:
+            report = run(bar_rows, order_rows)
+            required = (
+                "initial_cash", "final_asset", "net_return", "trade_count",
+                "win_rate", "profit_factor", "max_drawdown", "total_fees",
+                "total_slippage_cost", "rejected_orders", "closed_trade_count",
+                "realized_pnl",
+            )
+            if any(not hasattr(report, field) for field in required):
+                raise TypeError("回测报告缺少必要的汇总指标")
+            from math import isfinite
+            numeric = (
+                "initial_cash", "final_asset", "net_return", "win_rate",
+                "max_drawdown", "total_fees", "total_slippage_cost",
+                "realized_pnl",
+            )
+            values = {}
+            for field in numeric:
+                value = getattr(report, field)
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
+                    raise ValueError("回测报告包含非有限或非数值指标:" + field)
+                values[field] = value
+            profit_factor = report.profit_factor
+            if isinstance(profit_factor, bool) or not isinstance(profit_factor, (int, float)):
+                raise ValueError("profit_factor必须为数值")
+            if not (isfinite(profit_factor) or profit_factor == float("inf")):
+                raise ValueError("profit_factor不得为NaN或负无穷")
+            rejected = report.rejected_orders
+            if not isinstance(rejected, Mapping) or len(rejected) > 64:
+                raise ValueError("rejected_orders必须为有限映射")
+            rejected_summary = {}
+            for key, count in rejected.items():
+                if (not isinstance(key, str) or not key or len(key) > 64
+                        or isinstance(count, bool) or not isinstance(count, int)
+                        or count < 0):
+                    raise ValueError("rejected_orders包含无效项目")
+                rejected_summary[key] = count
+            counts = {}
+            for field in ("trade_count", "closed_trade_count"):
+                value = getattr(report, field)
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ValueError("回测交易计数无效:" + field)
+                counts[field] = value
+            return {
+                "backtest_engine": type(backtester).__name__,
+                **values,
+                **counts,
+                "profit_factor": profit_factor if isfinite(profit_factor) else None,
+                "profit_factor_status": "FINITE" if isfinite(profit_factor) else "NO_GROSS_LOSS",
+                "rejected_orders": dict(sorted(rejected_summary.items())),
+                "input_bar_count": len(bar_rows),
+                "input_order_count": len(order_rows),
+            }
+
+        return self.run_experiment(
+            candidate_id, execute=execute, clock=clock, family_id=family_id,
+            experiment_id=experiment_id, dataset_sha256=dataset_sha256,
+            dataset_cutoff=dataset_cutoff, config_sha256=config_sha256,
+            artifact_sha256=artifact_sha256, created_by=created_by,
+            execution_context=execution_context,
+        )
+
     def verify_family_inventory_parity(self, family_id: str) -> int:
         """Point-in-time parity check; it does not seal or attest the family.
 
