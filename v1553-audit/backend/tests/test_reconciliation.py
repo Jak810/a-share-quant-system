@@ -7,6 +7,7 @@ import unittest
 
 from qiyun.risk_budget import RiskBudgetLedger
 from qiyun.order_lifecycle import OrderLifecycleLedger
+from qiyun.unified_fill import UnifiedFillCoordinator
 from qiyun.reconciliation import ReconciliationEngine
 from support.unsafe_builders import HMACFixtureVerifier, HMACFixtureApprovalVerifier
 
@@ -20,6 +21,10 @@ class ReconciliationTests(unittest.TestCase):
         self.budget.configure_limit("acct", "ASSET", "STOCK", 80)
         self.budget.configure_limit("acct", "STRATEGY", "alpha", 70)
         self.orders = OrderLifecycleLedger(self.db)
+        self.unified = UnifiedFillCoordinator(self.db)
+        self.unified.accounting.open_account("acct", "100000")
+        with sqlite3.connect(self.db) as ledger_db:
+            ledger_db.execute("INSERT INTO accounting_lots(lot_id,account_id,instrument,quantity,unit_cost,bought_on,source_fill_id) VALUES('lot-1','acct','600000.SH',100,'100','2026-12-23','fixture-fill')")
         self.verifier = HMACFixtureVerifier({"fixture-broker": b"test-only-fixture-secret"})
         self.approval_verifier = HMACFixtureApprovalVerifier({"risk-a": b"fixture-a", "risk-b": b"fixture-b"})
         self.engine = ReconciliationEngine(
@@ -50,12 +55,11 @@ class ReconciliationTests(unittest.TestCase):
         self.assertFalse(result.locked)
         self.assertEqual(len(result.report_hashes), 4)
 
-    def test_complete_broker_reports_without_local_cash_position_snapshot_cannot_pass(self):
+    def test_persistent_local_ledger_is_used_without_caller_snapshot(self):
         self.complete_reports()
         result = self.engine.reconcile(account_id="acct")
-        self.assertEqual(result.status, "MISMATCH")
-        self.assertTrue(result.locked)
-        self.assertIn("缺少独立本地持仓与现金账本快照，禁止判定PASS", result.differences)
+        self.assertEqual(result.status, "PASS")
+        self.assertFalse(result.locked)
 
     def test_missing_report_fails_closed_and_locks_account(self):
         result = self.engine.reconcile(account_id="acct")
@@ -213,6 +217,13 @@ class ReconciliationTests(unittest.TestCase):
             db.close()
         self.assertNotIn(payload_digest, result.report_hashes)
 
+    def _request_ledger_hash(self, request_id):
+        db = sqlite3.connect(self.db)
+        try:
+            return db.execute("SELECT local_ledger_sha256 FROM unlock_requests WHERE request_id=?", (request_id,)).fetchone()[0]
+        finally:
+            db.close()
+
     def test_unlock_requires_pass_reconciliation_and_two_distinct_approvers(self):
         self.engine.lock_account("acct", "prior mismatch")
         self.complete_reports()
@@ -222,7 +233,7 @@ class ReconciliationTests(unittest.TestCase):
         request_id = self.engine.request_unlock(account_id="acct")
         # A duplicate identity cannot count as a second person.
         message = self.engine.approval_message(request_id=request_id, account_id="acct",
-                                               report_hashes=self._request_hashes(request_id), approver_id="risk-a")
+                                               report_hashes=self._request_hashes(request_id), local_ledger_sha256=self._request_ledger_hash(request_id), approver_id="risk-a")
         sig = self.approval_verifier.sign(approver_id="risk-a", message=message)
         self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=sig))
         with self.assertRaisesRegex(ValueError, "不能重复计票"):
@@ -244,7 +255,7 @@ class ReconciliationTests(unittest.TestCase):
         report_hashes = self._request_hashes(request_id)
         for approver in ("risk-a", "risk-b"):
             message = self.engine.approval_message(request_id=request_id, account_id="acct",
-                                                   report_hashes=report_hashes, approver_id=approver)
+                                                   report_hashes=report_hashes, local_ledger_sha256=self._request_ledger_hash(request_id), approver_id=approver)
             signature = self.approval_verifier.sign(approver_id=approver, message=message)
             unlocked = self.engine.approve_unlock(request_id=request_id, approver_id=approver, signature=signature)
         self.assertTrue(unlocked)
@@ -318,7 +329,7 @@ class ReconciliationTests(unittest.TestCase):
         request_id = self.engine.request_unlock(account_id="acct")
         hashes = self._request_hashes(request_id)
         message_a = self.engine.approval_message(request_id=request_id, account_id="acct",
-                                                 report_hashes=hashes, approver_id="risk-a")
+                                                 report_hashes=hashes, local_ledger_sha256=self._request_ledger_hash(request_id), approver_id="risk-a")
         signature_a = self.approval_verifier.sign(approver_id="risk-a", message=message_a)
         self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=signature_a))
         with sqlite3.connect(self.db) as db:
