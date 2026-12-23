@@ -132,3 +132,11 @@ Research job identity and dataset/config/seed metadata are protected from direct
 Exact source head `fbbe9a899779f4550a236b76c213a6c1e5591d0e`: **907 backend tests passed**; push and PR archive validation passed; compileall, dependency consistency, pip-audit and production wheel checks passed.
 
 The verifier and provider allowlist remain externally governed trust inputs. Signature validity does not independently prove source completeness or truth. The recorder integration remains opt-in, and other runner/search paths remain unmigrated. Cross-database atomicity, independent upstream completeness audit, signer governance and multi-host HA/fencing remain production blockers.
+
+## Sealed experiment-family start guard — 2026-12-24
+
+The append-only family registry now exposes an integrity-checked `is_sealed` check. The recorder checks it before persisting a new start event or invoking user experiment code, and rejects new starts for sealed families. A regression test proves no runner call or STARTED row is created after sealing.
+
+Exact source head `4d9e248375d9f9ee8e654741f52c7a96211f741e`: PR security/acceptance passed **908 backend tests**; PR archive validation and push archive validation passed. Push security/acceptance is completing.
+
+The guard is not an atomic barrier spanning the two SQLite databases. A caller-managed quiescence barrier is still required to prevent a concurrent seal/start race; this remains a production blocker.
