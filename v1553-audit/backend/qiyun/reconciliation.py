@@ -29,6 +29,18 @@ def _canonical(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
+def _snapshot_row(row: sqlite3.Row) -> dict:
+    """Normalize binary evidence to a collision-resistant digest for JSON fingerprints."""
+    result = dict(row)
+    for field, value in tuple(result.items()):
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            raw = bytes(value)
+            result[field] = {
+                "$binary_sha256": sha256(raw).hexdigest(),
+                "$binary_length": len(raw),
+            }
+    return result
+
 
 class EvidenceVerifier(Protocol):
     """Independent broker-source verifier required by reconciliation.
@@ -259,7 +271,7 @@ class ReconciliationEngine:
         acct = db.execute("SELECT * FROM accounting_accounts WHERE account_id=?", (account_id,)).fetchone()
         if acct is None:
             raise ValueError("本地会计账户未初始化")
-        snap = {"account":dict(acct)}
+        snap = {"account":_snapshot_row(acct)}
         queries = {
             "accounting_lots":("SELECT * FROM accounting_lots WHERE account_id=? ORDER BY lot_id",(account_id,)),
             "accounting_fills":("SELECT * FROM accounting_fills WHERE account_id=? ORDER BY fill_id",(account_id,)),
@@ -281,7 +293,7 @@ class ReconciliationEngine:
             "risk_control_events":("SELECT * FROM risk_control_events WHERE account_id=? ORDER BY event_id",(account_id,)),
         }
         for name,(sql,args) in queries.items():
-            snap[name]=[dict(r) for r in db.execute(sql,args).fetchall()]
+            snap[name]=[_snapshot_row(r) for r in db.execute(sql,args).fetchall()]
         cash=Decimal(str(acct["cash"]))
         if not cash.is_finite() or cash<0: raise ValueError("本地现金账本数值无效")
         positions={}
