@@ -2,9 +2,32 @@
 import unittest
 
 from qiyun.reconciliation_importer import (
+    ReconciliationAuthorizationEnvelope,
     ReconciliationImportScope,
     ReconciliationOnlyImporter,
 )
+
+
+def valid_envelope(**overrides):
+    values = {
+        "environment": "test",
+        "broker_source_id": "synthetic-broker",
+        "account_id": "synthetic-account",
+        "order_id": "synthetic-order",
+        "evidence_digest": "a" * 64,
+        "operation": "IMPORT_VERIFIED_MISSING_FILL",
+        "quantity_limit": 10,
+        "stream_namespace": "synthetic",
+        "stream_id": "stream-1",
+        "stream_epoch": 3,
+        "not_before": "2026-01-01T00:00:00Z",
+        "expires_at": "2026-01-01T00:05:00+00:00",
+        "nonce": "one-time-nonce",
+        "approver_ids": ("approver-a", "approver-b"),
+        "signature": b"synthetic-signature-not-trusted",
+    }
+    values.update(overrides)
+    return ReconciliationAuthorizationEnvelope(**values)
 
 
 class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
@@ -62,6 +85,57 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(TypeError):
                     ReconciliationOnlyImporter(feature_enabled=value)
+
+    def test_authorization_envelope_accepts_structurally_valid_shape_only(self):
+        envelope = valid_envelope()
+        self.assertEqual(envelope.quantity_limit, 10)
+        self.assertEqual(envelope.stream_epoch, 3)
+        # The synthetic bytes are accepted as shape only, never as a trusted signature.
+        self.assertEqual(envelope.signature, b"synthetic-signature-not-trusted")
+        self.assertFalse(ReconciliationOnlyImporter().readiness["operational"])
+
+    def test_authorization_envelope_rejects_wrong_operation(self):
+        with self.assertRaisesRegex(ValueError, "operation"):
+            valid_envelope(operation="UNLOCK_ACCOUNT")
+
+    def test_authorization_envelope_rejects_bool_quantity_and_epoch(self):
+        for field, value in (("quantity_limit", True), ("stream_epoch", False)):
+            with self.subTest(field=field):
+                with self.assertRaises(ValueError):
+                    valid_envelope(**{field: value})
+
+    def test_authorization_envelope_rejects_invalid_digest(self):
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            valid_envelope(evidence_digest="A" * 64)
+
+    def test_authorization_envelope_rejects_expiry_and_naive_timestamps(self):
+        with self.assertRaisesRegex(ValueError, "expires_at必须晚于"):
+            valid_envelope(expires_at="2025-12-31T23:59:59Z")
+        with self.assertRaisesRegex(ValueError, "必须为带时区"):
+            valid_envelope(not_before="2026-01-01T00:00:00")
+
+    def test_authorization_envelope_requires_distinct_dual_approvers(self):
+        with self.assertRaisesRegex(ValueError, "至少两个"):
+            valid_envelope(approver_ids=("same", "same"))
+        with self.assertRaisesRegex(ValueError, "至少两个"):
+            valid_envelope(approver_ids=("only-one",))
+
+    def test_authorization_envelope_rejects_missing_signature_bytes(self):
+        with self.assertRaisesRegex(ValueError, "signature"):
+            valid_envelope(signature=b"")
+
+    def test_scope_rejects_malformed_evidence_digest(self):
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            ReconciliationImportScope(
+                environment="test",
+                broker_source_id="broker",
+                account_id="account",
+                order_id="order",
+                evidence_digest="not-a-digest",
+                stream_namespace="namespace",
+                stream_id="stream",
+                stream_epoch="epoch",
+            )
 
 
 if __name__ == "__main__":
