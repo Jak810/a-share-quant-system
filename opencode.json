@@ -7,11 +7,12 @@
       "env": ["EXPLABS_API_KEY"],
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "baseURL": "https://api.experientiallabs.ai/v1"
+        "baseURL": "https://api.experientiallabs.ai/v1",
+        "apiKey": "{env:EXPLABS_API_KEY}"
       },
       "models": {
         "gpt-6-luna": {
-          "name": "Experiential gpt-6-luna"
+          "name": "gpt-6-luna"
         }
       }
     }
