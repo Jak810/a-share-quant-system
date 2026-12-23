@@ -19,6 +19,7 @@ from typing import Callable, Sequence
 from .data_quality import DatasetQualityEvidence
 from .dataset_provenance import SignedDatasetManifest
 from .experiment_registry import AppendOnlyExperimentRegistry
+from .research_experiment_pipeline import ResearchExperimentRecorder
 
 
 def _positive_timeout(value: object) -> float:
@@ -238,13 +239,24 @@ def verify_experiment_family_attestation(
 
 def attest_sealed_experiment_family(
     registry: AppendOnlyExperimentRegistry, family_id: str,
-    candidates: Sequence[ResearchCandidate], *, signer_id: str,
-    signer: Callable[..., str], issued_at: datetime, expires_at: datetime,
+    candidates: Sequence[ResearchCandidate], *, recorder: ResearchExperimentRecorder,
+    signer_id: str, signer: Callable[..., str], issued_at: datetime,
+    expires_at: datetime,
 ) -> ExperimentFamilyAttestation:
-    """Create a signed family proof from a sealed append-only experiment inventory."""
-    if not isinstance(registry, AppendOnlyExperimentRegistry) or not callable(signer):
-        raise ValueError("必须提供实验登记库和独立签名器")
+    """Sign only after the sealed inventory matches completed algorithm trials.
+
+    The parity check is point-in-time across two SQLite stores; the caller must
+    still quiesce upstream runners and obtain an independent inventory barrier.
+    """
+    if (not isinstance(registry, AppendOnlyExperimentRegistry)
+            or not isinstance(recorder, ResearchExperimentRecorder)
+            or recorder.inventory_registry is not registry
+            or not callable(signer)):
+        raise ValueError("必须提供同一实验登记库对应的ResearchExperimentRecorder和独立签名器")
     sealed = registry.get_sealed(family_id)
+    parity_count = recorder.verify_family_inventory_parity(family_id)
+    if parity_count != sealed.experiment_count:
+        raise PermissionError("封存库存数量与已完成算法实验数量不一致")
     if sealed.experiment_count < len(candidates):
         raise PermissionError("封存实验清单数量少于候选集合")
     draft = ExperimentFamilyAttestation(
