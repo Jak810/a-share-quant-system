@@ -64,7 +64,13 @@ def execution_report_payload(report: ExecutionReport) -> dict:
         "quantity": report.quantity,
         "price": report.price,
         "fees": report.fees,
-        "executed_at": report.executed_at.astimezone(timezone.utc).isoformat()\n            if isinstance(report.executed_at, datetime)\n            and report.executed_at.tzinfo is not None\n            and report.executed_at.utcoffset() is not None else None,
+        "executed_at": (
+            report.executed_at.astimezone(timezone.utc).isoformat()
+            if isinstance(report.executed_at, datetime)
+            and report.executed_at.tzinfo is not None
+            and report.executed_at.utcoffset() is not None
+            else None
+        ),
         "nonce": report.nonce,
     }
 
