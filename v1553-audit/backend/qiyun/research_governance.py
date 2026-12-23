@@ -234,7 +234,7 @@ def verify_experiment_family_attestation(
     return attestation.inventory_sha256
 
 
-def _verified_dataset_hashes(
+def _verified_dataset_bindings(
     candidates: Sequence[ResearchCandidate], *, verifier: Callable[[str, bytes, str], bool] | None,
     allowed_providers: frozenset[str] | None, as_of: datetime,
 ) -> frozenset[str]:
@@ -251,7 +251,7 @@ def _verified_dataset_hashes(
             verifier, expected_dataset_sha256=quality.dataset_sha256,
             as_of=as_of, allowed_providers=allowed_providers,
         ):
-            verified.add(quality.dataset_sha256)
+            verified.add((candidate.candidate_id, candidate.version, candidate.artifact_sha256, manifest.manifest_sha256))
     return frozenset(verified)
 
 def _rank_candidates_core(
@@ -260,7 +260,7 @@ def _rank_candidates_core(
     max_pbo: float = 0.20,
     max_drawdown: float = 0.35,
     min_observations: int = 100,
-    verified_dataset_hashes: frozenset[str] = frozenset(),
+    verified_dataset_bindings: frozenset[str] = frozenset(),
 ) -> tuple[RankedCandidate, ...]:
     """Internal ranking primitive; callers must pass the signed public gate first."""
     if not isinstance(candidates, Sequence) or isinstance(candidates, (str, bytes)) or not candidates:
@@ -294,7 +294,7 @@ def _rank_candidates_core(
             blockers.append("DATA_QUALITY_EVIDENCE_MISSING")
         else:
             blockers.extend(item.dataset_quality.blockers)
-            if item.dataset_quality.dataset_sha256 not in verified_dataset_hashes:
+            if item.dataset_quality.dataset_sha256 not in verified_dataset_bindings:
                 blockers.append("DATASET_PROVENANCE_UNVERIFIED")
         assessed.append((item, q_value, tuple(blockers)))
     eligible = sorted(
@@ -335,14 +335,14 @@ def rank_candidates(
     verify_experiment_family_attestation(
         candidates, family_attestation, verifier=family_verifier, now=now,
     )
-    verified_hashes = _verified_dataset_hashes(
+    verified_bindings = _verified_dataset_bindings(
         candidates, verifier=dataset_provenance_verifier,
         allowed_providers=allowed_dataset_providers, as_of=now,
     )
     return _rank_candidates_core(
         candidates, false_discovery_rate=false_discovery_rate,
         max_pbo=max_pbo, max_drawdown=max_drawdown,
-        min_observations=min_observations, verified_dataset_hashes=verified_hashes,
+        min_observations=min_observations, verified_dataset_bindings=verified_bindings,
     )
 
 
@@ -409,14 +409,14 @@ class ResearchAdmissionLedger:
             verify_experiment_family_attestation(
                 family_candidates, family_attestation, verifier=family_verifier, now=now,
             )
-            verified_hashes = _verified_dataset_hashes(
+            verified_bindings = _verified_dataset_bindings(
                 family_candidates, verifier=dataset_provenance_verifier,
                 allowed_providers=allowed_dataset_providers, as_of=now,
             )
             expected_rows = _rank_candidates_core(
                 family_candidates, false_discovery_rate=false_discovery_rate,
                 max_pbo=max_pbo, max_drawdown=max_drawdown,
-                min_observations=min_observations, verified_dataset_hashes=verified_hashes,
+                min_observations=min_observations, verified_dataset_bindings=verified_bindings,
             )
         except (ValueError, PermissionError) as exc:
             raise PermissionError("实验族完整性或重新排名验证失败") from exc
