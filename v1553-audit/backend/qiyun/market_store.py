@@ -194,6 +194,10 @@ class SQLiteMarketStore:
 
 def sync_provider(provider: MarketDataProvider, request: BarRequest,
                   store: SQLiteMarketStore) -> SyncReport:
+    if not isinstance(request, BarRequest) or not isinstance(store, SQLiteMarketStore):
+        raise TypeError("sync_provider必须接收BarRequest和SQLiteMarketStore")
+    if not callable(getattr(provider, "fetch_bars", None)):
+        raise TypeError("行情供应商必须提供可调用fetch_bars")
     provider_id = getattr(provider, "provider_id", None)
     if (not isinstance(provider_id, str) or not provider_id
             or provider_id != provider_id.strip() or len(provider_id) > 128
