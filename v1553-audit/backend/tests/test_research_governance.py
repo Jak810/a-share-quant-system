@@ -6,9 +6,11 @@ import unittest
 
 from qiyun.data_quality import DatasetQualityEvidence
 from qiyun.dataset_provenance import SignedDatasetManifest
+from qiyun.experiment_registry import AppendOnlyExperimentRegistry, ExperimentInventoryEntry
 from qiyun.research_governance import (
     ExperimentFamilyAttestation, ResearchAdmissionApproval, ResearchAdmissionLedger,
-    ResearchCandidate, benjamini_hochberg, candidate_family_digest, rank_candidates,
+    ResearchCandidate, attest_sealed_experiment_family, benjamini_hochberg,
+    candidate_family_digest, rank_candidates, verify_experiment_family_attestation,
 )
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
@@ -137,6 +139,46 @@ class ExperimentFamilyAttestationTests(unittest.TestCase):
         )
         with self.assertRaises(PermissionError):
             verify_experiment_family_attestation(items, live, now=NOW, verifier=lambda **kwargs: 1)
+
+
+class SealedExperimentRegistryAttestationTests(unittest.TestCase):
+    def test_sealed_registry_inventory_produces_verifiable_family_attestation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            registry = AppendOnlyExperimentRegistry(Path(directory) / "experiments.sqlite3")
+            for index, outcome in enumerate(("SUCCEEDED", "FAILED", "ABANDONED"), 1):
+                registry.register(ExperimentInventoryEntry(
+                    family_id="family-sealed", experiment_id=f"trial-{index}",
+                    outcome=outcome, configuration_sha256=H1,
+                    artifact_sha256=H1, evidence_sha256=H2,
+                    started_at=NOW - timedelta(minutes=10-index),
+                    finished_at=NOW - timedelta(minutes=9-index),
+                ))
+            sealed = registry.seal("family-sealed", now=NOW, minimum_experiments=3)
+            items = [candidate()]
+            proof = attest_sealed_experiment_family(
+                registry, "family-sealed", items, signer_id="inventory-signer",
+                signer=lambda **payload: hashlib.sha256(payload["canonical_payload"]).hexdigest(),
+                issued_at=NOW - timedelta(minutes=1), expires_at=NOW + timedelta(minutes=5),
+            )
+            self.assertEqual(proof.inventory_sha256, sealed.inventory_sha256)
+            self.assertEqual(proof.experiment_count, 3)
+            digest = verify_experiment_family_attestation(
+                items, proof, now=NOW,
+                verifier=lambda **payload: payload["signature"] == hashlib.sha256(
+                    payload["canonical_payload"]
+                ).hexdigest(),
+            )
+            self.assertEqual(digest, sealed.inventory_sha256)
+
+    def test_unsealed_or_insufficient_inventory_cannot_be_attested(self):
+        with tempfile.TemporaryDirectory() as directory:
+            registry = AppendOnlyExperimentRegistry(Path(directory) / "experiments.sqlite3")
+            with self.assertRaises(KeyError):
+                attest_sealed_experiment_family(
+                    registry, "missing", [candidate()], signer_id="signer",
+                    signer=lambda **payload: "signature",
+                    issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
+                )
 
 
 class ResearchRankingTests(unittest.TestCase):
