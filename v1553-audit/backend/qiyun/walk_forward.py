@@ -13,6 +13,18 @@ from statistics import mean, pstdev
 from typing import Sequence
 
 
+def _finite_real(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name}必须为有限实数且不得为布尔值")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name}必须为有限实数且不得为布尔值") from None
+    if not isfinite(number):
+        raise ValueError(f"{name}必须为有限实数且不得为布尔值")
+    return number
+
+
 @dataclass(frozen=True)
 class ValidationWindow:
     train_start: int
@@ -86,10 +98,14 @@ def _metrics(values: Sequence[float]) -> ReturnMetrics:
         if isinstance(r, bool) or not isinstance(r, Real) or not isfinite(r) or r <= -1:
             raise ValueError("每期收益必须为有限数值且大于-100%")
         equity *= 1.0 + r
+        if not isfinite(equity):
+            raise ValueError("复利权益计算溢出，拒绝生成无效回测指标")
         peak = max(peak, equity)
         max_dd = max(max_dd, (peak - equity) / peak if peak else 0.0)
     volatility = pstdev(values)
     sharpe = mean(values) / volatility * sqrt(252) if volatility > 0 else None
+    if not isfinite(max_dd) or (sharpe is not None and not isfinite(sharpe)):
+        raise ValueError("回测统计指标溢出或非有限，拒绝生成结果")
     return ReturnMetrics(len(values), equity - 1.0, max_dd, sharpe,
                          sum(x > 0 for x in values) / len(values))
 
@@ -114,17 +130,21 @@ def evaluate_walk_forward(timestamps: Sequence[datetime], gross_returns: Sequenc
         raise ValueError("所有时间戳必须为带时区datetime")
     if any(timestamps[i] >= timestamps[i + 1] for i in range(n - 1)):
         raise ValueError("时间戳必须严格递增且不得重复")
-    if any(isinstance(x, bool) or not isinstance(x, Real) or not isfinite(x) or x < 0 for x in turnover):
+    turnover_values = tuple(_finite_real(x, "换手率") for x in turnover)
+    if any(x < 0 for x in turnover_values):
         raise ValueError("换手率必须为有限非负数值")
-    if any(isinstance(x, bool) or not isinstance(x, Real) or not isfinite(x) or x <= -1 for x in gross_returns):
+    gross_values = tuple(_finite_real(x, "毛收益") for x in gross_returns)
+    if any(x <= -1 for x in gross_values):
         raise ValueError("毛收益必须为有限数值且大于-100%")
-    if isinstance(max_test_drawdown, bool) or not isinstance(max_test_drawdown, Real) or not isfinite(max_test_drawdown) or not 0 <= max_test_drawdown <= 1:
+    max_test_drawdown = _finite_real(max_test_drawdown, "最大测试回撤阈值")
+    if not 0 <= max_test_drawdown <= 1:
         raise ValueError("最大测试回撤阈值必须为0到1之间的有限数值")
     try:
         costs = tuple(cost_scenarios_bps)
     except TypeError as exc:
         raise ValueError("成本情景必须是数值序列") from exc
-    if not costs or any(isinstance(x, bool) or not isinstance(x, Real) or not isfinite(x) or x < 0 or x >= 10000 for x in costs):
+    costs = tuple(_finite_real(x, "成本情景") for x in costs)
+    if not costs or any(x < 0 or x >= 10000 for x in costs):
         raise ValueError("成本情景必须是非空的有限非负基点数值列表")
     windows = make_windows(n, train_size, validation_size, test_size, step, embargo)
     results: list[FoldResult] = []
