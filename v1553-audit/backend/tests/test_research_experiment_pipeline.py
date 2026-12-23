@@ -51,7 +51,8 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
     def test_completed_experiment_is_mirrored_and_sealable(self):
         result = self.record()
         self.assertEqual(result.latest_experiment_id, "trial-1")
-        sealed = self.recorder.seal_family("momentum", now=NOW)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        sealed = self.inventory.seal("momentum", now=NOW)
         self.assertEqual(sealed.experiment_count, 1)
         self.assertEqual(self.inventory.get_sealed("momentum"), sealed)
 
@@ -63,7 +64,8 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             started_at=NOW + timedelta(minutes=1),
             finished_at=NOW + timedelta(minutes=2),
         )
-        self.assertEqual(self.recorder.seal_family("momentum", now=NOW + timedelta(minutes=3)).experiment_count, 2)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 2)
+        self.assertEqual(self.inventory.seal("momentum", now=NOW + timedelta(minutes=3)).experiment_count, 2)
 
     def test_inventory_failure_is_explicit_and_retry_is_idempotent(self):
         original = self.inventory.register
@@ -76,10 +78,10 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.assertEqual(caught.exception.experiment_id, "trial-1")
         self.assertEqual(self.algorithm.get("candidate-1").latest_experiment_id, "trial-1")
         with self.assertRaisesRegex(PermissionError, "实验族库存与算法研究库"):
-            self.recorder.seal_family("momentum", now=NOW)
+            self.recorder.verify_family_inventory_parity("momentum")
         # Same experiment ID and payload repairs the missing inventory mirror.
         self.record()
-        self.assertEqual(self.recorder.seal_family("momentum", now=NOW).experiment_count, 1)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum").experiment_count, 1)
 
     def test_conflicting_retry_cannot_overwrite_inventory(self):
         self.record()
