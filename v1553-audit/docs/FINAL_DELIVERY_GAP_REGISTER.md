@@ -1,4 +1,19 @@
-# 最终交付缺口登记册（基于 V1.50 源码复核；V1.51 整改进行中）
+# 最终交付缺口登记册（历史阶段记录 + V1.55.3当前状态）
+
+# V1.55.3 当前状态补充（2026-12-23）
+
+本节为当前有效状态摘要；下方 V1.50/V1.51 等历史记录保留作变更历史，不应覆盖本节结论。
+
+- 当前工程候选分支：`release/v1.55.3`；最新代码/测试提交为 `a6c234050f844ffac74102eb33657c0a1dc05443`。
+- 代码基线 `855bbd8405b8` 的 GitHub Actions #287/#288 均成功：每条运行均通过647项后端测试、compileall、生产 wheel 构建和测试辅助代码排除检查。
+- 验收文档提交 `952ea7e4a25c` 的 Actions #289/#290 均成功。
+- 本次新增集成边界回归：MANUAL_LIVE 在政策未完整批准且无可信中央风险服务时必须 BLOCKED；集成审查不得创建订单或产生券商授权。新测试提交后的 CI 尚待完成。
+- G-021 在当前 wheel 检查范围内 CLOSED；其余G-001至G-020及G-023/G-024状态以本文件表格为准，仍包含PARTIAL/EXTERNAL/BLOCKED项目。
+- 集成路径现状：行情/证券池/机会扫描/市场状态/策略研究/Walk-forward/组合风险/资金分配/预交易审查有模块与测试；但`run_integrated_review`不负责抓取真实数据或签发订单。旧`CentralRiskService.verify_result`始终fail-closed，旧预算预留入口封闭；可信快照驱动的PAPER准入走`RiskControlledOrderCoordinator`/`PaperOrderAdmissionService`独立路径。不得将两条路径描述为已经端到端贯通。
+- G-002 UNKNOWN权威恢复导入器仍禁用；SQLite nonce/evidence adapter仅为单机参考实现。
+- 本项目当前仍是研究/PAPER工程候选，不具备真实券商生产交易准入条件。
+
+---
 
 状态含义：OPEN=未完成；PARTIAL=局部实现；EXTERNAL=需要外部数据/授权/基础设施；BLOCKED=当前架构或证据不足，不得生产启用。
 
