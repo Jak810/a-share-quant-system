@@ -617,6 +617,31 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
             ).fetchone()[0], 1)
 
+    def test_reconciliation_lock_blocks_fill_recovery_for_unknown_order(self):
+        self.c.orders.mark_unknown(self.order.order_id, reason="ambiguous broker outcome")
+        with self.c._session() as db:
+            db.execute(
+                """INSERT INTO reconciliation_locks(account_id,locked,reason)
+                   VALUES('acct',1,'missing authoritative execution evidence')
+                   ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason"""
+            )
+        with self.assertRaisesRegex(RuntimeError, "一致性审计锁定"):
+            self.post()
+        order = self.c.orders.get_order(self.order.order_id)
+        reservation = self.c.budget.get_reservation(self.res.reservation_id)
+        self.assertEqual(order.status, "UNKNOWN")
+        self.assertEqual(order.filled_quantity, 0)
+        self.assertEqual(reservation.status, "UNKNOWN")
+        self.assertEqual(reservation.remaining, Decimal("250"))
+        self.assertEqual(self.c.accounting.snapshot("acct").positions, {})
+        with self.c._session() as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM execution_report_evidence"
+            ).fetchone()[0], 0)
+            self.assertEqual(db.execute(
+                "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+            ).fetchone()[0], 1)
+
     def test_fill_sequence_is_fenced_by_newer_terminal_report(self):
         with self.c._session() as db:
             db.execute(
