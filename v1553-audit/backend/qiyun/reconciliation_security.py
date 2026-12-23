@@ -268,8 +268,11 @@ class SQLiteDurableNonceStore:
 
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
-        with sqlite3.connect(self.database, timeout=10) as db:
-            db.execute("PRAGMA journal_mode=WAL")
+        # Serialize schema creation as well as nonce writes. Multiple worker
+        # processes may construct this store simultaneously after a restart.
+        with sqlite3.connect(self.database, timeout=30, isolation_level=None) as db:
+            db.execute("PRAGMA busy_timeout=30000")
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS reconciliation_consumed_nonces (
                     namespace TEXT NOT NULL,
@@ -280,14 +283,17 @@ class SQLiteDurableNonceStore:
                     PRIMARY KEY(namespace, nonce)
                 )
             """)
-            db.executescript("""
+            db.execute("""
                 CREATE TRIGGER IF NOT EXISTS reconciliation_consumed_nonces_no_update
                 BEFORE UPDATE ON reconciliation_consumed_nonces
-                BEGIN SELECT RAISE(ABORT,'consumed reconciliation nonces are immutable'); END;
+                BEGIN SELECT RAISE(ABORT,'consumed reconciliation nonces are immutable'); END
+            """)
+            db.execute("""
                 CREATE TRIGGER IF NOT EXISTS reconciliation_consumed_nonces_no_delete
                 BEFORE DELETE ON reconciliation_consumed_nonces
-                BEGIN SELECT RAISE(ABORT,'consumed reconciliation nonces are immutable'); END;
+                BEGIN SELECT RAISE(ABORT,'consumed reconciliation nonces are immutable'); END
             """)
+            db.commit()
 
     def consume(self, *, namespace: str, nonce: str, authorization_digest: str,
                 expires_at: datetime, now: datetime) -> bool:
