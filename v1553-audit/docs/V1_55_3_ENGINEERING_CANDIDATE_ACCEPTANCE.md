@@ -111,3 +111,14 @@ Remaining candidate-release housekeeping:
 4. Keep the PR open and draft until review is complete. Do not merge or deploy solely because CI is green.
 
 Production release remains separately blocked by the external and system acceptance gates in Section 5.
+
+
+## 8. Subsequent integration-boundary test increment (2026-12-23)
+
+The earlier 647-test result above is retained as historical evidence for commit `855bbd8405b8`. Subsequent changes added two regression tests in `backend/tests/test_integration.py`:
+- MANUAL_LIVE must remain BLOCKED unless the risk policy is fully approved and a trusted central-risk result is supplied.
+- The integrated review is advisory only: it must not create an order or broker authorization.
+
+The code/test commit `a6c234050f844ffac74102eb33657c0a1dc05443` was validated by both Actions #291 and #292, each SUCCESS. Run #292 log records **649 tests, 0 failures, 0 errors** (`Ran 649 tests in 7.246s`, `OK`), followed by successful compileall, wheel build and test-only helper exclusion scan (63 wheel entries). The subsequent documentation-only commits `aa395e6c5a64` and later must still be judged by their own Actions results; do not transfer a prior SHA's CI status to a later commit.
+
+This incremental test work strengthens the fail-closed integration boundary. It does not complete end-to-end market-data-to-paper-order integration, does not restore the disabled legacy central-risk result path, and does not close the external G-001–G-020/G-023/G-024 gates.
