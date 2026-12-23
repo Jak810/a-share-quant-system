@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from qiyun.data_ingest import OHLCVBar
-from qiyun.daily_update import UpdateRunStore, build_daily_update_run_key, run_daily_update
+from qiyun.daily_update import DailyUpdateReport, UpdateRunStore, build_daily_update_run_key, run_daily_update
 from qiyun.market_store import BarRequest, SQLiteMarketStore
 
 TZ = timezone(timedelta(hours=8))
@@ -128,6 +128,21 @@ class DailyUpdateTests(unittest.TestCase):
             run_key,now=self.now(),minimum_age=timedelta(minutes=5),
             is_running=lambda _: False,
         ))
+
+    def test_late_worker_cannot_overwrite_recovered_failed_run(self):
+        started = self.now() - timedelta(minutes=20)
+        run_key = "late-worker-run"
+        self.runs.start(run_key,"late-worker-id",started_at=started)
+        self.assertTrue(self.runs.recover_stale(
+            run_key,now=self.now(),minimum_age=timedelta(minutes=5),
+            is_running=lambda _: False,
+        ))
+        late_success = DailyUpdateReport(
+            "late-worker-id",run_key,"success",1,"p",1,0,True,None,
+        )
+        with self.assertRaisesRegex(RuntimeError,"租约已失效"):
+            self.runs.finish(late_success)
+        self.assertEqual(self.runs.get(run_key).status,"failed")
 
     def test_running_duplicate_is_rejected(self):
         run_key = build_daily_update_run_key(
