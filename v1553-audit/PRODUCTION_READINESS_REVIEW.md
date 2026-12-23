@@ -353,3 +353,18 @@ Accordingly, late-fill containment is implemented and regression-tested, but end
 ### Reconciliation hard gate — unresolved quarantine and UNKNOWN reservations
 
 The reconciliation engine now explicitly refuses PASS while any account-scoped `execution_report_quarantine` row remains unresolved or any reservation remains `UNKNOWN`, even if the latest four signed reports otherwise appear to match the currently booked local fills/positions/cash. This prevents a report snapshot that omits or has not yet incorporated a quarantined late fill from being used as a false clean bill of health or as the prerequisite for two-person unlock. The mismatch is persisted and the account remains locked. Resolution requires a separately reviewed evidence-to-ledger recovery coordinator; the disabled importer cannot clear quarantine or rewrite the ledger. Regression tests cover both a quarantined late fill and an UNKNOWN reservation.
+
+### Additional G-002/G-014 review — source-stream isolation and verifier strictness
+
+The reconciliation report selector now treats sequence numbers as source-stream scoped. When a four-book authoritative source policy is configured, each report type selects the latest report only from its pinned source; a valid but non-authoritative source with a much larger sequence can no longer eclipse the designated source's report. Foreign-source evidence remains stored but cannot become authoritative input. Regression coverage imports a non-authoritative ORDERS report with a very high sequence and verifies that the pinned four-book set still reconciles.
+
+The evidence-verifier boundary now accepts only the literal boolean `True`. Truthy integers, strings or other objects are rejected. A verifier exception is treated as an authentication failure, the account is locked, and no report is persisted; backend exception details are not exposed through the public error.
+
+### Additional G-014 review — unambiguous pre-trade review checks
+
+The PAPER orchestration boundary now validates the immutable review-check tuple before interpreting it: every item must be a two-string tuple, every required check must appear exactly once, and unknown or duplicate names are rejected. This prevents dictionary last-write-wins behavior from allowing a duplicate PASS entry to mask an earlier FAIL entry in a forged review packet. The regression test recomputes the review digest and confirms rejection occurs before signature verification or order admission.
+
+### Cloud validation — verifier and review-boundary hardening
+
+GitHub Actions push run **#51339625624** and pull-request run **#51339629436** passed for commit `19100b05ad7a533916210cdb101a7faea9138faf`. The complete backend suite ran **760 tests** successfully; Python compilation, production wheel build, and wheel-content checks also passed. These checks validate the PAPER/reference package only and do not close the production broker, identity/KMS, multi-host fencing, missing-fill recovery, or live-trading release gates.
+
