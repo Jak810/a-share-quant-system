@@ -35,6 +35,7 @@ class RiskPolicySnapshot:
     parameter_status: Mapping[str, str]
     content_sha256: str
     approval_verified: bool = False
+    approval_reference: str | None = None
 
     @property
     def unapproved_parameters(self) -> tuple[str, ...]:
@@ -171,10 +172,13 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
         effective_from=effective_from, approved_by=approved_by,
         approved_at=approved_at, parameter_status=MappingProxyType(dict(states)),
         content_sha256=hashlib.sha256(raw_bytes).hexdigest(),
+        approval_reference=approval.get("approval_reference"),
     )
     if stage == AuthorizationStage.MANUAL_LIVE:
         if not snapshot.fully_approved:
             raise ValueError("MANUAL_LIVE必须使用完整批准且已生效的风险政策")
+        if not isinstance(snapshot.approval_reference, str) or not snapshot.approval_reference.strip():
+            raise ValueError("MANUAL_LIVE风险政策缺少外部审批证据引用")
         if approval_verifier is None or not callable(approval_verifier):
             raise ValueError("MANUAL_LIVE必须注入外部可信审批签名与身份验证器")
         try:
