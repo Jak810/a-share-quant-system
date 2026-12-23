@@ -342,6 +342,32 @@ class ResearchExperimentRecorder:
         if (("candidate_id" in result_payload and result_payload["candidate_id"] != candidate_id)
                 or ("outcome" in result_payload and result_payload["outcome"] != outcome)):
             raise ValueError("result中的candidate_id/outcome不得与本次实验身份冲突")
+        try:
+            start_payload = self.get_start_event(experiment_id)["payload"]
+        except KeyError:
+            start_payload = None
+        if start_payload is None:
+            if "_experiment_execution_context" in result_payload:
+                raise ValueError("不得伪造缺少持久化开始事件的execution_context")
+        else:
+            expected_start = {
+                "candidate_id": candidate_id,
+                "family_id": family_id,
+                "dataset_sha256": dataset_sha256,
+                "dataset_cutoff": _time(dataset_cutoff, "dataset_cutoff"),
+                "config_sha256": config_sha256,
+                "artifact_sha256": artifact_sha256,
+                "created_by": created_by,
+                "started_at": _time(started_at, "started_at"),
+            }
+            for key, expected in expected_start.items():
+                if start_payload.get(key) != expected:
+                    raise ValueError("完成记录与持久化开始事件不匹配:" + key)
+            context = start_payload.get("execution_context", {})
+            if ("_experiment_execution_context" in result_payload
+                    and result_payload["_experiment_execution_context"] != context):
+                raise ValueError("result执行上下文与持久化开始事件不匹配")
+            result_payload["_experiment_execution_context"] = context
         result_payload["candidate_id"] = candidate_id
         result_payload["outcome"] = outcome
         if not isinstance(started_at, datetime) or not isinstance(finished_at, datetime):
