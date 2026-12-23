@@ -174,6 +174,18 @@ class ResearchRankingTests(unittest.TestCase):
         self.assertFalse(untrusted.eligible)
         self.assertFalse(absent.eligible)
 
+    def test_provenance_verification_cannot_leak_between_candidates_sharing_dataset_hash(self):
+        from dataclasses import replace
+        trusted = candidate("trusted")
+        forged = candidate("forged")
+        forged = replace(forged, dataset_provenance=replace(
+            forged.dataset_provenance, signature="forged-signature",
+        ))
+        ranked = {row.candidate_id: row for row in _rank([trusted, forged])}
+        self.assertTrue(ranked["trusted"].eligible)
+        self.assertFalse(ranked["forged"].eligible)
+        self.assertIn("DATASET_PROVENANCE_UNVERIFIED", ranked["forged"].blockers)
+
     def test_ranking_rejects_tampered_dataset_manifest_signature(self):
         from dataclasses import replace
         item = candidate()
