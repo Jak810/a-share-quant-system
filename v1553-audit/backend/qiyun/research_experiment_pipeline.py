@@ -97,12 +97,20 @@ class ResearchExperimentRecorder:
                     db.rollback()
                     raise ValueError("已完成的experiment_id不得重新启动")
                 db.commit()
-                return
+                return False
+            already_recorded = db.execute(
+                "SELECT 1 FROM algorithm_experiments WHERE experiment_id=?",
+                (experiment_id,),
+            ).fetchone()
+            if already_recorded:
+                db.rollback()
+                raise ValueError("experiment_id已有完成记录；禁止重复执行，请先恢复库存同步")
             db.execute(
                 "INSERT INTO research_experiment_starts(experiment_id,payload_json,status,started_at) VALUES(?,?,'STARTED',?)",
                 (experiment_id, encoded, payload["started_at"]),
             )
             db.commit()
+        return True
 
     def _complete_start(self, experiment_id: str, completed_at: datetime) -> None:
         from .algorithm_research import _time
@@ -310,12 +318,14 @@ class ResearchExperimentRecorder:
         started_at = clock()
         if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
             raise ValueError("runner开始时间必须为带时区datetime")
-        self.start_experiment(
+        newly_started = self.start_experiment(
             candidate_id, family_id=family_id, experiment_id=experiment_id,
             dataset_sha256=dataset_sha256, dataset_cutoff=dataset_cutoff,
             config_sha256=config_sha256, artifact_sha256=artifact_sha256,
             created_by=created_by, started_at=started_at,
         )
+        if newly_started is not True:
+            raise RuntimeError("该实验已有未完成的持久化开始事件；禁止重复执行，须先运行恢复流程")
         try:
             result = execute()
         except Exception as exc:
