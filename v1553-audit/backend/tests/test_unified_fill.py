@@ -197,7 +197,7 @@ def _unified_schema_init_worker(database, barrier, queue):
 class UnifiedFillCoordinatorTests(unittest.TestCase):
 
     def test_unified_coordinator_rejects_per_connection_memory_database(self):
-        with self.assertRaisesRegex(ValueError, "禁止使用独立连接内存数据库"):
+        with self.assertRaisesRegex(ValueError, "内存数据库或SQLite URI"):
             UnifiedFillCoordinator(":memory:", risk_revaluation_service=make_service(),
                 fill_snapshot_verifier=AcceptTestSnapshot(),
                 execution_report_verifier=AcceptTestExecutionReport())
