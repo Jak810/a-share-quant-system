@@ -34,6 +34,7 @@ class RiskPolicySnapshot:
     approved_at: datetime | None
     parameter_status: Mapping[str, str]
     content_sha256: str
+    approval_verified: bool = False
 
     @property
     def unapproved_parameters(self) -> tuple[str, ...]:
@@ -44,6 +45,10 @@ class RiskPolicySnapshot:
         return (self.status == "approved" and not self.unapproved_parameters
                 and self.approved_by is not None and self.approved_at is not None
                 and self.effective_from is not None)
+
+    @property
+    def live_approved(self) -> bool:
+        return self.fully_approved and self.approval_verified
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -178,6 +183,8 @@ def load_risk_policy(path: str | Path, *, stage: AuthorizationStage,
             raise ValueError("风险政策外部审批验证器执行失败") from exc
         if verified is not True:
             raise ValueError("风险政策外部审批签名或审批人身份验证失败")
+        from dataclasses import replace
+        snapshot = replace(snapshot, approval_verified=True)
     return snapshot
 
 
