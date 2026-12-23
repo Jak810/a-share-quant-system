@@ -114,6 +114,19 @@ class ResearchAdmissionTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.ledger.admit(self.item, expired, now=NOW, ranking=self.ranking)
 
+    def test_rejects_ranking_reused_for_modified_candidate(self):
+        modified = candidate(oos_sharpe=9.9)
+        with self.assertRaises(PermissionError):
+            self.ledger.admit(modified, self.approvals, now=NOW, ranking=self.ranking)
+
+    def test_rejects_forged_eligible_rank_for_failed_local_quality_gate(self):
+        from dataclasses import replace
+        bad = candidate(point_in_time=False)
+        forged = replace(self.ranking, candidate_id=bad.candidate_id, pbo=bad.pbo,
+                         oos_sharpe=bad.oos_sharpe, blockers=())
+        with self.assertRaises(PermissionError):
+            self.ledger.admit(bad, self.approvals, now=NOW, ranking=forged)
+
     def test_cannot_admit_blocked_or_executable_candidate(self):
         blocked = rank_candidates([candidate(point_in_time=False)], family_complete=True)[0]
         with self.assertRaises(PermissionError):
