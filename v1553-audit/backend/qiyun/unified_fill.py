@@ -448,9 +448,19 @@ class UnifiedFillCoordinator:
                     db.rollback(); raise ValueError("统一成交ID幂等冲突或成交报告证据不一致")
                 db.commit()
                 return json.loads(prior["result_json"])
+            # Enforce one monotonic source sequence across fill and terminal
+            # reports for each (account, source). A cancel/reject report must not
+            # be followed by acceptance of an older fill report, and vice versa.
             latest_sequence = db.execute(
-                "SELECT MAX(source_sequence) FROM execution_report_evidence WHERE account_id=? AND source_id=?",
-                (order["account_id"], execution_report.source_id)).fetchone()[0]
+                """SELECT MAX(source_sequence) FROM (
+                       SELECT source_sequence FROM execution_report_evidence
+                       WHERE account_id=? AND source_id=?
+                       UNION ALL
+                       SELECT source_sequence FROM lifecycle_authoritative_reports
+                       WHERE account_id=? AND source_id=?
+                   )""",
+                (order["account_id"], execution_report.source_id,
+                 order["account_id"], execution_report.source_id)).fetchone()[0]
             if latest_sequence is not None and execution_report.source_sequence <= int(latest_sequence):
                 reason = "成交来源序号非单调递增，报告进入隔离并冻结账户"
                 db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason) VALUES(?,?,?,?,?,?,?,?,?)",
