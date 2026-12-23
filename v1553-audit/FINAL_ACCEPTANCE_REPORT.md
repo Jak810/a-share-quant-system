@@ -147,3 +147,18 @@ The existing durable `ResearchExperimentQueue` now records a hash of each newly 
 - Python compilation, dependency consistency, pip-audit and production wheel build/content checks passed.
 
 A lease expiry is a fencing boundary, not proof of process death. The queue remains research-only, and its attempts are not yet automatically mirrored into the separately governed algorithm/family-inventory registries. Mandatory all-runner inventory integration, independent completeness audit, external signer governance, cross-database atomicity and multi-host HA/fencing remain open.
+
+## 2026-12-24 — Global research queue integrated with family experiment inventory
+
+Exact source head: `cbb8e518b10e5b9654dde0d0d0bfbf7be1eea4c0`.
+
+- `ResearchExperimentQueue.run_one` now accepts an optional `ResearchExperimentRecorder`. When supplied, the trusted runner's validated result or failure is recorded in both the algorithm research registry and append-only family inventory.
+- Queue metadata is bound to the durable experiment start record: job ID, worker ID, lease-token SHA-256 and lease deadline. `get_start_event` exposes the immutable-by-convention persisted metadata to an external liveness/recovery authority.
+- Each lease attempt gets a distinct experiment ID derived from the job ID and lease token. Thus a reclaimed job does not overwrite the earlier attempt: every actual attempt is represented in the family inventory for multiple-testing accounting, including a stale attempt whose queue result is fenced.
+- Runner output validation occurs inside the recorder's execution callable, so provenance/metrics failures are recorded as FAILED rather than being omitted from the experiment family.
+- Two integration tests cover successful queue-to-inventory recording and failed runner capture; the stale-worker fencing test also confirms both actual attempts appear as distinct family trials.
+- Exact-head push and PR security/acceptance: SUCCESS — **902 backend tests passed**.
+- Exact-head push and PR archive validation: SUCCESS.
+- Dependency consistency, pip-audit, Python compileall, production wheel build and wheel-content verification passed.
+
+This integration is still opt-in: queue callers must explicitly provide a correctly governed recorder and registered candidate. Other runners/search paths have not all been migrated. Process liveness remains an external authority; lease expiry fences queue writes but does not prove process termination. The algorithm registry and family inventory remain separate SQLite databases, not a cross-database atomic transaction. Independent inventory completeness audit, signer governance and multi-host HA/fencing remain production blockers.
