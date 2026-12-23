@@ -302,6 +302,37 @@ class RecoveryPlanTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             _json_safe(object())
 
+    def test_broker_cash_and_positions_must_match_local_books_plus_missing_fill(self):
+        self.coordinator.accounting.open_account("acct-1", "100000.00")
+        matching = self.plan(broker_snapshot=self.snapshot(
+            cash="99742.55",
+            positions=[{"instrument": "600000.SH", "quantity": 25}],
+        ))
+        self.assertEqual(
+            matching.ledger_impact_preview["expected_account_state_after_recovery"],
+            {"cash": "99742.55", "positions": {"600000.SH": 25}},
+        )
+        mismatch = self.plan(broker_snapshot=self.snapshot(
+            cash="99742.56",
+            positions=[{"instrument": "600000.SH", "quantity": 25}],
+        ))
+        self.assertTrue(any("现金账本余额" in item or "broker cash differs" in item
+                            for item in mismatch.blockers))
+
+    def test_cross_ledger_orphan_accounting_fill_is_blocked(self):
+        self.coordinator.accounting.open_account("acct-1", "100000.00")
+        with self.coordinator._session() as db:
+            db.execute(
+                """INSERT INTO accounting_fills
+                   (fill_id,account_id,instrument,side,quantity,price,fees,executed_at,
+                    payload_sha256,realized_pnl)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                ("orphan-fill", "acct-1", "600000.SH", "BUY", 1, "10.00",
+                 "0.00", "2026-12-23T09:00:00+00:00", "a" * 64, "0"),
+            )
+        plan = self.plan()
+        self.assertTrue(any("跨账本成交ID不一致" in item for item in plan.blockers))
+
     def test_unknown_quarantine_id_is_not_guessed(self):
         with self.assertRaises(KeyError):
             self.plan(quarantine_id=999999)
