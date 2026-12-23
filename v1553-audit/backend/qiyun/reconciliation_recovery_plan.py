@@ -239,7 +239,6 @@ def prepare_recovery_plan(
         preview["would_release_reservation"] = False
         preview["would_unlock_account"] = False
         preview["ledger_writes_performed"] = False
-        preview["authorization_nonce_state"] = nonce_state
 
     if row_data["account_id"] != scope.account_id or row_data["order_id"] != scope.order_id:
         blockers.append("隔离记录与请求账户/订单不匹配")
