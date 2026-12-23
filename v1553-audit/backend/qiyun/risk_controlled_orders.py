@@ -119,6 +119,10 @@ class RiskControlledOrderCoordinator:
         self.orders = OrderLifecycleLedger(self.database, timeout=timeout)
         with self._session() as ctx:
             db = ctx.db
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""CREATE TABLE IF NOT EXISTS reconciliation_locks(
+                account_id TEXT PRIMARY KEY, locked INTEGER NOT NULL CHECK(locked IN (0,1)),
+                reason TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
             db.execute("""CREATE TABLE IF NOT EXISTS risk_snapshot_nonces(
                 account_id TEXT NOT NULL, nonce TEXT NOT NULL, content_sha256 TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -130,12 +134,8 @@ class RiskControlledOrderCoordinator:
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
                 event_type TEXT NOT NULL, reason TEXT NOT NULL, evidence_sha256 TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS risk_control_events_no_update
-                BEFORE UPDATE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS risk_control_events_no_delete
-                BEFORE DELETE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END;
-            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS risk_control_events_no_update BEFORE UPDATE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS risk_control_events_no_delete BEFORE DELETE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS controlled_order_evidence(
                 order_id TEXT PRIMARY KEY, snapshot_sha256 TEXT NOT NULL,
                 revaluation_sha256 TEXT NOT NULL, portfolio_risk_sha256 TEXT NOT NULL,
@@ -147,12 +147,9 @@ class RiskControlledOrderCoordinator:
                 # Backward-compatible additive migration from V1.29-V1.33 evidence.
                 # Historical rows remain explicitly marked as having no V1.34 digest.
                 db.execute("ALTER TABLE controlled_order_evidence ADD COLUMN portfolio_risk_sha256 TEXT NOT NULL DEFAULT ''")
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS controlled_order_evidence_no_update
-                BEFORE UPDATE ON controlled_order_evidence BEGIN SELECT RAISE(ABORT,'risk evidence is immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS controlled_order_evidence_no_delete
-                BEFORE DELETE ON controlled_order_evidence BEGIN SELECT RAISE(ABORT,'risk evidence is immutable'); END;
-            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS controlled_order_evidence_no_update BEFORE UPDATE ON controlled_order_evidence BEGIN SELECT RAISE(ABORT,'risk evidence is immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS controlled_order_evidence_no_delete BEFORE DELETE ON controlled_order_evidence BEGIN SELECT RAISE(ABORT,'risk evidence is immutable'); END""")
+            db.execute("COMMIT")
 
     def _session(self):
         db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
