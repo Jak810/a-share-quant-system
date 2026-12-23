@@ -116,7 +116,7 @@ class OrderLifecycleLedger:
                 BEGIN SELECT RAISE(ABORT, 'lifecycle events are append-only'); END;
                 CREATE TABLE IF NOT EXISTS lifecycle_authoritative_reports (
                     report_id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES lifecycle_orders(order_id),
-                    account_id TEXT NOT NULL, source_id TEXT NOT NULL, source_sequence INTEGER NOT NULL CHECK(source_sequence >= 0),
+                    account_id TEXT NOT NULL, source_id TEXT NOT NULL, source_sequence INTEGER NOT NULL CHECK(source_sequence >= 1),
                     status TEXT NOT NULL CHECK(status IN ('CANCELLED','REJECTED')),
                     cumulative_filled_quantity INTEGER NOT NULL CHECK(cumulative_filled_quantity >= 0),
                     as_of TEXT NOT NULL, nonce TEXT NOT NULL, payload_sha256 TEXT NOT NULL, signature TEXT NOT NULL,
