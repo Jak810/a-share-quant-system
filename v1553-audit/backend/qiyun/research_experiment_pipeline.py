@@ -646,11 +646,17 @@ class ResearchExperimentRecorder:
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
                     raise ValueError("回测报告包含非有限或非数值指标:" + field)
                 values[field] = value
+            if values["initial_cash"] <= 0 or values["final_asset"] < 0:
+                raise ValueError("回测初始资金必须为正且期末资产不得为负")
+            if not 0 <= values["win_rate"] <= 1 or not 0 <= values["max_drawdown"] <= 1:
+                raise ValueError("回测胜率和最大回撤必须位于[0,1]")
+            if values["net_return"] < -1 or values["total_fees"] < 0 or values["total_slippage_cost"] < 0:
+                raise ValueError("回测收益、费用或滑点成本超出有效范围")
             profit_factor = report.profit_factor
             if isinstance(profit_factor, bool) or not isinstance(profit_factor, (int, float)):
                 raise ValueError("profit_factor必须为数值")
-            if not (isfinite(profit_factor) or profit_factor == float("inf")):
-                raise ValueError("profit_factor不得为NaN或负无穷")
+            if not (isfinite(profit_factor) or profit_factor == float("inf")) or profit_factor < 0:
+                raise ValueError("profit_factor不得为负数、NaN或负无穷")
             rejected = report.rejected_orders
             if not isinstance(rejected, Mapping) or len(rejected) > 64:
                 raise ValueError("rejected_orders必须为有限映射")
@@ -667,6 +673,8 @@ class ResearchExperimentRecorder:
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ValueError("回测交易计数无效:" + field)
                 counts[field] = value
+            if counts["closed_trade_count"] > counts["trade_count"]:
+                raise ValueError("已平仓交易数不得超过总交易数")
             return {
                 "backtest_engine": type(backtester).__name__,
                 **values,
