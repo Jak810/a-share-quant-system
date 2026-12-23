@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
 
 from qiyun.data_quality import DatasetQualityEvidence
+from qiyun.dataset_provenance import SignedDatasetManifest
 from qiyun.research_governance import (
     ExperimentFamilyAttestation, ResearchAdmissionApproval, ResearchAdmissionLedger,
     ResearchCandidate, benjamini_hochberg, candidate_family_digest, rank_candidates,
@@ -27,7 +29,28 @@ def candidate(candidate_id="alpha", **changes):
             corporate_actions_point_in_time=True, trading_calendar_verified=True),
     )
     values.update(changes)
+    quality = values.get("dataset_quality")
+    if quality is not None and "dataset_provenance" not in values:
+        unsigned = SignedDatasetManifest(
+            provider_id="licensed-vendor", dataset_id="daily-bars",
+            snapshot_id="snapshot-test", dataset_sha256=quality.dataset_sha256,
+            schema_sha256=H2, retrieved_at=NOW,
+            available_through=NOW - timedelta(days=1),
+            signer_key_id="dataset-test-key", signature="placeholder",
+        )
+        values["dataset_provenance"] = SignedDatasetManifest(
+            provider_id=unsigned.provider_id, dataset_id=unsigned.dataset_id,
+            snapshot_id=unsigned.snapshot_id, dataset_sha256=unsigned.dataset_sha256,
+            schema_sha256=unsigned.schema_sha256, retrieved_at=unsigned.retrieved_at,
+            available_through=unsigned.available_through,
+            signer_key_id=unsigned.signer_key_id,
+            signature=hashlib.sha256(unsigned.signed_payload()).hexdigest(),
+        )
     return ResearchCandidate(**values)
+
+
+def _dataset_verifier(key_id, payload, signature):
+    return key_id == "dataset-test-key" and signature == hashlib.sha256(payload).hexdigest()
 
 
 def _rank(items, **kwargs):
@@ -44,7 +67,8 @@ def _rank(items, **kwargs):
         items, family_attestation=proof,
         family_verifier=lambda **payload: payload["signer_id"] == "test-independent-auditor"
             and payload["signature"] == "signed-test-proof",
-        now=NOW, **kwargs,
+        now=NOW, dataset_provenance_verifier=_dataset_verifier,
+        allowed_dataset_providers=frozenset({"licensed-vendor"}), **kwargs,
     )
 
 
@@ -137,6 +161,25 @@ class ResearchRankingTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             rank_candidates([candidate()])
 
+
+    def test_ranking_requires_signed_dataset_provenance_from_an_allowed_provider(self):
+        item = candidate()
+        missing = candidate(dataset_provenance=None)
+        untrusted = _rank([item], allowed_dataset_providers=frozenset({"untrusted-vendor"}))[0]
+        absent = _rank([missing])[0]
+        self.assertIn("DATASET_PROVENANCE_UNVERIFIED", untrusted.blockers)
+        self.assertIn("DATASET_PROVENANCE_UNVERIFIED", absent.blockers)
+        self.assertFalse(untrusted.eligible)
+        self.assertFalse(absent.eligible)
+
+    def test_ranking_rejects_tampered_dataset_manifest_signature(self):
+        from dataclasses import replace
+        item = candidate()
+        tampered = replace(item, dataset_provenance=replace(item.dataset_provenance, signature="forged"))
+        result = _rank([tampered])[0]
+        self.assertIn("DATASET_PROVENANCE_UNVERIFIED", result.blockers)
+        self.assertFalse(result.eligible)
+
     def test_rejects_duplicate_candidate_ids(self):
         with self.assertRaises(ValueError):
             _rank([candidate("same"), candidate("same")])
@@ -173,6 +216,8 @@ class ResearchAdmissionTests(unittest.TestCase):
             family_candidates=family, family_attestation=proof,
             family_verifier=lambda **payload: payload["signer_id"] == "test-independent-auditor"
                 and payload["signature"] == "signed-test-proof",
+            dataset_provenance_verifier=_dataset_verifier,
+            allowed_dataset_providers=frozenset({"licensed-vendor"}),
         )
 
     def tearDown(self):
