@@ -1,0 +1,196 @@
+"""Contract tests for reconciliation trust boundaries and durable local primitives."""
+from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime, timezone, timedelta
+import hashlib
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from qiyun.reconciliation_importer import (
+    ReconciliationAuthorizationEnvelope,
+    ReconciliationImportScope,
+)
+from qiyun.reconciliation_security import (
+    SQLiteDurableNonceStore,
+    SQLiteImmutableEvidenceArchive,
+    authorization_digest,
+    canonical_authorization_payload,
+    verify_authorization_signature,
+    verify_broker_execution_evidence,
+)
+
+
+def _consume_nonce_worker(database, namespace, nonce, digest):
+    store = SQLiteDurableNonceStore(database)
+    return store.consume(
+        namespace=namespace, nonce=nonce, authorization_digest=digest,
+        expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+    )
+
+
+def _envelope(**overrides):
+    values = dict(
+        environment="paper",
+        broker_source_id="synthetic-broker",
+        account_id="acct",
+        order_id="order",
+        evidence_digest="a" * 64,
+        operation="IMPORT_VERIFIED_MISSING_FILL",
+        quantity_limit=100,
+        stream_namespace="orders",
+        stream_id="stream-1",
+        stream_epoch=2,
+        not_before="2026-01-01T00:00:00Z",
+        expires_at="2027-01-01T00:00:00Z",
+        nonce="nonce-1",
+        approver_ids=("alice", "bob"),
+        signature=b"synthetic-signature",
+    )
+    values.update(overrides)
+    return ReconciliationAuthorizationEnvelope(**values)
+
+
+def _scope():
+    return ReconciliationImportScope(
+        environment="paper", broker_source_id="synthetic-broker",
+        account_id="acct", order_id="order", evidence_digest="a" * 64,
+        stream_namespace="orders", stream_id="stream-1", stream_epoch="2",
+    )
+
+
+class AcceptAuthorization:
+    def verify(self, *, canonical_payload, signature, approver_ids):
+        return signature == b"accepted-fixture" and approver_ids == ("alice", "bob")
+
+
+class AcceptBrokerEvidence:
+    def verify(self, *, scope, evidence):
+        return scope.account_id == "acct" and evidence == b"broker-evidence"
+
+
+class ReconciliationSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "security.sqlite3")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_authorization_payload_is_canonical_and_excludes_signature(self):
+        first = _envelope(signature=b"sig-a")
+        second = _envelope(signature=b"sig-b")
+        self.assertEqual(canonical_authorization_payload(first), canonical_authorization_payload(second))
+        self.assertEqual(authorization_digest(first), authorization_digest(second))
+
+    def test_authorization_signature_requires_literal_true(self):
+        class Truthy:
+            def verify(self, **kwargs):
+                return 1
+
+        with self.assertRaisesRegex(PermissionError, "验证失败"):
+            verify_authorization_signature(envelope=_envelope(), verifier=Truthy())
+
+    def test_authorization_signature_exception_fails_closed(self):
+        class Broken:
+            def verify(self, **kwargs):
+                raise RuntimeError("synthetic outage")
+
+        with self.assertRaisesRegex(PermissionError, "验证异常"):
+            verify_authorization_signature(envelope=_envelope(), verifier=Broken())
+
+    def test_authorization_signature_verifier_receives_canonical_payload_and_two_ids(self):
+        envelope = _envelope(signature=b"accepted-fixture")
+        digest = verify_authorization_signature(
+            envelope=envelope, verifier=AcceptAuthorization()
+        )
+        self.assertEqual(digest, authorization_digest(envelope))
+
+    def test_broker_evidence_verifier_is_bound_to_scope_and_returns_digest(self):
+        evidence = b"broker-evidence"
+        digest = verify_broker_execution_evidence(
+            scope=_scope(), evidence=evidence, verifier=AcceptBrokerEvidence()
+        )
+        self.assertEqual(digest, hashlib.sha256(evidence).hexdigest())
+
+    def test_broker_evidence_verifier_rejects_truthy_and_exceptions(self):
+        class Truthy:
+            def verify(self, **kwargs):
+                return "yes"
+
+        class Broken:
+            def verify(self, **kwargs):
+                raise RuntimeError("offline")
+
+        with self.assertRaisesRegex(PermissionError, "验证失败"):
+            verify_broker_execution_evidence(scope=_scope(), evidence=b"x", verifier=Truthy())
+        with self.assertRaisesRegex(PermissionError, "验证异常"):
+            verify_broker_execution_evidence(scope=_scope(), evidence=b"x", verifier=Broken())
+
+    def test_evidence_archive_is_content_addressed_persistent_and_immutable(self):
+        archive = SQLiteImmutableEvidenceArchive(self.db)
+        evidence = b"unaltered broker payload"
+        digest = archive.put(evidence)
+        self.assertEqual(digest, hashlib.sha256(evidence).hexdigest())
+        self.assertEqual(archive.put(evidence), digest)
+        self.assertEqual(SQLiteImmutableEvidenceArchive(self.db).get(digest), evidence)
+        with sqlite3.connect(self.db) as db:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "UPDATE reconciliation_evidence_archive SET payload=? WHERE digest=?",
+                    (b"tampered", digest),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute("DELETE FROM reconciliation_evidence_archive WHERE digest=?", (digest,))
+
+    def test_evidence_archive_rejects_missing_or_corrupt_digest(self):
+        archive = SQLiteImmutableEvidenceArchive(self.db)
+        with self.assertRaises(KeyError):
+            archive.get("a" * 64)
+        with self.assertRaises(ValueError):
+            archive.put(b"")
+
+    def test_nonce_store_survives_reconstruction_and_rejects_replay(self):
+        store = SQLiteDurableNonceStore(self.db)
+        args = dict(
+            namespace="broker:acct", nonce="n-1", authorization_digest="b" * 64,
+            expires_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        )
+        self.assertTrue(store.consume(**args))
+        self.assertFalse(SQLiteDurableNonceStore(self.db).consume(**args))
+
+    def test_nonce_store_rejects_expired_and_naive_timestamps(self):
+        store = SQLiteDurableNonceStore(self.db)
+        args = dict(namespace="broker:acct", nonce="n-expired",
+                    authorization_digest="c" * 64,
+                    expires_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    now=datetime(2026, 6, 1, tzinfo=timezone.utc))
+        with self.assertRaisesRegex(PermissionError, "已过期"):
+            store.consume(**args)
+        args["expires_at"] = datetime(2027, 1, 1)
+        with self.assertRaisesRegex(ValueError, "带时区"):
+            store.consume(**args)
+
+    def test_concurrent_nonce_consumption_is_exactly_once_across_processes(self):
+        SQLiteDurableNonceStore(self.db)
+        with ProcessPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(
+                _consume_nonce_worker,
+                [self.db] * 12,
+                ["broker:acct"] * 12,
+                ["one-race-nonce"] * 12,
+                ["d" * 64] * 12,
+            ))
+        self.assertEqual(results.count(True), 1)
+        self.assertEqual(results.count(False), 11)
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM reconciliation_consumed_nonces").fetchone()[0],
+                1,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
