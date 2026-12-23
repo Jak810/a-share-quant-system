@@ -114,6 +114,22 @@ class ResearchAdmissionTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.ledger.admit(self.item, expired, now=NOW, ranking=self.ranking)
 
+    def test_rejects_non_boolean_ranking_authority_flags(self):
+        from dataclasses import replace
+        for forged in (replace(self.ranking, eligible=1),
+                       replace(self.ranking, executable=0)):
+            with self.subTest(forged=forged), self.assertRaises(PermissionError):
+                self.ledger.admit(self.item, self.approvals, now=NOW, ranking=forged)
+
+    def test_rejects_malformed_rank_metric_types(self):
+        from dataclasses import replace
+        for forged in (replace(self.ranking, pbo=True),
+                       replace(self.ranking, oos_sharpe=True),
+                       replace(self.ranking, adjusted_p_value=True),
+                       replace(self.ranking, blockers="")):
+            with self.subTest(forged=forged), self.assertRaises(PermissionError):
+                self.ledger.admit(self.item, self.approvals, now=NOW, ranking=forged)
+
     def test_rejects_ranking_reused_for_modified_candidate(self):
         modified = candidate(oos_sharpe=9.9)
         with self.assertRaises(PermissionError):
