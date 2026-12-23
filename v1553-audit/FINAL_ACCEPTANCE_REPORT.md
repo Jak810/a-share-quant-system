@@ -299,3 +299,17 @@ Exact source head: `255d75dff1830796b26a5b4bff2686da232c64d5`.
 - Exact-head push and PR security/acceptance both passed **926 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 Limitations: the parity check reads two independent SQLite stores and is point-in-time, not an atomic cross-database freeze. Upstream runners must be quiesced and an independent inventory barrier obtained before family sealing/signing. A signature still authenticates the signer’s statement; it does not independently prove upstream trial completeness.
+
+
+## 2026-12-24 — Market-data ingestion, failover and daily-update recovery hardening
+
+Exact source head: `69b0c37bfa4122084d7d8a43034d7e01b3d168d0`.
+
+- Tightened `OHLCVBar`, `DataBatch` and `BarRequest` validation: canonical identifiers, timezone-aware timestamps, finite non-bool numeric values, literal boolean market flags, valid SHA-256/row counts, normalized row order and duplicate-key rejection.
+- `sync_provider` now rejects duplicate bars and partial requested-code coverage before any write. Persisted SQLite flags are validated as 0/1 and restored as booleans; calendar writes/queries validate source IDs, date rows and lowercase SHA-256.
+- Failover now occurs only for classified transport failures or empty responses. Data-contract errors propagate without fallback; AkShare transport errors are wrapped and redacted. Unexpected provider exception messages are not persisted in daily-update history.
+- Daily-update idempotency keys bind the as-of date, complete security universe, date range, adjustment basis, expected sessions, provider priority, market-store path and run label. The report persists the provider batch SHA-256.
+- Added liveness-gated stale-run recovery. Only a literal `False` from an external process-liveness authority can mark a stale run failed; a late worker cannot overwrite the recovered terminal state.
+- Exact-head push and PR security/acceptance both passed **946 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+Remaining boundary: tests use controlled/fake provider responses; no live AkShare connectivity, authenticated provider snapshot completeness, independently verified exchange calendar or production data SLA has been established. Strict requested-code coverage may reject legitimately inactive/unlisted instruments; callers must scope requests correctly. Broker sandbox and production deployment remain separate gates.

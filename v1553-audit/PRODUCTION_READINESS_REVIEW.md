@@ -222,3 +222,16 @@ The family-attestation helper now requires the concrete `ResearchExperimentRecor
 Exact source head `255d75dff1830796b26a5b4bff2686da232c64d5`: push and PR security/acceptance passed **926 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel-content verification passed.
 
 Residual boundary: parity is a point-in-time comparison across two independent SQLite stores, not an atomic cross-database freeze. Upstream runners must be quiesced and an independent inventory barrier obtained before sealing/signing. The signer’s signature does not independently prove upstream experiment completeness.
+
+
+## Market-data contract and daily-update recovery — 2026-12-24
+
+Market ingestion now enforces canonical OHLCV/request/batch contracts, rejects boolean numeric values, validates market flags, normalizes batch ordering, and rejects duplicate keys. Provider sync rejects partial requested-code coverage before writes. SQLite market flags are checked for corruption on read; trading calendar writes and queries validate source identifiers, date rows and SHA-256.
+
+Failover is limited to classified transport failures and empty responses. Contract/data-quality errors propagate rather than being hidden by another vendor. AkShare request errors are wrapped in a redacted transport exception; unexpected provider exception messages are not stored in daily-update history.
+
+Daily-update idempotency is now scoped to the full request identity (security universe, range, adjustment basis, expected calendar, provider priority, target store and run label). The provider batch digest is retained in the run report. Stale runs can be marked failed only after an external liveness authority returns literal `False`; late completion is fenced from overwriting the recovered state.
+
+Exact source head `69b0c37bfa4122084d7d8a43034d7e01b3d168d0`: push and PR security/acceptance passed **946 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel verification passed.
+
+Production boundary: provider tests are controlled/mocked; no live AkShare connectivity, authenticated snapshot completeness, independently verified exchange calendar, data SLA or broker sandbox validation is claimed. Real production provider and calendar integration remain open.
