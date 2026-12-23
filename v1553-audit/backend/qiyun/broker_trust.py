@@ -191,8 +191,11 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
 
     # Exactly one snapshot call: its implementation must be linearizable and
     # reject stale or unavailable registry state rather than returning cache.
-    snapshot = registry.snapshot(source_id=source_id, account_id=account_id,
-                                 environment=environment, key_id=key_id)
+    try:
+        snapshot = registry.snapshot(source_id=source_id, account_id=account_id,
+                                     environment=environment, key_id=key_id)
+    except Exception as exc:
+        raise PermissionError("current trust registry lookup failed") from exc
     if not isinstance(snapshot, TrustSnapshot):
         raise PermissionError("current trust registry snapshot unavailable")
     if (snapshot.source_id != source_id or snapshot.account_id != account_id
