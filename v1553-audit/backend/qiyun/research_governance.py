@@ -7,7 +7,7 @@ profitability guarantee.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import math
@@ -175,8 +175,12 @@ class RunnerQuiescenceAttestation:
             value = getattr(self, name)
             if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError(f"{name}必须为带时区时间")
-        if self.expires_at.astimezone(timezone.utc) <= self.issued_at.astimezone(timezone.utc):
+        issued = self.issued_at.astimezone(timezone.utc)
+        expires = self.expires_at.astimezone(timezone.utc)
+        if expires <= issued:
             raise ValueError("runner quiescence proof有效期无效")
+        if expires - issued > timedelta(minutes=15):
+            raise ValueError("runner quiescence proof有效期不得超过15分钟")
 
     def canonical_payload(self) -> bytes:
         payload = {
