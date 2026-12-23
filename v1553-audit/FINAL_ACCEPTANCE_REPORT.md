@@ -226,3 +226,13 @@ Exact source head: `39ccfe01c204f9747a08440c6567e86544a20be5`.
 - Compileall, dependency consistency, pip-audit and production wheel build/content checks passed.
 
 The direct completed-record compatibility path without a STARTED event remains for imported/manual historical records; it does not provide the in-flight active-run guarantee. All live research execution paths must use the recorder wrapper or equivalent durable start protocol. Cross-database atomicity between algorithm and inventory SQLite stores remains unresolved.
+
+## 2026-12-24 — Durable STARTED event is mandatory by default
+
+Exact source head: `495b3be63afc51a2986cf7d910aa34b8671c7224`.
+
+- `record_completed` now rejects a result without a matching durable STARTED event by default. Historical/manual imported records must explicitly pass `allow_unstarted_legacy=True`; that path does not acquire an active-run lease and is not a live execution path.
+- The default execution path verifies the persisted start identity and carries its immutable context into the result evidence. This prevents a caller from silently bypassing the active-run/seal coordination.
+- Exact-head PR security/acceptance: SUCCESS — **918 backend tests passed**. PR archive validation: SUCCESS. Push archive validation: SUCCESS; push security/acceptance is completing.
+
+The explicit legacy switch is retained only for historical/imported completion records. Production/live runners must use `run_experiment` or the equivalent durable start protocol.
