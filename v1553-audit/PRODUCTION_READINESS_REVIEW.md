@@ -592,3 +592,21 @@ Implementation head `860533d16848fe8952b3ec666d3b3f75480dddcf` adds `reconciliat
 The proposal is a design artifact only, not an implemented coordinator. Its nonce entry now names the existing `reconciliation_consumed_nonces` table; the proposed `recovery_commit_receipts` table does not yet exist and must not be mistaken for a deployed store. In particular, the target receipt/nonce write set is not evidence that production receipt storage or production nonce infrastructure has been implemented. Production broker trust, KMS/HSM, independently authenticated approver identities, WORM, multi-host fencing/HA and independent post-recovery full-account review remain unimplemented. The account remains locked and UNKNOWN reservations remain held.
 
 At this exact implementation head, all four GitHub Actions workflows passed: push security/acceptance #51360267216, push archive validation #51360267310, PR security/acceptance #51360289292 and PR archive validation #51360289128. Both security/acceptance runs passed **854 tests**; compileall, dependency consistency, pip-audit, production wheel verification (69 entries) and archive validation passed.
+
+
+
+## Latest research admission hardening and acceptance — 2026-12-23
+
+Source head: `7f0e0ff18ac7de66b8676a59e86849d523484691`.
+
+Research admission now rejects a ranking reused for a modified candidate, validates ranking/candidate metric binding, and independently rechecks candidate-local quality and bias gates before admission. Two regression tests cover stale ranking reuse and forged eligible rankings for a candidate failing point-in-time controls.
+
+Verification at this exact source head:
+- Security/acceptance push run #51361555305: SUCCESS; 856 backend tests passed.
+- Archive validation push run #51361555485: SUCCESS.
+- Python compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel-content verification: PASS.
+- No known dependency vulnerabilities reported.
+
+This does not independently prove that the caller's multiple-testing family attestation is complete or authenticate the underlying data/research source. It grants no execution rights.
+
+Unchanged production blockers: atomic missing/late-fill recovery coordinator; production broker trust and authenticated human identity; KMS/HSM and WORM; multi-host transaction fencing/HA; independently reviewed full-account reconciliation and separate dual-control unlock; approved domestic broker sandbox and real-time market-data validation. PAPER mode and the live trading gate remain closed.
