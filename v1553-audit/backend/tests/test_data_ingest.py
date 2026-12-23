@@ -1,4 +1,5 @@
 import unittest
+from datetime import timedelta
 from qiyun.data_ingest import DataBatch, OHLCVBar, load_ohlcv_csv_text
 H="code,timestamp,open,high,low,close,volume,amount,source,adjustment_basis,suspended,limit_up,limit_down\n"
 R="000001.SZ,2026-01-05T15:00:00+08:00,10,10.5,9.8,10.2,100000,1020000,vendor_x,raw,false,false,false\n"
@@ -31,4 +32,11 @@ class DataIngestTests(unittest.TestCase):
    DataBatch(batch.bars,batch.source,"not-a-digest",1,batch.adjustment_basis)
   with self.assertRaisesRegex(ValueError,"行数"):
    DataBatch(batch.bars,batch.source,batch.sha256,2,batch.adjustment_basis)
+ def test_data_batch_sorts_rows_and_rejects_duplicate_keys(self):
+  bar=load_ohlcv_csv_text(H+R).bars[0]
+  later=OHLCVBar(bar.code,bar.timestamp+timedelta(days=1),bar.open,bar.high,bar.low,bar.close,bar.volume,bar.amount,bar.source,bar.adjustment_basis,bar.suspended,bar.limit_up,bar.limit_down)
+  batch=DataBatch((later,bar),bar.source,"a"*64,2,bar.adjustment_basis)
+  self.assertEqual(batch.bars,(bar,later))
+  with self.assertRaisesRegex(ValueError,"重复"):
+   DataBatch((bar,bar),bar.source,"a"*64,2,bar.adjustment_basis)
 if __name__=="__main__": unittest.main()
