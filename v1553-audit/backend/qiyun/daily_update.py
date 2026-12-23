@@ -159,18 +159,23 @@ class UpdateRunStore:
 
 
 def sign_daily_update_snapshot(
-    report: DailyUpdateReport, *, dataset_id: str, signer_key_id: str,
-    signer: Callable[[str, bytes], str],
+    report: DailyUpdateReport, *, run_store: UpdateRunStore,
+    dataset_id: str, signer_key_id: str, signer: Callable[[str, bytes], str],
 ) -> SignedDatasetManifest:
     """Turn a successful, hashed daily update into a signed point-in-time manifest.
 
     The signer and its key lifecycle are externally governed. This helper binds
     the run evidence; it does not certify provider truth or completeness.
     """
-    if (not isinstance(report, DailyUpdateReport) or report.status != "success"
+    if not isinstance(report, DailyUpdateReport) or not isinstance(run_store, UpdateRunStore):
+        raise TypeError("必须提供DailyUpdateReport和持久化UpdateRunStore")
+    persisted = run_store.get(report.run_key)
+    if persisted != report:
+        raise PermissionError("日更报告与持久化任务记录不一致")
+    if (report.status != "success" or report.coverage_complete is not True
             or not report.provider or not report.batch_sha256
             or not report.available_through or not report.retrieved_at):
-        raise PermissionError("只有成功且具备批次SHA-256的日更任务才能签发数据集清单")
+        raise PermissionError("只有覆盖完整且持久化成功的日更任务才能签发数据集清单")
     if not callable(signer):
         raise TypeError("signer必须为可调用签名器")
     retrieved_at = datetime.fromisoformat(report.retrieved_at)
