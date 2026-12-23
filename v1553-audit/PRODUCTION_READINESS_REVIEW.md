@@ -336,3 +336,8 @@ When an independently verified FILLS report arrives after an ORDERS cancellation
 A regression test verifies that the late report remains quarantined, the account is locked, the accounting position is not falsely advanced, and the previously released risk capacity is re-held. The cancel-vs-fill multiprocess race test now distinguishes the two serializable outcomes: (a) fill commits first and the terminal cancel is rejected, or (b) cancel commits first and the subsequent fill is quarantined with UNKNOWN reservation and re-held risk. A zero-reserve assertion is valid only in the first outcome after full fill completion; it is unsafe in the second.
 
 **Boundary:** re-holding risk is a conservative local containment measure, not proof of the final broker position and not permission to resume trading. Independent broker order/fill/position/cash reconciliation, a reviewed resolution record and separately authorized unlock remain mandatory. The account stays locked; no live broker connectivity or order authority is enabled.
+
+
+### Follow-up — repeated late reports are idempotent
+
+The quarantine path now treats the reservation's already re-held remaining amount as its per-order containment anchor. Further distinct, monotonically sequenced late FILLS reports are preserved as separate quarantine evidence, but only the shortfall between the target uncommitted reserve and the amount already held is added to hierarchical budgets. The cross-stream sequence fence now includes quarantined reports, preventing a later report from reusing a quarantined source sequence. Regression coverage sends two distinct late reports after cancellation and verifies two quarantined evidence rows but exactly one reserve re-hold event and no duplicate budget charge.
