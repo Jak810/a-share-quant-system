@@ -151,16 +151,16 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(claims.count(None), 1)
         self.assertEqual(self.queue.get('job-race').status, 'SUCCEEDED')
 
-    def _experiment_recorder(self):
+    def _experiment_recorder(self, candidate_id="candidate-queue"):
         root = Path(self.tmp.name)
         algorithm = AlgorithmResearchRegistry(root / "algorithm.sqlite3")
         algorithm.register(
-            candidate_id="candidate-queue", name="queue strategy", family="momentum",
+            candidate_id=candidate_id, name="queue strategy", family="momentum",
             source_uri="https://example.org/queue-paper", source_license="MIT",
             discovered_by="researcher-a", discovered_at=NOW - timedelta(days=2),
         )
         algorithm.record_implementation(
-            "candidate-queue", code_sha256=H, implementer_id="engineer-a",
+            candidate_id, code_sha256=H, implementer_id="engineer-a",
             implemented_at=NOW - timedelta(days=1),
         )
         inventory = AppendOnlyExperimentRegistry(root / "inventory.sqlite3")
@@ -262,23 +262,28 @@ class GlobalResearchTests(unittest.TestCase):
                     'metrics': {'observations': 180, 'fold_count': 4, 'oos_sharpe': 0.45,
                         'max_drawdown': 0.09, 'total_return': 0.07, 'turnover': 0.2, 'cost_bps': 6.0}}
 
+        recorder = self._experiment_recorder("alg-fenced")
         recovered = []
         def stale_runner(**kw):
             # Simulate a long pause: the same worker identity is restarted and
             # reclaims the expired job before the original invocation returns.
             recovered.append(self.queue.run_one(worker_id='shared-worker', runner=valid_result,
-                now=NOW + timedelta(seconds=6), lease_seconds=30))
+                now=NOW + timedelta(seconds=6), lease_seconds=30,
+                experiment_recorder=recorder))
             return valid_result(**kw)
 
         with self.assertRaisesRegex(RuntimeError, "租约状态冲突"):
             self.queue.run_one(worker_id='shared-worker', runner=stale_runner,
-                now=NOW, lease_seconds=5)
+                now=NOW, lease_seconds=5, experiment_recorder=recorder)
 
         final = self.queue.get('job-fenced')
         self.assertEqual(len(recovered), 1)
         self.assertEqual(recovered[0].status, 'SUCCEEDED')
         self.assertEqual(final.status, 'SUCCEEDED')
         self.assertEqual(final.result['metrics']['oos_sharpe'], 0.45)
+        # Both actual lease attempts are independent trials in the family-wide
+        # multiple-testing inventory, even though the stale queue result is fenced.
+        self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 2)
         actions = [event['action'] for event in self.queue.events('job-fenced')]
         self.assertEqual(actions, ['ENQUEUED', 'CLAIMED', 'LEASE_RECLAIMED', 'SUCCEEDED'])
 
