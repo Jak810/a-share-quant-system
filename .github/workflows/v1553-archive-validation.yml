@@ -15,8 +15,10 @@ on:
       - "v1553-audit/**"
   workflow_dispatch:
 
+# This workflow executes repository-controlled code. It only needs read access;
+# never grant write credentials to code running in pull_request validation.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   unpack-and-validate:
@@ -28,6 +30,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch == '' && github.ref || github.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -81,28 +84,13 @@ jobs:
 
       - name: Restore complete reviewed source tree from tracked Git
         run: |
-          # The ZIP is validated as an immutable release artifact above. Its
-          # baseline files must not overwrite reviewed fixes already committed
-          # to the branch. Remove archive-only/untracked files, then restore
-          # every tracked project file before tests, packaging, or auto-commit.
+          # Validate the immutable ZIP, but never allow its baseline files to
+          # overwrite reviewed fixes already committed to the branch.
           git clean -fd -- v1553-audit/
           git checkout HEAD -- v1553-audit/
           grep -q "from math import fsum, sqrt" v1553-audit/backend/qiyun/portfolio.py
           test -f v1553-audit/PRODUCTION_READINESS_REVIEW.md
           git diff --exit-code HEAD -- v1553-audit/
-
-      - name: Commit extracted source tree to release branch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.55.3'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add v1553-audit
-          if ! git diff --cached --quiet; then
-            git commit -m "build: unpack V1.55.3 engineering source tree"
-            git push origin HEAD:release/v1.55.3
-          else
-            echo "Extracted source tree already matches the branch."
-          fi
 
       - name: Run complete backend test suite
         working-directory: v1553-audit
