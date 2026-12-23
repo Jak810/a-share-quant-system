@@ -213,3 +213,16 @@ Exact source head: `a332e7acc3dab33f86cd438d682a979f9787e050`.
 - Python compileall, dependency consistency, pip-audit and production wheel build/content checks passed.
 
 Documentation correction: the earlier sealed-family preflight guard has been superseded for recorder-integrated runs by the atomic active-run slot in the inventory database. The local begin/seal race is now serialized; cross-database algorithm/inventory atomicity and universal runner migration remain open.
+
+## 2026-12-24 — Every experiment outcome is bound to its durable start context
+
+Exact source head: `39ccfe01c204f9747a08440c6567e86544a20be5`.
+
+- `record_completed` now retrieves the durable STARTED event and validates candidate, family, dataset hash/cutoff, config hash, artifact hash, actor and exact start timestamp before recording an outcome.
+- The recorded evidence embeds the exact `_experiment_execution_context` from the start journal. Queue attempts now persist the full signed dataset manifest fields—not only its digest—in that context, so SUCCEEDED, FAILED and ABANDONED outcomes retain the same provenance and lease metadata.
+- Caller-supplied execution context cannot override or forge the persisted context. A mismatch fails before the algorithm record or inventory write; the active slot remains held.
+- Exact-head push and PR security/acceptance: SUCCESS — **917 backend tests passed**.
+- Exact-head push and PR archive validation: SUCCESS.
+- Compileall, dependency consistency, pip-audit and production wheel build/content checks passed.
+
+The direct completed-record compatibility path without a STARTED event remains for imported/manual historical records; it does not provide the in-flight active-run guarantee. All live research execution paths must use the recorder wrapper or equivalent durable start protocol. Cross-database atomicity between algorithm and inventory SQLite stores remains unresolved.
