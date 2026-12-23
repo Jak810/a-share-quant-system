@@ -28,8 +28,15 @@ class AcceptSnapshot:
             snapshot_sha256=hashlib.sha256(snapshot).hexdigest(),
             key_id="test-key",
             registry_version=1,
+            source_id="broker-test",
             verified_at=NOW,
         )
+
+
+class AcceptBrokerEvidence:
+    def verify(self, *, scope, evidence):
+        return (scope.account_id == "acct-1"
+                and evidence == b"original-broker-signed-envelope")
 
 
 class RecoveryPlanTests(unittest.TestCase):
@@ -77,7 +84,8 @@ class RecoveryPlanTests(unittest.TestCase):
             database=self.database, quarantine_id=self.quarantine_id,
             scope=self.scope(), authorization_envelope=None,
             authorization_verifier=None, broker_snapshot=self.snapshot(),
-            snapshot_verifier=AcceptSnapshot(), now=NOW,
+            snapshot_verifier=AcceptSnapshot(),
+            broker_evidence_verifier=AcceptBrokerEvidence(), now=NOW,
         )
         self.recovery_scope_digest = baseline.authorization_scope_digest
 
