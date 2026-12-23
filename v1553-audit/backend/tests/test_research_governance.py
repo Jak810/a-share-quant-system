@@ -5,8 +5,8 @@ import unittest
 
 from qiyun.data_quality import DatasetQualityEvidence
 from qiyun.research_governance import (
-    ResearchAdmissionApproval, ResearchAdmissionLedger, ResearchCandidate,
-    benjamini_hochberg, rank_candidates,
+    ExperimentFamilyAttestation, ResearchAdmissionApproval, ResearchAdmissionLedger,
+    ResearchCandidate, benjamini_hochberg, candidate_family_digest, rank_candidates,
 )
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
@@ -28,6 +28,24 @@ def candidate(candidate_id="alpha", **changes):
     )
     values.update(changes)
     return ResearchCandidate(**values)
+
+
+def _rank(items, **kwargs):
+    proof = ExperimentFamilyAttestation(
+        family_id="test-family", inventory_sha256="e" * 64,
+        experiment_count=len(items) + 3,
+        candidate_set_sha256=candidate_family_digest(items),
+        signer_id="test-independent-auditor",
+        issued_at=NOW - timedelta(minutes=1),
+        expires_at=NOW + timedelta(minutes=5),
+        signature="signed-test-proof",
+    )
+    return rank_candidates(
+        items, family_attestation=proof,
+        family_verifier=lambda **payload: payload["signer_id"] == "test-independent-auditor"
+            and payload["signature"] == "signed-test-proof",
+        now=NOW, **kwargs,
+    )
 
 
 class BenjaminiHochbergTests(unittest.TestCase):
@@ -94,7 +112,7 @@ class ResearchRankingTests(unittest.TestCase):
     def test_corrects_entire_family_and_ranks_only_fully_eligible_candidates(self):
         items = [candidate("a", p_value=0.001), candidate("b", p_value=0.02),
                  candidate("c", p_value=0.04, survivorship_free=False)]
-        ranked = {row.candidate_id: row for row in rank_candidates(items, min_observations=100, family_complete=True)}
+        ranked = {row.candidate_id: row for row in _rank(items, min_observations=100)}
         self.assertTrue(ranked["a"].eligible)
         self.assertTrue(ranked["b"].eligible)
         self.assertFalse(ranked["c"].eligible)
@@ -106,7 +124,7 @@ class ResearchRankingTests(unittest.TestCase):
                          nested_walk_forward_passed=False, embargo_passed=False,
                          cost_stress_passed=False, pbo=0.9, oos_sharpe=-0.1,
                          max_drawdown=0.8, observations=5)
-        result = rank_candidates([item], min_observations=100, family_complete=True)[0]
+        result = _rank([item], min_observations=100)[0]
         self.assertFalse(result.eligible)
         self.assertGreaterEqual(len(result.blockers), 8)
 
@@ -116,7 +134,7 @@ class ResearchRankingTests(unittest.TestCase):
 
     def test_rejects_duplicate_candidate_ids(self):
         with self.assertRaises(ValueError):
-            rank_candidates([candidate("same"), candidate("same")], family_complete=True)
+            _rank([candidate("same"), candidate("same")])
 
 
 class ResearchAdmissionTests(unittest.TestCase):
@@ -127,7 +145,7 @@ class ResearchAdmissionTests(unittest.TestCase):
             self.db, verifier=lambda **kwargs: kwargs["signature"] == "valid-signature"
         )
         self.item = candidate()
-        self.ranking = rank_candidates([self.item], family_complete=True)[0]
+        self.ranking = _rank([self.item])[0]
         self.approvals = (
             ResearchAdmissionApproval("person-a", "RESEARCH_APPROVER", "nonce-a",
                                       NOW - timedelta(minutes=1), NOW + timedelta(minutes=5),
@@ -193,7 +211,7 @@ class ResearchAdmissionTests(unittest.TestCase):
             self.ledger.admit(bad, self.approvals, now=NOW, ranking=forged)
 
     def test_cannot_admit_blocked_or_executable_candidate(self):
-        blocked = rank_candidates([candidate(point_in_time=False)], family_complete=True)[0]
+        blocked = _rank([candidate(point_in_time=False)])[0]
         with self.assertRaises(PermissionError):
             self.ledger.admit(candidate(point_in_time=False), self.approvals,
                               now=NOW, ranking=blocked)
