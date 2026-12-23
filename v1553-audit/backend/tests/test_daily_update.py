@@ -1,4 +1,5 @@
 import tempfile
+import hashlib
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
