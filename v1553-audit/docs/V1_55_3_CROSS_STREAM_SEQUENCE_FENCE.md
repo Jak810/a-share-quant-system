@@ -22,6 +22,12 @@ This is an adapter contract, not a universal property of all brokers. Before ena
 - A stale or non-monotonic report is rejected, an account reconciliation lock is written, and no fill posting or reservation release is committed.
 - Existing duplicate/idempotency checks remain in place; the cross-stream sequence fence does not replace signature verification, source identity verification, payload binding, cumulative-fill reconciliation, or atomic ledger posting.
 
+## Account reconciliation lock barrier
+
+An account already marked as reconciliation-locked is a hard write barrier for terminal reports. Even a report that passes the injected signature verifier cannot release the order's remaining reservation while an unrelated discrepancy, replay conflict, or sequence rollback remains unresolved. The terminal-report transaction checks the lock after acquiring its SQLite write transaction and fails closed without changing the order, reservation, budget totals, or report evidence.
+
+This does not create an unlock path. Account unlock remains a separately governed operation requiring independent evidence and dual control.
+
 ## Regression coverage
 
 Two regression tests cover both directions:
