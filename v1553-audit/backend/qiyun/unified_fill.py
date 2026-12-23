@@ -216,7 +216,7 @@ class UnifiedFillCoordinator:
                 reservations = db.execute("SELECT * FROM reservations WHERE account_id=?", (account_id,)).fetchall()
                 fills = db.execute("SELECT lf.fill_id,lf.order_id,lf.quantity,lf.risk_amount,lo.instrument,lo.side,lo.reservation_id FROM lifecycle_fills lf JOIN lifecycle_orders lo ON lo.order_id=lf.order_id WHERE lo.account_id=? ORDER BY lf.fill_id", (account_id,)).fetchall()
                 budget_fills = db.execute("SELECT f.fill_id,f.risk_amount,f.reservation_id,r.account_id FROM fills f JOIN reservations r ON r.reservation_id=f.reservation_id WHERE r.account_id=? ORDER BY f.fill_id", (account_id,)).fetchall()
-                accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side,price,fees,executed_at FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
                 portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 execution_rows = db.execute("SELECT fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,nonce,executed_at,signed_envelope,broker_envelope_sha256,broker_key_id,trust_registry_version,broker_verified_at FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
@@ -428,6 +428,25 @@ class UnifiedFillCoordinator:
                 acct_map = {r["fill_id"]: (r["quantity"],r["instrument"],r["side"]) for r in accounting_fills}
                 if life_map != acct_map:
                     differences.append("成交数量/证券/方向在订单与会计账本之间不一致")
+                accounting_detail_map = {r["fill_id"]: r for r in accounting_fills}
+                for commit in commit_rows:
+                    try:
+                        committed_payload = json.loads(commit["result_json"])
+                    except Exception:
+                        differences.append(f"统一成交结果JSON不可解析:{commit['fill_id']}")
+                        continue
+                    accounting_detail = accounting_detail_map.get(commit["fill_id"])
+                    if accounting_detail is None:
+                        differences.append(f"会计成交明细缺失:{commit['fill_id']}")
+                        continue
+                    # The immutable unified receipt must bind the exact monetary
+                    # execution fields, not only quantity/security/direction.
+                    # This detects post-commit edits to accounting price, fees,
+                    # or execution time that the older cross-book comparison missed.
+                    if (committed_payload.get("price") != accounting_detail["price"]
+                            or committed_payload.get("fees") != accounting_detail["fees"]
+                            or committed_payload.get("executed_at") != accounting_detail["executed_at"]):
+                        differences.append(f"成交价格/费用/执行时间在统一提交与会计账本之间不一致:{commit['fill_id']}")
                 budget_reservation_map = {r["fill_id"]: r["reservation_id"] for r in budget_fills}
                 lifecycle_reservation_map = {r["fill_id"]: r["reservation_id"] for r in fills}
                 if budget_reservation_map != lifecycle_reservation_map:
@@ -983,7 +1002,9 @@ class UnifiedFillCoordinator:
             OrderLifecycleLedger._event(db, order_id, account_id, "UNIFIED_FILL_COMMITTED", fill_id,
                                         {"quantity": quantity, "risk_amount": str(risk), "filled_quantity": new_filled})
             result = {"fill_id": fill_id, "order_id": order_id, "account_id": account_id,
-                      "quantity": quantity, "risk_amount": str(risk), "cash_after": str(cash_after),
+                      "quantity": quantity, "price": str(px), "fees": str(fee),
+                      "executed_at": timestamp,
+                      "risk_amount": str(risk), "cash_after": str(cash_after),
                       "realized_pnl": str(realized), "order_status": order_status,
                       "reservation_status": reservation_status,
                       "risk_revaluation_digest": revaluation.digest,
