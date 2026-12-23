@@ -285,3 +285,11 @@ Latest tested branch head: `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`.
 - Runner quiescence proof and family attestation changes remain included: independent signed zero-active-run barrier, exact sealed inventory binding, 15-minute maximum validity, and barrier digest bound into the family signature.
 
 This is a test-fixture correction plus exact-head revalidation; it does not relax the queue's default recorder requirement or any production safety boundary.
+
+## Unified ledger database identity hardening — 2026-12-24
+
+`UnifiedFillCoordinator` now rejects SQLite per-connection in-memory databases and resolves the persistent file path before creating its budget, order and accounting ledger adapters. This prevents a configuration that would violate the required shared-file transaction boundary. Tests assert rejection of `:memory:` and exact canonical path identity across all child ledgers. Source commit: `3ba8d98d8e5efd056c6e59d4cf0f37ecb6ca6233`; tests: `3eef74acf16ff9982305a0274ed2ed8d114ed463`.
+
+Exact tested head `679a4b937579a324642436c989d28d5fb60a61d2`: push and PR security/acceptance passed **956 backend tests**; push and PR archive validation passed.
+
+This does not enable reconciliation-only missing-fill recovery. The importer remains disabled; no recovery receipt or nonce is consumed; quarantine is not resolved and reconciliation locks are not released. Multi-host transaction coordination, HA/fencing, production broker trust roots and independent full-account review remain unresolved.
