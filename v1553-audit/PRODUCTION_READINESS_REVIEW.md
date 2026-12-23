@@ -180,3 +180,14 @@ The terminal-report path now rechecks the report's age after acquiring the write
 Regression test: `test_report_expiring_during_signature_verification_is_rejected` advances a controlled clock during verifier execution and proves the stale report cannot change order state, release budget, or persist terminal evidence.
 
 This closes the local transaction-boundary freshness gap in the single-host SQLite reference adapter. It does not provide a trusted external clock, broker adapter, production trust root, or multi-host coordination. CI verification for the current commit is pending.
+
+
+## Additional G-001/G-003 review — mandatory reconciliation lock at order admission
+
+A fail-closed gap existed when the controlled order-admission service was initialized before the unified-fill coordinator: the order path treated the reconciliation-lock table as optional. If that table had not yet been created, a previously established reconciliation freeze could not be observed by the new-order gate.
+
+The controlled order coordinator now creates the reconciliation-lock table as part of its own serialized BEGIN IMMEDIATE schema initialization. It no longer depends on the unified-fill coordinator having been constructed first. The existing in-transaction admission check therefore always has a lock table to consult; an active reconciliation lock rejects new order creation before reservation or order writes.
+
+Regression coverage constructs the normal controlled-order coordinator, confirms the lock table exists without relying on unified-fill initialization, sets an account reconciliation lock, and proves that new order admission is rejected without creating a reservation or order.
+
+This is an account-level new-risk admission barrier in the local single-host SQLite reference implementation. It does not prevent an authorized late fill or terminal broker report from being ingested to resolve an existing order; nor does it supply production-grade multi-host fencing, broker trust roots, or an independently operated reconciliation service.
