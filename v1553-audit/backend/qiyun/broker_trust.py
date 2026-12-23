@@ -260,21 +260,17 @@ class BrokerExecutionReportVerifier:
         self.clock = clock
 
     def is_source_authorized(self, account_id: str, source_id: str) -> bool:
-        # This is only an early scope gate. No result is cached or reused by verify().
+        # The trust service must expose an account/source scope lookup. The result
+        # is only an early gate; verify() independently fetches the key-specific,
+        # current snapshot and verifies the signature.
+        lookup = getattr(self.registry, "is_source_authorized", None)
+        if not callable(lookup):
+            return False
         try:
-            snapshot = self.registry.snapshot(
-                source_id=source_id, account_id=account_id,
-                environment=self.environment, key_id="__scope_lookup__")
+            return lookup(account_id=account_id, source_id=source_id,
+                          environment=self.environment, report_type="FILLS") is True
         except Exception:
             return False
-        # Registry implementations may not support wildcard key lookup. In that
-        # case the signed-envelope verification below remains authoritative.
-        return bool(isinstance(snapshot, TrustSnapshot)
-                    and snapshot.source_id == source_id
-                    and snapshot.account_id == account_id
-                    and snapshot.environment == self.environment
-                    and snapshot.status == "ACTIVE"
-                    and "FILLS" in snapshot.report_types)
 
     def verify(self, report) -> bool:
         from .execution_evidence import execution_report_payload
