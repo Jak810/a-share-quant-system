@@ -182,6 +182,20 @@ class PaperOrderAdmissionService:
                 db.rollback(); raise PermissionError("PAPER授权凭证认证失败")
             if row["environment"] != environment or row["order_id"] != order_id or row["account_id"] != account_id:
                 db.rollback(); raise PermissionError("PAPER授权账户/订单/环境绑定不匹配")
+            lock_tables = {item[0] for item in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('reconciliation_locks','risk_control_locks')"
+            )}
+            if lock_tables != {"reconciliation_locks", "risk_control_locks"}:
+                db.rollback(); raise PermissionError("账户冻结状态表缺失，拒绝消费PAPER授权")
+            reconciliation_lock = db.execute(
+                "SELECT locked FROM reconciliation_locks WHERE account_id=?", (account_id,)
+            ).fetchone()
+            risk_lock = db.execute(
+                "SELECT locked FROM risk_control_locks WHERE account_id=?", (account_id,)
+            ).fetchone()
+            if (reconciliation_lock is not None and reconciliation_lock["locked"]) or (
+                    risk_lock is not None and risk_lock["locked"]):
+                db.rollback(); raise PermissionError("账户已进入对账或风险控制冻结状态，禁止消费PAPER授权")
             if row["status"] != "ISSUED":
                 db.rollback(); raise PermissionError("PAPER授权已消费、撤销或过期")
             now = float(self.clock())
