@@ -120,6 +120,26 @@ os._exit(73)
         with self.assertRaises(DatabaseRecoveryError):
             check_database(self.root / "missing.sqlite3")
 
+    def test_readonly_uri_safely_handles_uri_significant_filename_characters(self):
+        unusual = self.root / "paper?#percent%20.sqlite3"
+        with closing(sqlite3.connect(unusual)) as conn:
+            conn.execute("CREATE TABLE marker(value TEXT NOT NULL)")
+            conn.execute("INSERT INTO marker VALUES('intact')")
+            conn.commit()
+        result = check_database(unusual)
+        self.assertTrue(result["ok"])
+        backup = self.root / "unusual-backup.sqlite3"
+        report = backup_database(unusual, backup)
+        self.assertTrue(report["check"]["ok"])
+
+    def test_backup_rejects_noncanonical_pages_and_sleep_values(self):
+        for pages in (True, False, 0, -1, 1.5, "2"):
+            with self.subTest(pages=pages), self.assertRaisesRegex(ValueError, "pages"):
+                backup_database(self.db, self.root / f"pages-{str(pages)}.sqlite3", pages=pages)
+        for sleep in (True, False, -0.1, float("nan"), float("inf"), 10 ** 1000, "0.1"):
+            with self.subTest(sleep=repr(sleep)), self.assertRaisesRegex(ValueError, "sleep"):
+                backup_database(self.db, self.root / f"sleep-{str(sleep)}.sqlite3", sleep=sleep)
+
 
 if __name__ == "__main__":
     unittest.main()
