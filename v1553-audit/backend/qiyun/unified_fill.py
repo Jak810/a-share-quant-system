@@ -160,7 +160,8 @@ class UnifiedFillCoordinator:
             exists = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             required = {"budget_limits", "reservations", "fills", "lifecycle_orders", "lifecycle_fills",
                         "accounting_accounts", "accounting_lots", "accounting_fills", "unified_fill_commits",
-                        "fill_portfolio_risk_evidence", "execution_report_evidence"}
+                        "fill_portfolio_risk_evidence", "execution_report_evidence",
+                        "lifecycle_authoritative_reports", "lifecycle_events"}
             missing = sorted(required - exists)
             if missing:
                 differences.append("缺少账本表:" + ",".join(missing))
@@ -183,10 +184,19 @@ class UnifiedFillCoordinator:
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
                 portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 execution_rows = db.execute("SELECT fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,nonce,executed_at,signed_envelope,broker_envelope_sha256,broker_key_id,trust_registry_version,broker_verified_at FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                terminal_rows = db.execute("""SELECT report_id,order_id,account_id,source_id,source_sequence,status,
+                    cumulative_filled_quantity,payload_sha256,nonce,signed_envelope,envelope_sha256,
+                    broker_key_id,trust_registry_version,broker_verified_at
+                    FROM lifecycle_authoritative_reports WHERE account_id=? ORDER BY report_id""",
+                    (account_id,)).fetchall()
+                terminal_events = db.execute("""SELECT order_id,event_key,payload FROM lifecycle_events
+                    WHERE account_id=? AND event_type='AUTHORITATIVE_TERMINAL_CONFIRMED' ORDER BY event_id""",
+                    (account_id,)).fetchall()
                 counts = {"orders":len(orders),"reservations":len(reservations),"lifecycle_fills":len(fills),
                           "budget_fills":len(budget_fills),"accounting_fills":len(accounting_fills),
                           "unified_commits":len(commit_rows),"portfolio_risk_evidence":len(portfolio_rows),
-                          "execution_report_evidence":len(execution_rows)}
+                          "execution_report_evidence":len(execution_rows),
+                          "terminal_report_evidence":len(terminal_rows)}
                 order_ids = {r["order_id"] for r in orders}
                 for order in orders:
                     qty = db.execute("SELECT COALESCE(SUM(quantity),0) FROM lifecycle_fills WHERE order_id=?", (order["order_id"],)).fetchone()[0]
@@ -244,6 +254,51 @@ class UnifiedFillCoordinator:
                             "broker_envelope_sha256", "broker_key_id",
                             "trust_registry_version", "broker_verified_at")):
                         differences.append(f"无原始信封却存在券商验签凭据:{commit['fill_id']}")
+                terminal_event_map = {event["event_key"]: event for event in terminal_events}
+                if len(terminal_event_map) != len(terminal_events) or set(terminal_event_map) != {
+                        row["report_id"] for row in terminal_rows}:
+                    differences.append("权威订单终态报告与不可变生命周期审计事件不一致")
+                for report in terminal_rows:
+                    event = terminal_event_map.get(report["report_id"])
+                    try:
+                        event_payload = json.loads(event["payload"]) if event is not None else {}
+                    except Exception:
+                        event_payload = {}
+                    base_valid = (
+                        event is not None and event["order_id"] == report["order_id"]
+                        and event_payload.get("status") == report["status"]
+                        and event_payload.get("source_id") == report["source_id"]
+                        and event_payload.get("source_sequence") == report["source_sequence"]
+                        and event_payload.get("cumulative_filled_quantity") == report["cumulative_filled_quantity"]
+                        and event_payload.get("report_sha256") == report["payload_sha256"]
+                    )
+                    if report["signed_envelope"] is not None:
+                        try:
+                            verified_at = datetime.fromisoformat(report["broker_verified_at"].replace("Z", "+00:00"))
+                            receipt_valid = (
+                                isinstance(report["signed_envelope"], bytes)
+                                and report["envelope_sha256"] == sha256(report["signed_envelope"]).hexdigest()
+                                and isinstance(report["broker_key_id"], str)
+                                and bool(report["broker_key_id"].strip())
+                                and isinstance(report["trust_registry_version"], int)
+                                and not isinstance(report["trust_registry_version"], bool)
+                                and report["trust_registry_version"] > 0
+                                and verified_at.tzinfo is not None and verified_at.utcoffset() is not None
+                                and event_payload.get("envelope_sha256") == report["envelope_sha256"]
+                                and event_payload.get("broker_key_id") == report["broker_key_id"]
+                                and event_payload.get("trust_registry_version") == report["trust_registry_version"]
+                                and event_payload.get("broker_verified_at") == report["broker_verified_at"]
+                            )
+                        except (AttributeError, TypeError, ValueError):
+                            receipt_valid = False
+                        if not base_valid or not receipt_valid:
+                            differences.append(f"权威订单终态券商验签凭据缺失或绑定不一致:{report['report_id']}")
+                    else:
+                        if (not base_valid or any(report[field] is not None for field in (
+                                "envelope_sha256", "broker_key_id", "trust_registry_version", "broker_verified_at"))
+                                or any(event_payload.get(field) is not None for field in (
+                                    "envelope_sha256", "broker_key_id", "trust_registry_version", "broker_verified_at"))):
+                            differences.append(f"权威订单终态报告证据不一致:{report['report_id']}")
                 for commit in commit_rows:
                     try:
                         result_payload = json.loads(commit["result_json"])
