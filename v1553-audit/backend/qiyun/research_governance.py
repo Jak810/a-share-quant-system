@@ -16,6 +16,8 @@ from pathlib import Path
 import sqlite3
 from typing import Callable, Sequence
 
+from .data_quality import DatasetQualityEvidence
+
 
 def _digest(value: object, name: str) -> str:
     if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
@@ -65,6 +67,7 @@ class ResearchCandidate:
     nested_walk_forward_passed: bool
     embargo_passed: bool
     cost_stress_passed: bool
+    dataset_quality: DatasetQualityEvidence | None = None
 
     def __post_init__(self) -> None:
         for name in ("candidate_id", "version"):
@@ -87,6 +90,8 @@ class ResearchCandidate:
                      "nested_walk_forward_passed", "embargo_passed", "cost_stress_passed"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name}必须为bool")
+        if self.dataset_quality is not None and not isinstance(self.dataset_quality, DatasetQualityEvidence):
+            raise ValueError("dataset_quality必须为DatasetQualityEvidence")
 
 
 @dataclass(frozen=True)
@@ -136,6 +141,10 @@ def rank_candidates(
         if not item.nested_walk_forward_passed: blockers.append("NESTED_WALK_FORWARD_FAILED")
         if not item.embargo_passed: blockers.append("LABEL_OVERLAP_OR_EMBARGO_FAILED")
         if not item.cost_stress_passed: blockers.append("COST_STRESS_FAILED")
+        if item.dataset_quality is None:
+            blockers.append("DATA_QUALITY_EVIDENCE_MISSING")
+        else:
+            blockers.extend(item.dataset_quality.blockers)
         assessed.append((item, q_value, tuple(blockers)))
     eligible = sorted(
         (row for row in assessed if not row[2]),
