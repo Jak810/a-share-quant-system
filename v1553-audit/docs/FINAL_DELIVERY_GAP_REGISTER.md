@@ -199,3 +199,14 @@
 - 测试覆盖无权威验证器、未知状态、明确停止和旧Worker仍运行等路径。
 - 精确头`10a89dd0dc7b2bd42ecd92c0931457768ce7631f`：Push/PR安全验收均通过，后端**954项测试通过**；Push/PR归档验证均通过；依赖一致性、pip-audit、compileall、生产wheel构建及72项wheel内容验证通过。
 - 未关闭：生产环境可信Worker存活/租约fencing权威、多主机HA、跨进程终止与故障转移验证。不得宣称exactly-once或生产级多主机恢复；PR #2仍Draft/Open，实盘交易和对账恢复导入器保持关闭。
+
+
+## 2026-12-24 — Final queue test correction and exact-head revalidation
+
+Latest tested branch head: `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`.
+
+- Corrected two legacy queue tests to configure explicit untracked compatibility mode on the queue instance, rather than passing a constructor option to `run_one`. Runtime default remains recorder-required and fail-closed.
+- Exact-head push and PR security/acceptance both passed **954 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+- Runner quiescence proof and family attestation changes remain included: independent signed zero-active-run barrier, exact sealed inventory binding, 15-minute maximum validity, and barrier digest bound into the family signature.
+
+This is a test-fixture correction plus exact-head revalidation; it does not relax the queue's default recorder requirement or any production safety boundary.
