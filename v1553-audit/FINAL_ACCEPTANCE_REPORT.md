@@ -229,3 +229,19 @@ The manifest states the required transaction invariants: one `BEGIN IMMEDIATE` t
 Two tests cover deterministic proposal generation, write-set/invariant completeness, explicit fail-closed blockers, rejection of commit attempts, and rejection of malformed or executable plans. The nonce-consumption entry is bound to the existing `reconciliation_consumed_nonces` table; `recovery_commit_receipts` remains a proposed target table, not an existing production store.
 
 All four workflows passed on this exact source head: push security/acceptance #51359734984, push archive validation #51359735003, PR security/acceptance #51359755936 and PR archive validation #51359756390. Both security/acceptance runs passed **854 backend tests**. Compileall, `pip check`, `pip-audit` (no known vulnerabilities), production wheel build and 69-entry wheel verification passed; archive validation passed.
+
+
+
+## 19. Research admission ranking-binding hardening — 2026-12-23
+
+At source head `7f0e0ff18ac7de66b8676a59e86849d523484691`, the research admission ledger now binds the supplied ranking evidence to the exact candidate's PBO and out-of-sample Sharpe, validates the adjusted-p-value and rank fields, and independently reruns candidate-local quality/bias gates before persisting admission. This prevents reusing a ranking for a modified candidate and blocks a forged eligible ranking from bypassing local PIT/survivorship/data-quality gates.
+
+Two regression tests cover stale ranking reuse and forged eligibility for a candidate that fails a local gate. The family-wide multiple-testing correction still depends on a complete, predeclared strategy-family attestation; the admission ledger does not independently authenticate the research data source or certify the statistical experiment family.
+
+Current-head GitHub Actions:
+- Push security/acceptance run [#51361555305](https://github.com/Jak810/a-share-quant-system/actions/runs/51361555305): SUCCESS; **856 backend tests passed**.
+- Push archive validation run [#51361555485](https://github.com/Jak810/a-share-quant-system/actions/runs/51361555485): SUCCESS; archive checksum/integrity, safe extraction, full backend tests, compileall, production wheel build and test-helper exclusion passed.
+- Dependency consistency and pip-audit passed; no known vulnerabilities were reported.
+- Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`, 69 verified entries.
+
+The release remains a PAPER/reference engineering candidate. The reconciliation importer remains disabled; no quarantined fill is booked, no UNKNOWN reservation is released, and no account is unlocked. Broker sandbox, production identity/KMS/HSM/WORM, multi-host fencing/HA and independent release approval remain outstanding.
