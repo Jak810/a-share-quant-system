@@ -294,6 +294,7 @@ class BrokerOrderTerminalReportVerifier:
                 or envelope["report_id"] != report_id
                 or envelope["source_sequence"] != source_sequence
                 or envelope["nonce"] != nonce
+                or envelope["as_of"] != payload.get("as_of")
                 or envelope["signature"] != signature
                 or envelope["payload"] != payload
                 or payload.get("order_id") != order_id
