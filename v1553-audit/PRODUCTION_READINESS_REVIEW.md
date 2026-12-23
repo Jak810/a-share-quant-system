@@ -54,11 +54,13 @@ GitHub-hosted validation runs #500 and #501 passed the complete backend test sui
 
 ### G-024 — Execution-report authenticity and accounting
 
-- `verify_execution_report()` binds the signed report fields to account/order/instrument/side/quantity/price/fees/time and checks cumulative quantity and content hash.
-- `UnifiedFillCoordinator` records execution evidence and posts order, budget and accounting changes in one local SQLite transaction; its internal audit cross-checks the ledgers.
-- The verifier is injected. Tests use a fixture verifier. No production broker source identity or live broker integration is included.
+- `verify_execution_report()` binds the report fields to account/order/instrument/side/quantity/price/fees/time and checks cumulative quantity and content hash.
+- `BrokerExecutionReportVerifier` now adapts raw signed `FILLS` envelopes to the existing `ExecutionReportVerifier` injection point. It requires a preliminary source/account/environment/type lookup, then independently fetches a fresh key-specific trust snapshot and verifies the asymmetric signature.
+- The adapter binds envelope environment, report type, account, source, report ID, sequence, nonce, signature and the complete canonical fill payload to the exact in-memory `ExecutionReport`; missing raw envelope or any substitution fails closed.
+- `UnifiedFillCoordinator` persists the exact received signed-envelope bytes and SHA-256 digest in immutable execution evidence alongside the existing fill/accounting transaction. Additive schema migration preserves older PAPER rows with NULL envelope fields; the internal audit checks any stored raw-envelope digest.
+- The coordinator already invokes the injected verifier before ledger writes and stores the signed evidence in the same transaction as order, budget and accounting postings. The production adapter can now be supplied through that injection point; the package still does not instantiate a real broker client.
 
-**Remaining gate:** obtain independently authenticated broker execution reports from a supported sandbox/production adapter; validate source sequence and execution IDs across reconnects; reconcile late fills after cancel/UNKNOWN; verify accounting and budget postings against authoritative broker reports; prove duplicate and conflicting reports are safely handled.
+**Remaining gate:** no production trust registry or scope-lookup service, broker-issued public keys, approved asymmetric crypto backend, certificate lifecycle, KMS/HSM, vendor-specific adapter, independent WORM archive or broker sandbox evidence is present. The included tests use synthetic registry/key/backend fixtures and do not establish cryptographic production trust. Production source-sequence/reconnect behavior, terminal-report cross-stream coordination, late fills after cancel/UNKNOWN, and broker-side accounting reconciliation still require sandbox and independent security review.
 
 ## Release gates — must remain closed
 
@@ -275,3 +277,12 @@ The resulting branch head `02050b24f11d7181d43497b0cf86c8a6ca77a2b1` passed GitH
 Added `backend/qiyun/broker_trust.py` with a strict signed-envelope parser and fail-closed verification flow. It rejects duplicate JSON keys, unsupported envelope schemas, floating-point payload values, payload digest mismatches, invalid time windows, unknown scopes, inactive/expired keys, stale registry snapshots, and non-literal-True signature results. The verifier obtains exactly one trust snapshot for the complete source/account/environment/key tuple and passes the canonical signed bytes to an injected signature backend. The new regression suite covers scope mismatch, revocation/status, expiry, registry outage/staleness, schema ambiguity, payload tampering and signature backend failures.
 
 **Integration boundary:** this is an application-side verification primitive, not a production trust service. The registry and asymmetric signature backend are injected interfaces; no production registry, broker-issued key material, KMS/HSM, certificate lifecycle, or broker-specific adapter is present. The current `ExecutionReport` object and `UnifiedFillCoordinator` path have not yet been migrated to carry and verify this complete raw signed envelope (including environment, key ID, issue/expiry, schema and report type). The new module is therefore not yet the live execution-report verifier. Production release gates remain closed.
+
+
+## 2026-12-23 — Signed execution envelope integrated with PAPER fill evidence
+
+The signed-envelope verifier now has a concrete adapter for the existing execution-report contract. The adapter requires the trust registry's explicit account/source/environment/report-type scope lookup, then obtains a separate fresh key-specific snapshot during cryptographic verification. It accepts only a `FILLS` envelope and requires every outer binding and the complete signed payload to equal the exact `ExecutionReport` presented for booking. The raw signed bytes are stored with the immutable execution evidence in the same SQLite transaction as the PAPER fill; the local audit recomputes their SHA-256 digest.
+
+The `signed_envelope` field is optional on the shared dataclass only for backward-compatible PAPER fixtures. The production adapter rejects a missing envelope. Existing databases are migrated additively; historic fixture rows remain without raw-envelope evidence and must not be reclassified as production-authenticated reports.
+
+**Boundary:** this closes the application wiring and raw-evidence persistence gap, not the external trust gap. Production still needs an independently operated source-scope/trust registry, current key snapshots, broker-issued public keys, a vetted asymmetric signature backend, KMS/HSM governance, broker-specific transport/adapter, WORM evidence retention, sandbox acceptance and independent security review. No live broker connectivity or live trading is enabled.
