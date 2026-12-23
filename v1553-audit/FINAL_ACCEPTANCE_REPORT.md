@@ -57,3 +57,19 @@ Verification on this exact source head:
 - Dependency consistency, pip-audit (no known vulnerabilities), Python compileall, production wheel build and wheel-content verification passed.
 
 Residual limitations: signature verification depends on the configured independent verifier, trusted key lifecycle and provider allowlist. The registry proves integrity of submitted rows and sealed inventory, but does not independently prove that an upstream research runner submitted every experiment. Runner integration, external signer governance and independent completeness audit remain outstanding. The dataset manifest does not certify the upstream provider's truthfulness or completeness. Research admission remains non-executable and grants no broker or live-trading authority.
+
+
+## 25. Sealed experiment inventory blocks out-of-band inserts — 2026-12-23
+
+Source head: `40ed7b2b26d58901038c2d07d6ca8687d7faccf6`.
+
+The SQLite experiment registry now has a database-level `BEFORE INSERT` trigger that rejects direct inventory inserts after a family is sealed. This closes the gap where API-level checks prevented appends but a direct SQL writer could still append a row; update/delete protection and digest verification remain in place. A regression test attempts a direct SQL insert into a sealed family and confirms it is rejected while the sealed inventory count remains unchanged.
+
+Exact-head verification:
+- Push security/acceptance #51377838209: SUCCESS — **884 backend tests passed**.
+- PR security/acceptance #51377852777: SUCCESS — **884 backend tests passed**.
+- Push archive validation #51377838003: SUCCESS.
+- PR archive validation #51377852509: SUCCESS.
+- Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and wheel-content verification passed.
+
+This strengthens local SQLite append-only enforcement but does not prove that an upstream runner submitted every experiment. External signer/key lifecycle, runner integration, independent inventory completeness audit and multi-host HA/fencing remain outstanding.
