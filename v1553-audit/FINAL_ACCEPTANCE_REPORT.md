@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `b84247add4c30d59375ddd479015b96cf09b43f0`  
+**Acceptance-tested source head:** `721a621ba0e563cda17733695b8adb6cff853303`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,16 +21,16 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 821 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 830 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51348321673](https://github.com/Jak810/a-share-quant-system/actions/runs/51348321673) — SUCCESS.
-- Security and acceptance run: [#51348321754](https://github.com/Jak810/a-share-quant-system/actions/runs/51348321754) — SUCCESS.
-- Backend tests: **821 passed**.
+- Archive validation run: [#51349430562](https://github.com/Jak810/a-share-quant-system/actions/runs/51349430562) — SUCCESS.
+- Security and acceptance run: [#51349430662](https://github.com/Jak810/a-share-quant-system/actions/runs/51349430662) — SUCCESS.
+- Backend tests: **830 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
@@ -131,7 +131,29 @@ At source head `b84247add4c30d59375ddd479015b96cf09b43f0`, **821 backend tests p
 
 The broker-trust changes validate the generic signed-evidence contract only; they do not connect to a broker or prove any real broker trust registry/key lifecycle.
 
-## 11. Production blockers — release must remain closed
+## 11. Execution evidence and accounting ledger boundary hardening — 2026-12-23
+
+At source head `721a621ba0e563cda17733695b8adb6cff853303`, two additional non-broker trust/input boundaries were tightened:
+
+- Execution-report identity fields (account, source, broker execution, order, instrument, side, nonce and signature text) must be canonical, bounded and free of leading/trailing whitespace and ASCII control characters.
+- Report and booking decimal strings reject padding/control characters; the requested booking quantity must be a positive integer and cannot be a boolean.
+- Both reported and requested execution timestamps must be timezone-aware and are compared as UTC instants, avoiding naive-time comparison errors.
+- Optional exact signed-envelope bytes are type-checked and bounded to 1–65,536 bytes when present.
+- Receipt-returning verifiers retain a strict non-null receipt gate; the legacy verifier path still requires literal `True`.
+- Persistent PAPER accounting-ledger SQLite timeout now requires a finite positive value no greater than 300 seconds and is actually applied to connection and busy-timeout settings. Account identifiers reject ASCII control characters.
+- Nine new regression tests cover these execution-evidence and accounting-ledger boundaries.
+
+**Current-head CI evidence:**
+- Push security/acceptance #51349415779 — SUCCESS.
+- Push archive validation #51349415835 — SUCCESS.
+- Pull-request security/acceptance #51349430662 — SUCCESS.
+- Pull-request archive validation #51349430562 — SUCCESS.
+- Complete backend suite: **830 tests passed** in both push and pull-request security/acceptance workflows.
+- Python compileall, dependency consistency, pip-audit, production wheel build/content validation and archive integrity passed; no known vulnerabilities were found.
+
+These changes harden validation contracts only. They do not add broker-native cryptographic verification, production identity, distributed atomicity, or an operational quarantine-recovery coordinator.
+
+## 12. Production blockers — release must remain closed
 
 1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
 2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
