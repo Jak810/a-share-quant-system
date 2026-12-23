@@ -136,6 +136,61 @@ class ExecutionEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "未获该账户授权"):
             self.verify(report=changed)
 
+    def test_report_identity_fields_reject_padding_and_controls(self):
+        for field, value in (
+            ("account_id", " acct"),
+            ("source_id", "broker\\nfixture"),
+            ("broker_execution_id", "exec-1 "),
+            ("order_id", "order-1\\x00"),
+            ("instrument", "600000.SH\\t"),
+            ("nonce", " n-1"),
+            ("source_signature", "fixture-valid\\n"),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "规范化"):
+                self.verify(report=replace(self.report, **{field: value}))
+
+    def test_decimal_strings_reject_padding_and_control_characters(self):
+        with self.assertRaisesRegex(ValueError, "规范化十进制"):
+            self.verify(report=replace(self.report, price=" 10.00"))
+        with self.assertRaisesRegex(ValueError, "规范化十进制"):
+            self.verify(report=replace(self.report, fees="5.00\\n"))
+
+    def test_requested_fill_quantity_rejects_boolean_and_nonpositive_values(self):
+        for value in (True, False, 0, -1, 100.0):
+            with self.subTest(quantity=value), self.assertRaisesRegex(ValueError, "待入账成交数量"):
+                self.verify(quantity=value)
+
+    def test_expected_execution_timestamp_must_be_aware(self):
+        with self.assertRaisesRegex(ValueError, "待入账成交执行时间必须带时区"):
+            self.verify(executed_at=datetime(2026, 12, 21, 10))
+
+    def test_signed_envelope_shape_is_bounded_when_present(self):
+        for value in ("not-bytes", b"", b"x" * 65537):
+            with self.subTest(value=type(value).__name__), self.assertRaisesRegex(ValueError, "signed_envelope"):
+                self.verify(report=replace(self.report, signed_envelope=value))
+
+    def test_receipt_verifier_returns_receipt_without_weakening_boolean_gate(self):
+        class ReceiptVerifier:
+            def is_source_authorized(self, account_id, source_id):
+                return True
+
+            def verify_with_receipt(self, report):
+                return {"key_id": "fixture-key", "verified": True}
+
+            def verify(self, report):
+                raise AssertionError("receipt verifier should be used")
+
+        digest, receipt = self.verify(verifier=ReceiptVerifier(), include_receipt=True)
+        self.assertEqual(digest, self.report.content_sha256)
+        self.assertEqual(receipt, {"key_id": "fixture-key", "verified": True})
+
+        class EmptyReceiptVerifier(ReceiptVerifier):
+            def verify_with_receipt(self, report):
+                return None
+
+        with self.assertRaisesRegex(PermissionError, "身份/签名验证失败"):
+            self.verify(verifier=EmptyReceiptVerifier())
+
     def test_verifier_without_independent_source_registry_fails_closed(self):
         class SignatureOnly:
             def verify(self, report):
