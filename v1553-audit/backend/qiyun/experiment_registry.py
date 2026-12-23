@@ -115,6 +115,10 @@ class AppendOnlyExperimentRegistry:
                     PRIMARY KEY(family_id, experiment_id),
                     FOREIGN KEY(family_id) REFERENCES experiment_families(family_id)
                 );
+                CREATE TRIGGER IF NOT EXISTS sealed_family_no_inventory_insert
+                BEFORE INSERT ON experiment_inventory
+                WHEN (SELECT state FROM experiment_families WHERE family_id=NEW.family_id)='SEALED'
+                BEGIN SELECT RAISE(ABORT,'sealed experiment family rejects inventory inserts'); END;
                 CREATE TRIGGER IF NOT EXISTS experiment_inventory_no_update
                 BEFORE UPDATE ON experiment_inventory
                 BEGIN SELECT RAISE(ABORT,'experiment inventory is immutable'); END;
