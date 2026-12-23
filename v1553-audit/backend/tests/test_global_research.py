@@ -17,7 +17,7 @@ H = 'a' * 64
 
 
 def _competing_research_worker(database, worker_id, output):
-    queue = ResearchExperimentQueue(database)
+    queue = ResearchExperimentQueue(database, require_experiment_recorder=False)
     def runner(**kw):
         import hashlib
         return {'dataset_sha256': kw['dataset'].content_sha256,
@@ -38,6 +38,7 @@ class GlobalResearchTests(unittest.TestCase):
             dataset_provenance_verifier=lambda key, payload, signature:
                 key == "provider-key-1" and signature == "trusted-signature",
             trusted_dataset_providers=frozenset({"provider-a"}),
+            require_experiment_recorder=False,
         )
     def tearDown(self): self.tmp.cleanup()
 
@@ -361,6 +362,22 @@ class GlobalResearchTests(unittest.TestCase):
             as_of=NOW,
         )
         self.assertEqual(recovered_manifest.signature, "trusted-signature")
+
+    def test_queue_requires_durable_experiment_recorder_by_default(self):
+        strict_queue = ResearchExperimentQueue(Path(self.tmp.name) / "strict.sqlite3")
+        strict_queue.enqueue(
+            job_id="job-requires-recorder", candidate_id="candidate",
+            dataset=self.manifest(), config={"window": 10}, seed=1,
+            created_at=NOW,
+        )
+        executed = []
+        with self.assertRaisesRegex(PermissionError, "默认要求ResearchExperimentRecorder"):
+            strict_queue.run_one(
+                worker_id="worker", runner=lambda **kwargs: executed.append(True) or {},
+                now=NOW,
+            )
+        self.assertEqual(executed, [])
+        self.assertEqual(strict_queue.get("job-requires-recorder").status, "QUEUED")
 
     def test_empty_queue_returns_none(self):
         self.assertIsNone(self.queue.run_one(worker_id='worker', runner=lambda **_: {}, now=NOW))
