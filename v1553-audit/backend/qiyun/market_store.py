@@ -117,12 +117,21 @@ class SQLiteMarketStore:
 
     def write_calendar(self, exchange: str, dates: Iterable[tuple[date, bool]],
                        source: str, batch_sha256: str) -> int:
-        if exchange not in {"SSE", "SZSE", "BSE"} or not source.strip() or len(batch_sha256) != 64:
+        import re
+        if (exchange not in {"SSE", "SZSE", "BSE"}
+                or not isinstance(source, str) or not source
+                or source != source.strip() or len(source) > 128
+                or any(ord(char) < 32 or ord(char) == 127 for char in source)
+                or not isinstance(batch_sha256, str)
+                or re.fullmatch(r"[0-9a-f]{64}", batch_sha256) is None):
             raise ValueError("交易日历交易所、来源或批次哈希无效")
         rows = list(dates)
         if not rows:
             raise ValueError("交易日历记录不能为空")
-        if len({d for d, _ in rows}) != len(rows):
+        if any(not isinstance(row, tuple) or len(row) != 2 or type(row[0]) is not date
+               for row in rows):
+            raise ValueError("交易日历日期必须为date且每行包含开市状态")
+        if len({day for day, _ in rows}) != len(rows):
             raise ValueError("交易日历日期不能重复")
         inserted = 0
         with self._connect() as con:
