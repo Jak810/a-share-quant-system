@@ -97,7 +97,7 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
                 self._apply(ledger, order)
             self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
             self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
-            self.assertEqual(budget.get_reservation(order.reservation_id).status, "ACTIVE")
+            self.assertEqual(budget.get_reservation(order.reservation_id).status, "OPEN")
             with sqlite3_connect(db) as conn:
                 self.assertEqual(conn.execute(
                     "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
