@@ -246,6 +246,23 @@ class ResearchAdmissionLedger:
             raise PermissionError("候选或排名证据类型无效")
         if ranking.candidate_id != candidate.candidate_id or not ranking.eligible or ranking.executable:
             raise PermissionError("候选未通过完整研究准入门槛")
+        # A ranking object must not be reusable for a different revision of the
+        # same candidate. Re-evaluate every candidate-local gate independently;
+        # only the family-wide FDR adjustment is accepted from the family ranking.
+        if (ranking.pbo != candidate.pbo or ranking.oos_sharpe != candidate.oos_sharpe
+                or ranking.blockers or isinstance(ranking.adjusted_p_value, bool)
+                or not isinstance(ranking.adjusted_p_value, Real)
+                or not math.isfinite(float(ranking.adjusted_p_value))
+                or not candidate.p_value <= ranking.adjusted_p_value <= 1.0
+                or isinstance(ranking.rank, bool) or not isinstance(ranking.rank, int)
+                or ranking.rank < 1):
+            raise PermissionError("排名证据与候选版本不一致或不完整")
+        local_check = rank_candidates(
+            [candidate], false_discovery_rate=1.0, max_pbo=1.0,
+            max_drawdown=1.0, min_observations=1, family_complete=True,
+        )[0]
+        if not local_check.eligible:
+            raise PermissionError("候选自身的数据质量或偏差控制门槛未通过")
         if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("now必须为带时区时间")
         if not isinstance(approvals, Sequence) or len(approvals) != 2 or any(
