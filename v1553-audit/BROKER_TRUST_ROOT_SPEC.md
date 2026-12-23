@@ -179,3 +179,8 @@ The order's terminal state is not rewritten to pretend the cancel never happened
 For a cancel-vs-fill race, the SQLite write lock defines the local serialization point. If the fill transaction wins, the terminal cancel report must fail its state/cumulative-quantity checks. If the terminal cancel transaction wins, the subsequent authenticated fill must be quarantined and the uncommitted risk re-held. Both outcomes remain locked when a contradiction or terminal reconciliation condition exists; the test suite must assert each outcome's own budget invariant rather than assuming every race releases the reservation.
 
 This local SQLite mechanism is single-host containment only. It does not replace an external linearizable trust service, independent broker reconciliation, WORM evidence retention, or operational two-person unlock controls.
+
+
+### Repeated late-report idempotency
+
+Quarantined FILLS reports participate in the source-sequence monotonicity fence. A later distinct report may be retained as additional quarantine evidence only when its source sequence is strictly newer. Repeated containment must not multiply the same order's risk reserve: compare the target uncommitted reservation remainder with the reservation's already-held remainder and add only the positive shortfall to ACCOUNT, ASSET and STRATEGY budgets. The quarantine record and append-only event must preserve each report identity, while the reserve re-hold remains idempotent per order. A duplicate or non-monotonic report is quarantined/fenced without creating another reserve charge. Regression tests must cover two unique late reports, duplicate source sequence, and replay of the same report identity.
