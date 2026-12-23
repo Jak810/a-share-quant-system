@@ -618,6 +618,36 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 0)
         self.assertEqual(self.c.budget.get_reservation(self.res.reservation_id).remaining, Decimal("250"))
 
+    def test_fake_quarantine_resolution_receipt_does_not_clear_audit_lock(self):
+        import sqlite3
+        with self.assertRaisesRegex(RuntimeError, "迟到成交触发账户对账冻结"):
+            self.post(fill_id="late-receipt-not-enough")
+        with self.c._session() as db:
+            row = db.execute(
+                "SELECT quarantine_id,report_sha256 FROM execution_report_quarantine WHERE fill_id=?",
+                ("late-receipt-not-enough",),
+            ).fetchone()
+            self.assertIsNotNone(row)
+            db.execute(
+                "INSERT INTO unified_fill_commits(fill_id,order_id,payload_sha256,result_json) VALUES(?,?,?,?)",
+                ("late-receipt-not-enough", self.order.order_id, "1" * 64, "{}"),
+            )
+            db.execute(
+                """INSERT INTO execution_report_quarantine_resolutions(
+                    resolution_id,quarantine_id,fill_id,account_id,order_id,report_sha256,
+                    authorization_digest,broker_evidence_digest,approval_receipt_digest,
+                    ledger_fingerprint,resolution_type
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                ("unverified-resolution", row["quarantine_id"], "late-receipt-not-enough",
+                 "acct", self.order.order_id, row["report_sha256"], "2" * 64, "3" * 64,
+                 "4" * 64, "5" * 64, "RECOVERED_FILL"),
+            )
+        audit = self.c.audit_account("acct")
+        self.assertEqual(audit["status"], "MISMATCH")
+        self.assertTrue(audit["locked"])
+        self.assertEqual(audit["counts"]["unresolved_quarantine"], 1)
+        self.assertTrue(any("未解决的隔离成交证据" in item for item in audit["differences"]))
+
     def test_fill_rejected_without_post_fill_portfolio_risk_evidence(self):
         snap = make_fill_snapshot(positions=(RiskPosition("600000.SH", 100, Decimal("10"), Decimal("9"), 0),))
         incomplete = PortfolioSnapshot(snap.account_id, snap.source_id, snap.observed_at, "no-portfolio",
