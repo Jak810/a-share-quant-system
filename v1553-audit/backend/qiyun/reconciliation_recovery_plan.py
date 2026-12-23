@@ -342,7 +342,6 @@ def prepare_recovery_plan(
             if report is not None and (
                 order.get("instrument") != report.get("instrument")
                 or order.get("side") != report.get("side")
-                or order.get("quantity") != report.get("quantity")
             ):
                 raise ValueError("order terms mismatch")
             preview["broker_snapshot_observed_at"] = observed.isoformat()
