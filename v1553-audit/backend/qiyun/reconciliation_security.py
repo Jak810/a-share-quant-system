@@ -1,0 +1,241 @@
+"""Fail-closed trust-boundary contracts for reconciliation recovery.
+
+The interfaces are suitable for dependency injection, but this module does not
+ship a broker trust root, KMS/HSM signer, authenticated approver directory, or
+production WORM store. SQLite implementations below are durable single-host
+reference adapters only. The V1.55.3 importer remains disabled and does not call
+these adapters to authorize ledger writes.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+from typing import Protocol, runtime_checkable
+
+from .reconciliation_importer import (
+    ReconciliationAuthorizationEnvelope,
+    ReconciliationImportScope,
+)
+
+
+@runtime_checkable
+class AuthorizationSignatureVerifier(Protocol):
+    def verify(self, *, canonical_payload: bytes, signature: bytes,
+               approver_ids: tuple[str, ...]) -> bool:
+        """Verify a signed authorization and authenticate both approver identities."""
+
+
+@runtime_checkable
+class BrokerExecutionEvidenceVerifier(Protocol):
+    def verify(self, *, scope: ReconciliationImportScope, evidence: bytes) -> bool:
+        """Verify broker-native signature, source identity and exact evidence scope."""
+
+
+@runtime_checkable
+class ImmutableEvidenceArchive(Protocol):
+    def put(self, evidence: bytes) -> str:
+        """Persist exact raw evidence and return its lowercase SHA-256 digest."""
+
+    def get(self, digest: str) -> bytes:
+        """Return byte-identical evidence for a previously stored digest."""
+
+
+@runtime_checkable
+class DurableNonceStore(Protocol):
+    def consume(self, *, namespace: str, nonce: str, authorization_digest: str,
+                expires_at: datetime, now: datetime) -> bool:
+        """Atomically consume a one-time nonce; False means it was already used."""
+
+
+def canonical_authorization_payload(
+    envelope: ReconciliationAuthorizationEnvelope,
+) -> bytes:
+    """Canonical bytes signed by the independent authorization authority."""
+    if not isinstance(envelope, ReconciliationAuthorizationEnvelope):
+        raise TypeError("envelope必须为ReconciliationAuthorizationEnvelope")
+    payload = {
+        "environment": envelope.environment,
+        "broker_source_id": envelope.broker_source_id,
+        "account_id": envelope.account_id,
+        "order_id": envelope.order_id,
+        "evidence_digest": envelope.evidence_digest,
+        "operation": envelope.operation,
+        "quantity_limit": envelope.quantity_limit,
+        "stream_namespace": envelope.stream_namespace,
+        "stream_id": envelope.stream_id,
+        "stream_epoch": envelope.stream_epoch,
+        "not_before": envelope.not_before,
+        "expires_at": envelope.expires_at,
+        "nonce": envelope.nonce,
+        "approver_ids": list(envelope.approver_ids),
+    }
+    return json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+
+
+def authorization_digest(envelope: ReconciliationAuthorizationEnvelope) -> str:
+    return sha256(canonical_authorization_payload(envelope)).hexdigest()
+
+
+def verify_authorization_signature(
+    *, envelope: ReconciliationAuthorizationEnvelope,
+    verifier: AuthorizationSignatureVerifier,
+) -> str:
+    """Return canonical digest only when the independent verifier returns True."""
+    if verifier is None or not callable(getattr(verifier, "verify", None)):
+        raise PermissionError("缺少独立授权签名与身份验证器")
+    payload = canonical_authorization_payload(envelope)
+    try:
+        accepted = verifier.verify(
+            canonical_payload=payload,
+            signature=envelope.signature,
+            approver_ids=envelope.approver_ids,
+        )
+    except Exception as exc:
+        raise PermissionError("独立授权签名验证异常") from exc
+    if accepted is not True:
+        raise PermissionError("授权签名或双人身份验证失败")
+    return sha256(payload).hexdigest()
+
+
+def verify_broker_execution_evidence(
+    *, scope: ReconciliationImportScope, evidence: bytes,
+    verifier: BrokerExecutionEvidenceVerifier,
+) -> str:
+    """Bind broker-native evidence verification to the exact requested scope."""
+    if not isinstance(scope, ReconciliationImportScope):
+        raise TypeError("scope必须为ReconciliationImportScope")
+    if not isinstance(evidence, bytes) or not evidence:
+        raise ValueError("broker execution evidence必须为非空原始字节")
+    if verifier is None or not callable(getattr(verifier, "verify", None)):
+        raise PermissionError("缺少独立券商成交证据验证器")
+    try:
+        accepted = verifier.verify(scope=scope, evidence=evidence)
+    except Exception as exc:
+        raise PermissionError("券商成交证据验证异常") from exc
+    if accepted is not True:
+        raise PermissionError("券商成交证据身份、签名或范围验证失败")
+    return sha256(evidence).hexdigest()
+
+
+def _aware_utc(value: datetime, field: str) -> datetime:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field}必须为带时区datetime")
+    return value.astimezone(timezone.utc)
+
+
+class SQLiteImmutableEvidenceArchive:
+    """Content-addressed immutable SQLite reference archive (single host only).
+
+    This is not WORM/object-lock storage and is not a production HA archive.
+    Database operators with DDL/file access remain outside this local control.
+    """
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        with sqlite3.connect(self.database, timeout=10) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS reconciliation_evidence_archive (
+                    digest TEXT PRIMARY KEY,
+                    payload BLOB NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS reconciliation_archive_no_update
+                BEFORE UPDATE ON reconciliation_evidence_archive
+                BEGIN SELECT RAISE(ABORT, 'immutable evidence archive'); END
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS reconciliation_archive_no_delete
+                BEFORE DELETE ON reconciliation_evidence_archive
+                BEGIN SELECT RAISE(ABORT, 'immutable evidence archive'); END
+            """)
+
+    def put(self, evidence: bytes) -> str:
+        if not isinstance(evidence, bytes) or not evidence:
+            raise ValueError("evidence必须为非空原始字节")
+        digest = sha256(evidence).hexdigest()
+        with sqlite3.connect(self.database, timeout=10) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT payload FROM reconciliation_evidence_archive WHERE digest=?",
+                (digest,),
+            ).fetchone()
+            if row is not None:
+                if bytes(row[0]) != evidence:
+                    raise RuntimeError("内容寻址摘要冲突")
+                db.commit()
+                return digest
+            db.execute(
+                "INSERT INTO reconciliation_evidence_archive(digest,payload,created_at) VALUES(?,?,?)",
+                (digest, sqlite3.Binary(evidence), datetime.now(timezone.utc).isoformat()),
+            )
+            db.commit()
+        return digest
+
+    def get(self, digest: str) -> bytes:
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(c not in "0123456789abcdef" for c in digest)):
+            raise ValueError("digest必须为64位小写SHA-256十六进制摘要")
+        with sqlite3.connect(self.database, timeout=10) as db:
+            row = db.execute(
+                "SELECT payload FROM reconciliation_evidence_archive WHERE digest=?",
+                (digest,),
+            ).fetchone()
+        if row is None:
+            raise KeyError("证据归档不存在")
+        payload = bytes(row[0])
+        if sha256(payload).hexdigest() != digest:
+            raise RuntimeError("证据归档内容完整性校验失败")
+        return payload
+
+
+class SQLiteDurableNonceStore:
+    """Atomic one-time nonce ledger for single-host reference/testing use."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        with sqlite3.connect(self.database, timeout=10) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS reconciliation_consumed_nonces (
+                    namespace TEXT NOT NULL,
+                    nonce TEXT NOT NULL,
+                    authorization_digest TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    consumed_at TEXT NOT NULL,
+                    PRIMARY KEY(namespace, nonce)
+                )
+            """)
+
+    def consume(self, *, namespace: str, nonce: str, authorization_digest: str,
+                expires_at: datetime, now: datetime) -> bool:
+        for field, value in (("namespace", namespace), ("nonce", nonce)):
+            if not isinstance(value, str) or not value.strip() or len(value) > 256:
+                raise ValueError(f"{field}必须为非空字符串")
+        if (not isinstance(authorization_digest, str) or len(authorization_digest) != 64
+                or any(c not in "0123456789abcdef" for c in authorization_digest)):
+            raise ValueError("authorization_digest必须为64位小写SHA-256摘要")
+        expiry = _aware_utc(expires_at, "expires_at")
+        instant = _aware_utc(now, "now")
+        if instant >= expiry:
+            raise PermissionError("授权已过期，拒绝消费nonce")
+        try:
+            with sqlite3.connect(self.database, timeout=10, isolation_level=None) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    """INSERT INTO reconciliation_consumed_nonces
+                       (namespace,nonce,authorization_digest,expires_at,consumed_at)
+                       VALUES(?,?,?,?,?)""",
+                    (namespace, nonce, authorization_digest, expiry.isoformat(), instant.isoformat()),
+                )
+                db.commit()
+            return True
+        except sqlite3.IntegrityError:
+            return False
