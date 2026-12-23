@@ -215,5 +215,22 @@ class ReconciliationOnlyImporterFailClosedTests(unittest.TestCase):
         self.assertEqual(valid_scope(stream_epoch="0").stream_epoch, "0")
 
 
+    def test_scope_validator_rejects_nonpositive_or_boolean_requested_quantity(self):
+        envelope = valid_envelope()
+        for quantity in (0, -1, True, 1.5):
+            with self.subTest(quantity=quantity):
+                with self.assertRaisesRegex(ValueError, "requested_quantity必须"):
+                    envelope.validate_scope(
+                        valid_scope(), requested_quantity=quantity,
+                        now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+                    )
+
+    def test_scope_validator_rejects_non_datetime_now(self):
+        with self.assertRaisesRegex(ValueError, "now必须"):
+            valid_envelope().validate_scope(
+                valid_scope(), requested_quantity=1, now="2026-06-01T00:00:00Z"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
