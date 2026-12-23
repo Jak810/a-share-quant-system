@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from qiyun.database_recovery import (
-    DatabaseRecoveryError, backup_database, restore_database,
+    DatabaseRecoveryError, backup_database, restore_database, _publish_temp,
 )
 
 
@@ -70,6 +70,24 @@ class DatabaseRecoveryDigestTests(unittest.TestCase):
                 backup, destination, overwrite=True, expected_sha256="f" * 64
             )
         self.assertEqual(destination.read_bytes(), b"keep-existing-target")
+
+    def test_atomic_no_clobber_publication_rejects_destination_race(self):
+        temporary = self.root / ".staged-backup.tmp"
+        destination = self.root / "backup.sqlite3"
+        temporary.write_bytes(b"new-backup")
+        destination.write_bytes(b"racing-writer-won")
+        with self.assertRaisesRegex(DatabaseRecoveryError, "拒绝覆盖"):
+            _publish_temp(temporary, destination, overwrite=False)
+        self.assertEqual(destination.read_bytes(), b"racing-writer-won")
+        self.assertEqual(temporary.read_bytes(), b"new-backup")
+
+    def test_atomic_no_clobber_publication_creates_missing_destination(self):
+        temporary = self.root / ".staged-backup.tmp"
+        destination = self.root / "backup.sqlite3"
+        temporary.write_bytes(b"new-backup")
+        _publish_temp(temporary, destination, overwrite=False)
+        self.assertEqual(destination.read_bytes(), b"new-backup")
+        self.assertFalse(temporary.exists())
 
 
 if __name__ == "__main__":
