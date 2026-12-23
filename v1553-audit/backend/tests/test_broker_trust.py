@@ -139,7 +139,7 @@ class BrokerTrustTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(PermissionError):
                 self.verify(backend=SignatureBackend(value))
 
-    def test_future_report_and_wrong_environment_rejected(self):
+    def test_boolean_schema_version_is_rejected(self):\n        with self.assertRaisesRegex(ValueError, "schema"):\n            self.verify(envelope=make_envelope(schema_version=True))\n\n    def test_future_report_and_wrong_environment_rejected(self):
         with self.assertRaisesRegex(ValueError, "future"):
             self.verify(envelope=make_envelope(issued_at="2026-12-23T12:01:00Z"))
         with self.assertRaisesRegex(PermissionError, "scope"):
