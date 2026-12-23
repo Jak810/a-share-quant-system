@@ -156,6 +156,36 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             executed_at=args["executed_at"], cumulative=order.filled_quantity + quantity, fill_id=fill_key))
         return self.c.post_fill(**args)
 
+    def test_independent_execution_stream_is_not_blocked_by_order_status_sequence(self):
+        import sqlite3
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                """INSERT INTO lifecycle_authoritative_reports
+                   (report_id,order_id,account_id,source_id,source_sequence,status,
+                    cumulative_filled_quantity,as_of,nonce,payload_sha256,signature)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                ("status-report-9000", self.order.order_id, "acct",
+                 "broker-order-status-stream", 9000, "CANCELLED", 0,
+                 self.when.isoformat(), "status-nonce-9000", "a" * 64, "test-signature"))
+            db.commit()
+        report = make_execution_report(
+            self.db, account_id="acct", order_id=self.order.order_id,
+            instrument="600000.SH", side="BUY", quantity=100, price="10",
+            fees="5", executed_at=self.when, cumulative=100, fill_id="independent-stream-fill",
+            sequence=1)
+        report = ExecutionReport(**(report.__dict__ | {
+            "source_id": "broker-execution-stream",
+            "source_sequence": 1,
+            "nonce": "execution-stream-nonce-1",
+            "content_sha256": "",
+        }))
+        report = ExecutionReport(**(report.__dict__ | {
+            "content_sha256": execution_report_sha256(report)
+        }))
+        result = self.post(fill_id="independent-stream-fill", execution_report=report)
+        self.assertEqual(result["order_status"], "FILLED")
+        self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 100)
+
     def test_atomic_fill_updates_all_books(self):
         result = self.post()
         self.assertEqual(result['order_status'], 'FILLED')
