@@ -149,7 +149,7 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
         raise ValueError("invalid or ambiguous signed JSON envelope") from exc
     if not isinstance(envelope, dict) or set(envelope) != ENVELOPE_FIELDS:
         raise ValueError("signed envelope fields do not match the required schema")
-    if envelope["schema_version"] != 1 or envelope["canonicalization_profile"] != "JCS-LIKE-UTF8-V1":
+    if (isinstance(envelope["schema_version"], bool) or not isinstance(envelope["schema_version"], int)\n            or envelope["schema_version"] != 1 or envelope["canonicalization_profile"] != "JCS-LIKE-UTF8-V1"):
         raise ValueError("unsupported signed envelope schema/canonicalization profile")
 
     source_id = _required_text(envelope, "broker_source_id")
@@ -197,7 +197,7 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
     if (snapshot.source_id != source_id or snapshot.account_id != account_id
             or snapshot.environment != environment or snapshot.key_id != key_id):
         raise PermissionError("trust registry scope/key mismatch")
-    if snapshot.status != "ACTIVE" or report_type not in snapshot.report_types:
+    if (snapshot.status != "ACTIVE" or not isinstance(snapshot.report_types, (tuple, list, set, frozenset))\n            or report_type not in snapshot.report_types):
         raise PermissionError("broker source/key is inactive or report type is not authorized")
     if (isinstance(snapshot.registry_version, bool) or not isinstance(snapshot.registry_version, int)
             or snapshot.registry_version < 1):
