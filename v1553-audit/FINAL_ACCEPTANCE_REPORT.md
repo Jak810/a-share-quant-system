@@ -339,3 +339,17 @@ Exact source head: `47303db34e0aebaa2bf1ad166d5a3ce8cfca48de`.
 - Exact source-head push and PR security/acceptance workflows passed; push and PR archive validation passed. **950 backend tests passed**. Dependency consistency passed, pip-audit reported no known vulnerabilities, compileall passed, the production wheel built successfully and its 72 entries were verified.
 
 This remains a PAPER/research engineering candidate. The queue recorder requirement is a default application guard, not proof that every external runner or process is migrated. Provider signer/key governance, upstream trial completeness, independent inventory audit, cross-database atomicity and multi-host HA/fencing remain open. PR #2 remains Draft/Open/unmerged; live trading and reconciliation importer remain disabled.
+
+
+
+## 2026-12-24 — Signed runner quiescence barrier for family-wide research attestation
+
+Exact tested source head: `b151273e80633038cd690e71ff0ad3929fc3297a`.
+
+- Added `RunnerQuiescenceAttestation`, an independently signed runner-controller proof binding family ID, sealed inventory digest/count, registered runner-inventory digest, barrier ID and an exact zero-active-run count.
+- Family attestation creation now requires a separate verifier to validate that barrier against the exact sealed inventory before the family signer can sign. The family signature binds the barrier digest, so later admission/ranking verifies the signed linkage.
+- Barrier validity is bounded to a maximum 15-minute lifetime; expired, future-dated, mismatched, non-zero-active-run or invalid-signature proofs fail closed.
+- Tests cover valid binding, inventory mismatch, verifier rejection, active-run rejection and expiry limits.
+- Exact-head push and PR security/acceptance both passed **952 backend tests**; push and PR archive validation passed. Dependency consistency passed, pip-audit found no known vulnerabilities, compileall passed, production wheel built and 72 entries were verified.
+
+The barrier proves only what the trusted runner controller attests about its registered runner inventory; it does not independently prove that every external/custom runner or search path was registered or reported every trial. Independent upstream completeness audit, runner-controller governance, signer/key governance, cross-database atomicity and multi-host HA/fencing remain open. PR #2 remains Draft/Open/unmerged; live trading and reconciliation importer remain disabled.
