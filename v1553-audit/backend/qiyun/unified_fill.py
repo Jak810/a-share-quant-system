@@ -711,11 +711,11 @@ class UnifiedFillCoordinator:
                  execution_report.broker_execution_id)).fetchone()
             if duplicate_report:
                 reason = "券商成交执行ID或报告nonce重复，报告进入隔离并触发账户对账冻结"
-                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason,evidence_payload,evidence_payload_sha256,signed_envelope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason,evidence_payload,evidence_payload_sha256,signed_envelope,signed_envelope_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (fill_id, order["account_id"], order_id, execution_report.source_id,
                      execution_report.broker_execution_id, execution_report.source_sequence,
                      execution_report.cumulative_filled_quantity, report_digest, reason,
-                     quarantine_payload, quarantine_payload_sha256, execution_report.signed_envelope))
+                     quarantine_payload, quarantine_payload_sha256, execution_report.signed_envelope, quarantine_envelope_sha256))
                 db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
                            (order["account_id"], reason))
                 db.commit()
@@ -793,11 +793,11 @@ class UnifiedFillCoordinator:
                          "already_committed": str(committed),
                          "reason": reason, "execution_report_sha256": report_digest},
                     )
-                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason,evidence_payload,evidence_payload_sha256,signed_envelope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                db.execute("INSERT INTO execution_report_quarantine(fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,reason,evidence_payload,evidence_payload_sha256,signed_envelope,signed_envelope_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (fill_id, order["account_id"], order_id, execution_report.source_id,
                      execution_report.broker_execution_id, execution_report.source_sequence,
                      execution_report.cumulative_filled_quantity, report_digest, reason,
-                     quarantine_payload, quarantine_payload_sha256, execution_report.signed_envelope))
+                     quarantine_payload, quarantine_payload_sha256, execution_report.signed_envelope, quarantine_envelope_sha256))
                 db.execute("INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES(?,1,?) ON CONFLICT(account_id) DO UPDATE SET locked=1,reason=excluded.reason,updated_at=CURRENT_TIMESTAMP",
                            (order["account_id"], reason))
                 db.execute("INSERT INTO lifecycle_events(order_id,account_id,event_type,event_key,payload) VALUES(?,?,?,?,?)",
