@@ -64,11 +64,14 @@ class UpdateRunStore:
     def get(self, run_key: str) -> DailyUpdateReport | None:
         with _db(self.path) as con:
             row = con.execute("""SELECT run_id,run_key,status,attempts,provider,inserted_bars,
-                unchanged_bars,coverage_complete,error,batch_sha256 FROM update_runs WHERE run_key=?""", (run_key,)).fetchone()
+                unchanged_bars,coverage_complete,error,report_json,batch_sha256
+                FROM update_runs WHERE run_key=?""", (run_key,)).fetchone()
         if row is None:
             return None
+        if row[9]:
+            return DailyUpdateReport(**json.loads(row[9]))
         return DailyUpdateReport(row[0], row[1], row[2], row[3], row[4], row[5], row[6],
-                                 None if row[7] is None else bool(row[7]), row[8], row[9])
+                                 None if row[7] is None else bool(row[7]), row[8], row[10])
 
     def start(self, run_key: str, run_id: str,
               started_at: datetime | None = None) -> None:
