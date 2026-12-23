@@ -210,3 +210,11 @@ Latest tested branch head: `10a89dd0dc7b2bd42ecd92c0931457768ce7631f`.
 - Runner quiescence proof and family attestation changes remain included: independent signed zero-active-run barrier, exact sealed inventory binding, 15-minute maximum validity, and barrier digest bound into the family signature.
 
 This is a test-fixture correction plus exact-head revalidation; it does not relax the queue's default recorder requirement or any production safety boundary.
+
+## 2026-12-24 统一账本数据库身份加固
+
+- 源码提交`3ba8d98d8e5efd056c6e59d4cf0f37ecb6ca6233`：统一成交协调器拒绝`:memory:`等每连接独立内存数据库，并将持久化SQLite文件路径规范化后再构造预算、订单和会计账本，确保各子账本使用同一数据库文件。
+- 测试提交`3eef74acf16ff9982305a0274ed2ed8d114ed463`：新增内存数据库拒绝和四个账本数据库路径完全一致的测试。
+- 精确验收头`679a4b937579a324642436c989d28d5fb60a61d2`：Push/PR安全验收均通过，后端**956项测试通过**；Push/PR归档验证均通过。
+- 该修复只加固PAPER统一成交交易的共享数据库边界；没有启用隔离成交补账、没有创建或消费恢复nonce/receipt、没有解除隔离或对账锁。
+- 仍未关闭：跨账本补账恢复协调器、生产级事务/HA/fencing、独立全账户审查、生产券商信任根与境内真实行情/交易联调。实盘和补账导入器继续关闭。
