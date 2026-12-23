@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 import json
 import sqlite3
 import tempfile
@@ -405,6 +406,34 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             (),
         )
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 0)
+
+    def test_backtest_entrypoint_records_bounded_metrics_and_normalizes_infinite_profit_factor(self):
+        class FakeBacktester:
+            def run(self, bars, orders):
+                self.received = (bars, orders)
+                return SimpleNamespace(
+                    initial_cash=100000.0, final_asset=101250.0,
+                    net_return=0.0125, trade_count=3, win_rate=1.0,
+                    profit_factor=float("inf"), max_drawdown=0.01,
+                    total_fees=25.0, total_slippage_cost=10.0,
+                    rejected_orders={"suspended": 1}, closed_trade_count=2,
+                    realized_pnl=1250.0,
+                )
+        engine = FakeBacktester()
+        moments = iter((NOW - timedelta(minutes=1), NOW))
+        result = self.recorder.run_backtest(
+            "candidate-1", backtester=engine, bars=[{"bar": 1}, {"bar": 2}],
+            orders=[{"order": 1}], clock=lambda: next(moments),
+            family_id="momentum", experiment_id="backtest-captured",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+        )
+        self.assertEqual(engine.received, (({"bar": 1}, {"bar": 2}), ({"order": 1},)))
+        self.assertIsNone(result["profit_factor"])
+        self.assertEqual(result["profit_factor_status"], "NO_GROSS_LOSS")
+        self.assertEqual(result["input_bar_count"], 2)
+        self.assertEqual(result["input_order_count"], 1)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
 
     def test_runner_wrapper_records_success_before_returning_result(self):
         moments = iter((NOW - timedelta(minutes=1), NOW))
