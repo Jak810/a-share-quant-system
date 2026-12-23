@@ -314,3 +314,8 @@ The lifecycle coordinator performs a preliminary verification and then re-reads 
 ## Additional G-001/G-013 review — terminal receipt cross-audit
 
 The internal account audit now cross-checks each persisted signed terminal ORDERS report against its append-only lifecycle confirmation event. It recomputes the raw-envelope digest and compares key ID, trust-registry version and verification timestamp across the report row and the immutable event payload. A regression test alters the stored trust version after bypassing the SQLite update trigger and confirms that the account audit returns MISMATCH and locks the account. Historical unsigned PAPER terminal reports remain valid only as explicitly unverified legacy evidence with NULL receipt metadata.
+
+
+## Additional G-013/G-024 review — signed-envelope lifetime bound
+
+The broker envelope verifier now rejects signed validity intervals longer than 600 seconds by default. Both FILLS and ORDERS adapter constructors expose this as a validated policy parameter so a production profile may select a stricter bound after broker sandbox testing. Regression coverage rejects oversized validity windows and invalid boolean configuration values. This is a replay-window reduction only; nonce/sequence checks, key revocation and external trust governance remain required.
