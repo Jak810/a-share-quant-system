@@ -221,6 +221,12 @@ class ResearchExperimentQueue:
                 BEGIN SELECT RAISE(ABORT,'research job events are append-only'); END;
               CREATE TRIGGER IF NOT EXISTS research_job_events_no_delete BEFORE DELETE ON research_job_events
                 BEGIN SELECT RAISE(ABORT,'research job events are append-only'); END;
+              CREATE TRIGGER IF NOT EXISTS research_jobs_identity_no_update
+                BEFORE UPDATE OF job_id,candidate_id,dataset_json,config_json,config_sha256,seed,created_at
+                ON research_jobs
+                BEGIN SELECT RAISE(ABORT,'research job identity and dataset evidence are immutable'); END;
+              CREATE TRIGGER IF NOT EXISTS research_jobs_no_delete BEFORE DELETE ON research_jobs
+                BEGIN SELECT RAISE(ABORT,'research jobs are retained for audit'); END;
             """)
             columns = {r[1] for r in db.execute("PRAGMA table_info(research_jobs)")}
             if "lease_until" not in columns:
