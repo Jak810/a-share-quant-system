@@ -33,6 +33,7 @@ class DailyUpdateReport:
     unchanged_bars: int
     coverage_complete: bool | None
     error: str | None
+    batch_sha256: str | None = None
 
 
 @contextmanager
@@ -55,16 +56,19 @@ class UpdateRunStore:
                 started_at TEXT NOT NULL, finished_at TEXT, attempts INTEGER NOT NULL,
                 provider TEXT, inserted_bars INTEGER NOT NULL DEFAULT 0,
                 unchanged_bars INTEGER NOT NULL DEFAULT 0, coverage_complete INTEGER,
-                error TEXT, report_json TEXT)""")
+                error TEXT, report_json TEXT, batch_sha256 TEXT)""")
+            columns = {row[1] for row in con.execute("PRAGMA table_info(update_runs)")}
+            if "batch_sha256" not in columns:
+                con.execute("ALTER TABLE update_runs ADD COLUMN batch_sha256 TEXT")
 
     def get(self, run_key: str) -> DailyUpdateReport | None:
         with _db(self.path) as con:
             row = con.execute("""SELECT run_id,run_key,status,attempts,provider,inserted_bars,
-                unchanged_bars,coverage_complete,error FROM update_runs WHERE run_key=?""", (run_key,)).fetchone()
+                unchanged_bars,coverage_complete,error,batch_sha256 FROM update_runs WHERE run_key=?""", (run_key,)).fetchone()
         if row is None:
             return None
         return DailyUpdateReport(row[0], row[1], row[2], row[3], row[4], row[5], row[6],
-                                 None if row[7] is None else bool(row[7]), row[8])
+                                 None if row[7] is None else bool(row[7]), row[8], row[9])
 
     def start(self, run_key: str, run_id: str,
               started_at: datetime | None = None) -> None:
@@ -103,7 +107,7 @@ class UpdateRunStore:
             con.execute("BEGIN IMMEDIATE")
             current = con.execute(
                 """SELECT run_id,status,started_at,attempts,provider,inserted_bars,
-                          unchanged_bars,coverage_complete
+                          unchanged_bars,coverage_complete,batch_sha256
                    FROM update_runs WHERE run_key=?""",
                 (run_key,),
             ).fetchone()
@@ -117,6 +121,7 @@ class UpdateRunStore:
                 inserted_bars=current[5], unchanged_bars=current[6],
                 coverage_complete=None if current[7] is None else bool(current[7]),
                 error="ProcessLost: stale update process confirmed not running",
+                batch_sha256=current[8],
             )
             changed = con.execute(
                 """UPDATE update_runs SET status='failed',finished_at=?,error=?,report_json=?
@@ -132,12 +137,13 @@ class UpdateRunStore:
     def finish(self, report: DailyUpdateReport) -> None:
         with _db(self.path) as con:
             changed = con.execute("""UPDATE update_runs SET status=?,finished_at=?,attempts=?,provider=?,
-                inserted_bars=?,unchanged_bars=?,coverage_complete=?,error=?,report_json=?
+                inserted_bars=?,unchanged_bars=?,coverage_complete=?,error=?,report_json=?,batch_sha256=?
                 WHERE run_key=? AND run_id=? AND status='running'""",
                 (report.status, datetime.now(timezone.utc).isoformat(), report.attempts,
                  report.provider, report.inserted_bars, report.unchanged_bars,
                  None if report.coverage_complete is None else int(report.coverage_complete),
-                 report.error, json.dumps(asdict(report), ensure_ascii=False), report.run_key, report.run_id)).rowcount
+                 report.error, json.dumps(asdict(report), ensure_ascii=False), report.batch_sha256,
+                 report.run_key, report.run_id)).rowcount
             if changed != 1:
                 raise RuntimeError("更新任务租约已失效或已被恢复，拒绝覆盖终态记录")
 
@@ -239,6 +245,7 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
     attempts = 0
     provider_name = None
     inserted = unchanged = 0
+    batch_sha256: str | None = None
     coverage_ok: bool | None = None
     error = None
     status = "failed"
@@ -248,6 +255,7 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
             result = sync_with_failover(providers, request, market_store)
             provider_name = result.sync.provider
             inserted, unchanged = result.sync.inserted_bars, result.sync.unchanged_bars
+            batch_sha256 = result.sync.batch_sha256
             bars = market_store.load_bars(request.codes, request.start, request.end,
                                           source=provider_name, adjustment_basis=request.adjustment_basis)
             coverage: CoverageReport = audit_coverage(bars, request.codes, sessions, provider_name)
@@ -273,6 +281,6 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
             if retry_delay_seconds:
                 sleeper(retry_delay_seconds * attempt)
     report = DailyUpdateReport(run_id, run_key, status, attempts, provider_name,
-                               inserted, unchanged, coverage_ok, error)
+                               inserted, unchanged, coverage_ok, error, batch_sha256)
     run_store.finish(report)
     return report
