@@ -109,6 +109,52 @@ class RiskPolicyTests(unittest.TestCase):
                 load_risk_policy(path, stage=AuthorizationStage.PAPER,
                                  now=datetime(2026, 12, 21, tzinfo=timezone.utc))
 
+    def test_duplicate_json_keys_are_rejected(self):
+        content = (ROOT / "config" / "risk.json").read_text()
+        content = content.replace('"schema_version": 1,', '"schema_version": 1,\\n  "schema_version": 1,', 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "risk.json"
+            path.write_text(content)
+            with self.assertRaisesRegex(ValueError, "重复字段"):
+                load_risk_policy(path, stage=AuthorizationStage.PAPER)
+
+    def test_unknown_root_field_is_rejected(self):
+        raw = json.loads((ROOT / "config" / "risk.json").read_text())
+        raw["runtime_override"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "risk.json"
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "未知顶层字段"):
+                load_risk_policy(path, stage=AuthorizationStage.PAPER)
+
+    def test_approved_policy_cannot_have_future_approval_timestamp(self):
+        raw = json.loads((ROOT / "config" / "risk.json").read_text())
+        for item in raw["parameters"].values():
+            item["approval_status"] = "approved"
+        raw["status"] = "approved"
+        raw["effective_from"] = "2026-01-01T00:00:00Z"
+        raw["approval"] = {"approved_by": "reviewer", "approved_at": "2026-12-22T00:00:00Z"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "risk.json"
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "审批时间不得晚于当前时间"):
+                load_risk_policy(path, stage=AuthorizationStage.PAPER,
+                                 now=datetime(2026, 12, 21, tzinfo=timezone.utc))
+
+    def test_approved_policy_cannot_be_effective_before_approval(self):
+        raw = json.loads((ROOT / "config" / "risk.json").read_text())
+        for item in raw["parameters"].values():
+            item["approval_status"] = "approved"
+        raw["status"] = "approved"
+        raw["effective_from"] = "2026-01-01T00:00:00Z"
+        raw["approval"] = {"approved_by": "reviewer", "approved_at": "2026-01-02T00:00:00Z"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "risk.json"
+            path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "审批时间不得晚于生效时间"):
+                load_risk_policy(path, stage=AuthorizationStage.PAPER,
+                                 now=datetime(2026, 12, 21, tzinfo=timezone.utc))
+
 
 if __name__ == "__main__":
     unittest.main()
