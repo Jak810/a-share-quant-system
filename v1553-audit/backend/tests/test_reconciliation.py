@@ -63,6 +63,39 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(result.status, "PASS")
         self.assertFalse(result.locked)
 
+    def test_unresolved_late_fill_quarantine_blocks_pass_even_if_reports_match_booked_fills(self):
+        self.complete_reports()
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                """INSERT INTO execution_report_quarantine(
+                    fill_id,account_id,order_id,source_id,broker_execution_id,
+                    source_sequence,cumulative_filled_quantity,report_sha256,reason
+                ) VALUES(?,?,?,?,?,?,?,?,?)""",
+                ("late-fill", "acct", "cancelled-order", "fixture-broker",
+                 "broker-exec-late", 2, 100, "a" * 64, "late fill after cancel"),
+            )
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(any("未解决的券商成交隔离证据" in item for item in result.differences))
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_unknown_reservation_blocks_pass_even_when_four_reports_match(self):
+        reservation = reserve_uncontrolled_for_test(
+            self.budget, account_id="acct", asset_type="STOCK",
+            strategy_id="alpha", amount=10, idempotency_key="unknown-reserve",
+            policy_id="p1", policy_version="1", policy_sha256="a" * 64,
+        )
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                "UPDATE reservations SET status='UNKNOWN' WHERE reservation_id=?",
+                (reservation.reservation_id,),
+            )
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "MISMATCH")
+        self.assertTrue(any("UNKNOWN风险预留" in item for item in result.differences))
+        self.assertTrue(self.engine.is_locked("acct"))
+
     def test_missing_report_fails_closed_and_locks_account(self):
         result = self.engine.reconcile(account_id="acct")
         self.assertEqual(result.status, "MISMATCH")
