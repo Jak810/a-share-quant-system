@@ -144,6 +144,23 @@ class IntegrationTests(unittest.TestCase):
         result = self.run_cycle(independent_validation_approved=False)
         self.assertTrue(any("独立样本外验证" in x for x in result.blockers))
 
+    def test_manual_live_requires_fully_approved_policy_and_trusted_central_risk(self):
+        result = self.run_cycle(stage=AuthorizationStage.MANUAL_LIVE)
+        self.assertEqual(result.status, "BLOCKED")
+        self.assertFalse(result.order_created)
+        self.assertFalse(result.broker_authorized)
+        self.assertTrue(any("完整批准" in item for item in result.blockers))
+        self.assertTrue(any("中央风险服务" in item for item in result.blockers))
+
+    def test_integrated_review_is_advisory_only_and_never_creates_orders(self):
+        result = self.run_cycle()
+        self.assertIsNotNone(result.review)
+        self.assertIn(result.status, {"BLOCKED", "READY_FOR_HUMAN_REVIEW"})
+        self.assertIs(result.order_created, False)
+        self.assertIs(result.broker_authorized, False)
+        self.assertFalse(hasattr(result, "authorization_token"))
+        self.assertFalse(hasattr(result, "broker_order_id"))
+
 
 if __name__ == "__main__":
     unittest.main()
