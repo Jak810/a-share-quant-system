@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `f3ecfc6737d31925eb7f700ede918c2607f3afae` (documentation updated in later commits)  
+Reviewed implementation/test head: `8a310ed660c94456784922f1e0f8ce2651367910` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -433,3 +433,14 @@ The research intake and experiment queue now reject non-finite/non-positive time
 Validation at `f3ecfc6737d31925eb7f700ede918c2607f3afae`: 793 backend tests passed; archive validation, compilation, production wheel build/content checks, dependency consistency and vulnerability scanning passed.
 
 This does not certify the statistical correctness or independence of injected experiment runners, source data, or third-party strategy research. Research outputs remain non-executable and require human admission review.
+
+
+## Additional strategy scorecard and research dossier hardening — 2026-12-23
+
+The non-broker research review path now rejects boolean-as-number inputs, non-integer trade counts, non-finite metrics, invalid drawdown ranges, padded/control-character strategy IDs, invalid weight proposal arguments, and impossible zero-loss/overflow profit-factor cases. Zero-loss or overflowing profit factors are undefined and cannot trigger an upward research weight proposal.
+
+Research dossiers now require literal booleans for all quality gates, finite non-boolean metrics, canonical unique evidence references and bounded canonical candidate identifiers. Nested A-share constraint mappings are copied into immutable snapshots so a frozen dataclass cannot be mutated through a retained caller-owned mapping. Review rejects unvalidated dossier objects.
+
+At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed** in push and pull-request acceptance workflows; compilation, wheel build/content checks, dependency consistency and pip-audit passed with no known vulnerabilities. Archive validation passed on the push workflow.
+
+These are input-integrity and research-governance improvements only. They do not authenticate the underlying evidence or runner, validate statistical methodology independently, change production strategy weights, or grant execution permission. Human review and the separate two-person research admission process remain mandatory.
