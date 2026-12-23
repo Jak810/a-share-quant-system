@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `721a621ba0e563cda17733695b8adb6cff853303` (documentation updated in later commits)  
+Reviewed implementation/test head: `09e93120c914aaa192e926d0e394a32ecab52db0` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -554,3 +554,21 @@ At source head `5affbb5840189cc44c394b49de1fde4ac6a5dc61`, the read-only recover
 A regression test covers stale sequence, missing lineage and unrelated lineage. All four workflows passed: push security/acceptance #51354617632, push archive validation #51354617864, PR security/acceptance #51354632875 and PR archive validation #51354632747. Both security/acceptance runs passed **846 backend tests**. Compileall, dependency consistency, pip-audit, wheel build/content validation (68 entries) and archive validation passed; no known vulnerabilities were found.
 
 The planner remains read-only and non-executable. Production broker trust registry, KMS/HSM, authenticated human identity, WORM storage and multi-host fencing remain blockers.
+
+
+## Cross-ledger consistency and recovery snapshot reconciliation — 2026-12-23
+
+At implementation head `09e93120c914aaa192e926d0e394a32ecab52db0`, read-only recovery planning now independently checks:
+
+- Fill-ID parity across accounting, lifecycle, risk-budget and unified commit books.
+- Fill quantity/security/side, risk amount, order/reservation linkage and immutable commit monetary fields.
+- Per-order cumulative fill quantities.
+- Reservation committed/remaining arithmetic and account/asset/strategy budget-tier aggregates; UNKNOWN reservations remain explicit blockers.
+- Cash reconstruction from initial cash plus every buy/sell notional and fee.
+- Position reconstruction from all accounting fills versus remaining FIFO lots, including lot-to-BUY-fill lineage.
+- Broker snapshot cash/positions versus the local account state plus the quarantined fill's projected effect.
+- Accounting append-only events in the canonical ledger fingerprint.
+
+Regression coverage includes orphan accounting fills and broker cash/position mismatch. All four CI workflows passed on the same source head: push security/acceptance #51356283243, push archive validation #51356283104, PR security/acceptance #51356295084 and PR archive validation #51356295049. Both security/acceptance runs passed **848 backend tests**; compileall, dependency consistency, pip-audit, wheel content verification (68 entries) and archive validation passed.
+
+**Limit:** this audit is read-only and depends on the correctness of the local PAPER ledger and normalized broker snapshot contract. It is not an independent production reconciliation service, atomic recovery commit, distributed transaction, or broker certification.
