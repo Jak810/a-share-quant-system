@@ -341,3 +341,10 @@ A regression test verifies that the late report remains quarantined, the account
 ### Follow-up — repeated late reports are idempotent
 
 The quarantine path now treats the reservation's already re-held remaining amount as its per-order containment anchor. Further distinct, monotonically sequenced late FILLS reports are preserved as separate quarantine evidence, but only the shortfall between the target uncommitted reserve and the amount already held is added to hierarchical budgets. The cross-stream sequence fence now includes quarantined reports, preventing a later report from reusing a quarantined source sequence. Regression coverage sends two distinct late reports after cancellation and verifies two quarantined evidence rows but exactly one reserve re-hold event and no duplicate budget charge.
+
+
+### Recovery activation boundary — importer remains disabled
+
+The reconciliation-only missing-fill importer (`ReconciliationOnlyImporter`) is still a deliberately non-operational scaffold. It rejects every write and cannot resolve UNKNOWN orders, book quarantined fills, release reservations or unlock accounts. The existing `ReconciliationEngine` can compare independently authenticated ORDERS/FILLS/POSITIONS/CASH reports and the complete local ledger; if the quarantined broker fill is not yet reflected in the local books, that comparison must remain MISMATCH. The separate two-person unlock mechanism is reachable only after a fresh PASS run, an unchanged local-ledger fingerprint, current source trust and two distinct verified approvers. It must not be used to bypass the missing-fill resolution step.
+
+Accordingly, late-fill containment is implemented and regression-tested, but end-to-end operational recovery is **not** complete. Production closure still requires a separately reviewed importer/coordinator with broker-native evidence verification, scope-bound dual authorization, durable nonce/stream-epoch fencing, WORM archival, atomic multi-ledger booking and independent full-account reconciliation. Until then, quarantine remains locked and the reservation remains UNKNOWN; no manual shortcut or live-trading activation is permitted.
