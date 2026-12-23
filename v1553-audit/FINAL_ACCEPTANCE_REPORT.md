@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `b35034756842af49f923c57caf66cbcb85ab5bcb`  
+**Acceptance-tested source head:** `6ca9b2c1f639fee4f876d9d5da3d723f4955b15a`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -28,8 +28,8 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51346543237](https://github.com/Jak810/a-share-quant-system/actions/runs/51346543237) — SUCCESS.
-- Security and acceptance run: [#51346543226](https://github.com/Jak810/a-share-quant-system/actions/runs/51346543226) — SUCCESS.
+- Archive validation run: [#51347537517](https://github.com/Jak810/a-share-quant-system/actions/runs/51347537517) — SUCCESS.
+- Security and acceptance run: [#51347537514](https://github.com/Jak810/a-share-quant-system/actions/runs/51347537514) — SUCCESS.
 - Backend tests: **817 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
@@ -93,7 +93,7 @@ The non-broker strategy-review path received additional fail-closed input and im
 - A-share constraint mappings are defensively snapshotted and made immutable after validation; review requires a validated dossier instance.
 - Added regression coverage for invalid numeric types, identity ambiguity, zero-loss/overflow profit factors, non-mutable nested evidence and non-executable human-review status.
 
-At source head `b35034756842af49f923c57caf66cbcb85ab5bcb`, **817 backend tests passed** in both push and pull-request security/acceptance workflows. Python compilation, production wheel build/content validation, dependency consistency and pip-audit passed; no known vulnerabilities were found. Archive validation passed in both push and pull-request workflows, including PR run [#51346543237](https://github.com/Jak810/a-share-quant-system/actions/runs/51346543237).
+At source head `6ca9b2c1f639fee4f876d9d5da3d723f4955b15a`, **817 backend tests passed** in both push and pull-request security/acceptance workflows. Python compilation, production wheel build/content validation, dependency consistency and pip-audit passed; no known vulnerabilities were found. Archive validation passed in both push and pull-request workflows, including PR run [#51347537517](https://github.com/Jak810/a-share-quant-system/actions/runs/51347537517).
 
 These checks improve input integrity and prevent pathological metrics from distorting research suggestions. They do not prove strategy profitability, statistical validity, data-source truth or production identity. Strategy weight proposals remain research-only and never change production weights.
 
@@ -108,10 +108,10 @@ Additional non-broker fail-closed checks were added across dataset quality, stra
 - Seven new regression tests cover extreme numeric values, compounding overflow, timeout boundaries and approval identity normalization.
 
 **Verified source head:** `b35034756842af49f923c57caf66cbcb85ab5bcb`.
-- Push security and acceptance run #51347037037: SUCCESS.
-- Push archive validation run #51347037087: SUCCESS.
-- Pull-request security and acceptance run #51347046484: SUCCESS.
-- Pull-request archive validation run #51347046586: SUCCESS.
+- Push security and acceptance run #51347523617: SUCCESS.
+- Push archive validation run #51347523571: SUCCESS.
+- Pull-request security and acceptance run #51347537514: SUCCESS.
+- Pull-request archive validation run #51347537517: SUCCESS.
 - Complete backend suite: **817 tests passed** in both push and PR security workflows.
 - Python compileall, production wheel build/content checks, dependency consistency and pip-audit: SUCCESS; no known vulnerabilities found.
 
