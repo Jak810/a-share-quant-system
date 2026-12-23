@@ -73,7 +73,7 @@ class DailyUpdateTests(unittest.TestCase):
         self.assertNotEqual(first,different_label)
 
     def test_successful_daily_update_can_be_signed_as_dataset_provenance(self):
-        report = self.run_task([Provider("akshare",[make_bar()])])
+        report = self.run_task([Provider("akshare",[make_bar("akshare")])])
         signer = lambda key_id, payload: hashlib.sha256(key_id.encode()+payload).hexdigest()
         manifest = sign_daily_update_snapshot(
             report, dataset_id="a-share-daily-bars",
