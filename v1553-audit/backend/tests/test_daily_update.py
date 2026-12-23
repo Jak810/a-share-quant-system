@@ -76,7 +76,7 @@ class DailyUpdateTests(unittest.TestCase):
         report = self.run_task([Provider("akshare",[make_bar("akshare")])])
         signer = lambda key_id, payload: hashlib.sha256(key_id.encode()+payload).hexdigest()
         manifest = sign_daily_update_snapshot(
-            report, dataset_id="a-share-daily-bars",
+            report, run_store=self.runs, dataset_id="a-share-daily-bars",
             signer_key_id="market-data-signer-v1", signer=signer,
         )
         self.assertEqual(manifest.dataset_sha256,report.batch_sha256)
@@ -91,11 +91,25 @@ class DailyUpdateTests(unittest.TestCase):
             allowed_providers=frozenset({"akshare"}),
         ))
 
+    def test_forged_daily_update_report_cannot_be_signed(self):
+        report = self.run_task([Provider("akshare",[make_bar()])])
+        forged = DailyUpdateReport(
+            report.run_id,report.run_key,"success",report.attempts,
+            report.provider,report.inserted_bars,report.unchanged_bars,
+            False,None,report.batch_sha256,report.available_through,report.retrieved_at,
+        )
+        with self.assertRaisesRegex(PermissionError,"与持久化任务记录不一致"):
+            sign_daily_update_snapshot(
+                forged,run_store=self.runs,dataset_id="a-share-daily-bars",
+                signer_key_id="market-data-signer-v1",
+                signer=lambda key,payload:"signature",
+            )
+
     def test_failed_daily_update_cannot_be_signed_as_dataset_provenance(self):
         failed = self.run_task([Provider("akshare",error=TimeoutError("offline"))],max_attempts=1)
         with self.assertRaisesRegex(PermissionError,"只有成功"):
             sign_daily_update_snapshot(
-                failed,dataset_id="a-share-daily-bars",
+                failed,run_store=self.runs,dataset_id="a-share-daily-bars",
                 signer_key_id="market-data-signer-v1",
                 signer=lambda key,payload:"signature",
             )
