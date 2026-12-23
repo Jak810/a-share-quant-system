@@ -100,6 +100,7 @@ class UnifiedFillCoordinator:
                 cumulative_filled_quantity INTEGER NOT NULL CHECK(cumulative_filled_quantity > 0),
                 report_sha256 TEXT NOT NULL, nonce TEXT NOT NULL, executed_at TEXT NOT NULL,
                 signed_envelope BLOB, broker_envelope_sha256 TEXT,
+                broker_key_id TEXT, trust_registry_version INTEGER, broker_verified_at TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(account_id,source_id,broker_execution_id),
                 UNIQUE(account_id,source_id,source_sequence),
@@ -111,6 +112,12 @@ class UnifiedFillCoordinator:
                 db.execute("ALTER TABLE execution_report_evidence ADD COLUMN signed_envelope BLOB")
             if "broker_envelope_sha256" not in evidence_columns:
                 db.execute("ALTER TABLE execution_report_evidence ADD COLUMN broker_envelope_sha256 TEXT")
+            if "broker_key_id" not in evidence_columns:
+                db.execute("ALTER TABLE execution_report_evidence ADD COLUMN broker_key_id TEXT")
+            if "trust_registry_version" not in evidence_columns:
+                db.execute("ALTER TABLE execution_report_evidence ADD COLUMN trust_registry_version INTEGER")
+            if "broker_verified_at" not in evidence_columns:
+                db.execute("ALTER TABLE execution_report_evidence ADD COLUMN broker_verified_at TEXT")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_update BEFORE UPDATE ON execution_report_evidence BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_delete BEFORE DELETE ON execution_report_evidence BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS execution_report_quarantine(
@@ -175,7 +182,7 @@ class UnifiedFillCoordinator:
                 accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
                 portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
-                execution_rows = db.execute("SELECT fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,nonce,executed_at,signed_envelope,broker_envelope_sha256 FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                execution_rows = db.execute("SELECT fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,nonce,executed_at,signed_envelope,broker_envelope_sha256,broker_key_id,trust_registry_version,broker_verified_at FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 counts = {"orders":len(orders),"reservations":len(reservations),"lifecycle_fills":len(fills),
                           "budget_fills":len(budget_fills),"accounting_fills":len(accounting_fills),
                           "unified_commits":len(commit_rows),"portfolio_risk_evidence":len(portfolio_rows),
@@ -216,8 +223,27 @@ class UnifiedFillCoordinator:
                         if (not isinstance(evidence["signed_envelope"], bytes)
                                 or evidence["broker_envelope_sha256"] != sha256(evidence["signed_envelope"]).hexdigest()):
                             differences.append(f"原始券商签名信封完整性校验失败:{commit['fill_id']}")
-                    elif evidence["broker_envelope_sha256"] is not None:
-                        differences.append(f"原始券商签名信封缺失:{commit['fill_id']}")
+                        try:
+                            verified_at = datetime.fromisoformat(evidence["broker_verified_at"].replace("Z", "+00:00"))
+                            receipt_valid = (
+                                isinstance(evidence["broker_key_id"], str) and bool(evidence["broker_key_id"].strip())
+                                and isinstance(evidence["trust_registry_version"], int)
+                                and not isinstance(evidence["trust_registry_version"], bool)
+                                and evidence["trust_registry_version"] > 0
+                                and verified_at.tzinfo is not None and verified_at.utcoffset() is not None
+                                and evidence["broker_verified_at"] == commit_payload.get("broker_verified_at")
+                                and evidence["broker_key_id"] == commit_payload.get("broker_key_id")
+                                and evidence["trust_registry_version"] == commit_payload.get("trust_registry_version")
+                                and evidence["broker_envelope_sha256"] == commit_payload.get("broker_envelope_sha256")
+                            )
+                        except (AttributeError, TypeError, ValueError):
+                            receipt_valid = False
+                        if not receipt_valid:
+                            differences.append(f"券商验签凭据缺失或绑定不一致:{commit['fill_id']}")
+                    elif any(evidence[field] is not None for field in (
+                            "broker_envelope_sha256", "broker_key_id",
+                            "trust_registry_version", "broker_verified_at")):
+                        differences.append(f"无原始信封却存在券商验签凭据:{commit['fill_id']}")
                 for commit in commit_rows:
                     try:
                         result_payload = json.loads(commit["result_json"])
@@ -428,15 +454,40 @@ class UnifiedFillCoordinator:
                               if prior and isinstance(execution_report.cumulative_filled_quantity, int)
                               else int(order["filled_quantity"]))
             try:
-                report_digest = verify_execution_report(
+                report_digest, verification_receipt = verify_execution_report(
                     report=execution_report, verifier=self.execution_report_verifier,
                     account_id=order["account_id"], order_id=order_id,
                     instrument=order["instrument"], side=order["side"],
                     quantity=quantity, price=px, fees=fee, executed_at=executed_at,
-                    prior_cumulative_quantity=prior_quantity)
+                    prior_cumulative_quantity=prior_quantity, include_receipt=True)
             except Exception:
                 db.rollback()
                 raise
+            broker_key_id = trust_registry_version = broker_verified_at = broker_envelope_sha256 = None
+            if execution_report.signed_envelope is not None:
+                if verification_receipt is None:
+                    db.rollback()
+                    raise PermissionError("含原始券商签名信封的成交必须持久化独立验签收据")
+                verified_at = getattr(verification_receipt, "verified_at", None)
+                key_id = getattr(verification_receipt, "key_id", None)
+                registry_version = getattr(verification_receipt, "registry_version", None)
+                envelope_digest = getattr(verification_receipt, "envelope_sha256", None)
+                if (not isinstance(key_id, str) or not key_id.strip()
+                        or isinstance(registry_version, bool) or not isinstance(registry_version, int)
+                        or registry_version < 1
+                        or not isinstance(verified_at, datetime) or verified_at.tzinfo is None
+                        or verified_at.utcoffset() is None
+                        or not isinstance(envelope_digest, str) or len(envelope_digest) != 64
+                        or envelope_digest != sha256(execution_report.signed_envelope).hexdigest()):
+                    db.rollback()
+                    raise PermissionError("券商验签收据字段无效或与原始信封不一致")
+                broker_key_id = key_id
+                trust_registry_version = registry_version
+                broker_verified_at = verified_at.astimezone(timezone.utc).isoformat()
+                broker_envelope_sha256 = envelope_digest
+            elif verification_receipt is not None:
+                db.rollback()
+                raise PermissionError("无原始券商签名信封不得接受券商验签收据")
             if prior:
                 evidence = db.execute("SELECT report_sha256 FROM execution_report_evidence WHERE fill_id=?", (fill_id,)).fetchone()
                 if (prior["order_id"] != order_id or prior["payload_sha256"] != digest
@@ -693,7 +744,11 @@ class UnifiedFillCoordinator:
                       "execution_source_id": execution_report.source_id,
                       "broker_execution_id": execution_report.broker_execution_id,
                       "execution_source_sequence": execution_report.source_sequence,
-                      "cumulative_filled_quantity": execution_report.cumulative_filled_quantity}
+                      "cumulative_filled_quantity": execution_report.cumulative_filled_quantity,
+                      "broker_key_id": broker_key_id,
+                      "trust_registry_version": trust_registry_version,
+                      "broker_verified_at": broker_verified_at,
+                      "broker_envelope_sha256": broker_envelope_sha256}
             db.execute("INSERT INTO fill_snapshot_nonces(account_id,nonce,content_sha256,fill_id,source_id,observed_at) VALUES(?,?,?,?,?,?)",
                        (fill_snapshot.account_id, fill_snapshot.nonce, fill_snapshot.content_sha256, fill_id,
                         fill_snapshot.source_id, observed))
@@ -702,15 +757,15 @@ class UnifiedFillCoordinator:
             db.execute("""INSERT INTO execution_report_evidence(
                 fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,
                 cumulative_filled_quantity,report_sha256,nonce,executed_at,
-                signed_envelope,broker_envelope_sha256)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                signed_envelope,broker_envelope_sha256,broker_key_id,
+                trust_registry_version,broker_verified_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (fill_id, account_id, order_id, execution_report.source_id,
                  execution_report.broker_execution_id, execution_report.source_sequence,
                  execution_report.cumulative_filled_quantity, report_digest,
                  execution_report.nonce, execution_report.executed_at.astimezone(timezone.utc).isoformat(),
-                 execution_report.signed_envelope,
-                 sha256(execution_report.signed_envelope).hexdigest()
-                 if isinstance(execution_report.signed_envelope, bytes) else None))
+                 execution_report.signed_envelope, broker_envelope_sha256,
+                 broker_key_id, trust_registry_version, broker_verified_at))
             db.execute("INSERT INTO fill_portfolio_risk_evidence(fill_id,account_id,order_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid) VALUES(?,?,?,?,?,1)",
                        (fill_id, account_id, order_id, fill_snapshot.content_sha256, portfolio_report.evidence_digest))
             db.commit()
