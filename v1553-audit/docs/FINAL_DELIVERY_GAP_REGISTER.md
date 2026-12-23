@@ -218,3 +218,15 @@ This is a test-fixture correction plus exact-head revalidation; it does not rela
 - 精确验收头`679a4b937579a324642436c989d28d5fb60a61d2`：Push/PR安全验收均通过，后端**956项测试通过**；Push/PR归档验证均通过。
 - 该修复只加固PAPER统一成交交易的共享数据库边界；没有启用隔离成交补账、没有创建或消费恢复nonce/receipt、没有解除隔离或对账锁。
 - 仍未关闭：跨账本补账恢复协调器、生产级事务/HA/fencing、独立全账户审查、生产券商信任根与境内真实行情/交易联调。实盘和补账导入器继续关闭。
+
+
+## 2026-12-24 — Unified ledger database identity hardening
+
+Exact tested source head: `74ff1ba40477e83f2b14bc7ec143b85483f952f9`.
+
+- `UnifiedFillCoordinator` now accepts only `str`/`Path` persistent database paths, rejects `:memory:` and SQLite URI aliases (including shared-cache memory URIs), rejects malformed path strings, and canonicalizes the path to one resolved absolute filesystem location.
+- The same canonical database path is passed to the risk-budget, order-lifecycle and accounting ledgers, preventing accidental per-connection in-memory databases from splitting what is intended to be a single SQLite transaction.
+- Tests cover memory/URI rejection, invalid path input types and canonical shared-path identity across all sub-ledgers.
+- Exact-head push and PR security/acceptance passed **957 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+This hardens the single-file atomic PAPER posting foundation. It does not implement or enable the quarantined-fill recovery importer; the recovery commit protocol remains non-executable, and no nonce is consumed, no reservation is released and no account is unlocked.
