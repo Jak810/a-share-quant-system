@@ -220,6 +220,24 @@ class GlobalResearchTests(unittest.TestCase):
             done.result["dataset_provenance_manifest"]["provider_id"], "provider-a"
         )
 
+    def test_recorded_queue_rejects_dataset_without_signed_provenance_before_execution(self):
+        recorder = self._experiment_recorder()
+        self.queue.enqueue(
+            job_id="job-no-provenance", candidate_id="candidate-queue",
+            dataset=self.manifest(), config={"window": 20}, seed=44,
+            created_at=NOW,
+        )
+        executed = []
+        done = self.queue.run_one(
+            worker_id="worker-recorded",
+            runner=lambda **kwargs: executed.append(True) or {},
+            now=NOW, experiment_recorder=recorder,
+        )
+        self.assertEqual(done.status, "FAILED")
+        self.assertEqual(done.error_code, "PermissionError")
+        self.assertEqual(executed, [])
+        self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 0)
+
     def test_queue_records_runner_failure_in_family_inventory(self):
         recorder = self._experiment_recorder()
         self.queue.enqueue(
