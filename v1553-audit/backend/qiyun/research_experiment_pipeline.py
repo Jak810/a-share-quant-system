@@ -120,14 +120,14 @@ class ResearchExperimentRecorder:
             raise ExperimentInventorySyncError(experiment_id) from exc
         return candidate
 
-    def seal_family(self, family_id: str, *, now: datetime,
-                    minimum_experiments: int = 1):
-        """Seal only after inventory exactly mirrors all algorithm-registry trials.
+    def verify_family_inventory_parity(self, family_id: str) -> int:
+        """Point-in-time parity check; it does not seal or attest the family.
 
-        This checks completeness relative to recorded algorithm experiments, not
-        completeness of upstream runner activity. The two stores are read and
-        compared before the inventory's own atomic seal operation; they are not
-        one cross-database transaction.
+        This checks recorded algorithm experiments only, not upstream runner
+        completeness. The two SQLite stores are read independently, so callers
+        must quiesce the runner and obtain an independent inventory barrier before
+        using the result as one input to a separate sealing/attestation process.
+        This method itself grants no completeness authority.
         """
         if not isinstance(family_id, str) or not family_id or family_id != family_id.strip():
             raise ValueError("family_id必须为规范非空字符串")
@@ -183,6 +183,4 @@ class ResearchExperimentRecorder:
                 raise PermissionError(
                     f"实验族库存与算法研究记录不一致:{experiment_id}"
                 )
-        return self.inventory_registry.seal(
-            family_id, now=now, minimum_experiments=minimum_experiments
-        )
+        return len(expected)
