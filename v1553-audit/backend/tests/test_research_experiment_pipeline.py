@@ -51,9 +51,9 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
     def test_completed_experiment_is_mirrored_and_sealable(self):
         result = self.record()
         self.assertEqual(result.latest_experiment_id, "trial-1")
-        sealed = self.inventory.seal_family("momentum", now=NOW)
+        sealed = self.recorder.seal_family("momentum", now=NOW)
         self.assertEqual(sealed.experiment_count, 1)
-        self.assertEqual(self.inventory.get_sealed("family-1"), sealed)
+        self.assertEqual(self.inventory.get_sealed("momentum"), sealed)
 
     def test_failed_and_abandoned_trials_are_also_recorded(self):
         self.record(outcome="FAILED")
@@ -63,7 +63,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             started_at=NOW + timedelta(minutes=1),
             finished_at=NOW + timedelta(minutes=2),
         )
-        self.assertEqual(self.inventory.seal_family("momentum", now=NOW + timedelta(minutes=3)).experiment_count, 2)
+        self.assertEqual(self.recorder.seal_family("momentum", now=NOW + timedelta(minutes=3)).experiment_count, 2)
 
     def test_inventory_failure_is_explicit_and_retry_is_idempotent(self):
         original = self.inventory.register
@@ -75,21 +75,23 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             self.record()
         self.assertEqual(caught.exception.experiment_id, "trial-1")
         self.assertEqual(self.algorithm.get("candidate-1").latest_experiment_id, "trial-1")
+        with self.assertRaisesRegex(PermissionError, "实验族库存与算法研究库"):
+            self.recorder.seal_family("momentum", now=NOW)
         # Same experiment ID and payload repairs the missing inventory mirror.
         self.record()
-        self.assertEqual(self.inventory.seal_family("momentum", now=NOW).experiment_count, 1)
+        self.assertEqual(self.recorder.seal_family("momentum", now=NOW).experiment_count, 1)
 
     def test_conflicting_retry_cannot_overwrite_inventory(self):
         self.record()
-        with self.assertRaises(ExperimentInventorySyncError):
+        with self.assertRaisesRegex(ValueError, "experiment_id幂等冲突"):
             self.record(outcome="FAILED")
-        self.assertEqual(self.inventory.seal_family("momentum", now=NOW).experiment_count, 1)
+        self.assertEqual(self.recorder.seal_family("momentum", now=NOW).experiment_count, 1)
 
     def test_concurrent_duplicate_submission_is_exactly_once_in_both_registries(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(lambda _: self.record(), range(8)))
         self.assertTrue(all(item.latest_experiment_id == "trial-1" for item in results))
-        sealed = self.inventory.seal_family("momentum", now=NOW)
+        sealed = self.recorder.seal_family("momentum", now=NOW)
         self.assertEqual(sealed.experiment_count, 1)
 
     def test_family_seal_rejects_algorithm_trial_missing_from_inventory(self):
