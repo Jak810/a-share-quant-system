@@ -13,7 +13,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -66,10 +66,68 @@ class UpdateRunStore:
         return DailyUpdateReport(row[0], row[1], row[2], row[3], row[4], row[5], row[6],
                                  None if row[7] is None else bool(row[7]), row[8])
 
-    def start(self, run_key: str, run_id: str) -> None:
+    def start(self, run_key: str, run_id: str,
+              started_at: datetime | None = None) -> None:
+        stamp = started_at or datetime.now(timezone.utc)
+        if not isinstance(stamp, datetime) or stamp.tzinfo is None or stamp.utcoffset() is None:
+            raise ValueError("started_at必须为带时区datetime")
         with _db(self.path) as con:
             con.execute("INSERT INTO update_runs(run_key,run_id,status,started_at,attempts) VALUES(?,?,?,?,0)",
-                        (run_key, run_id, "running", datetime.now(timezone.utc).isoformat()))
+                        (run_key, run_id, "running", stamp.isoformat()))
+
+    def recover_stale(
+        self, run_key: str, *, now: datetime, minimum_age: timedelta,
+        is_running: Callable[[str], bool],
+    ) -> bool:
+        """Fail a stale run only after an external liveness authority confirms death."""
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now必须为带时区datetime")
+        if not isinstance(minimum_age, timedelta) or minimum_age.total_seconds() <= 0:
+            raise ValueError("minimum_age必须为正timedelta")
+        if not callable(is_running):
+            raise TypeError("is_running必须为可调用的进程状态验证器")
+        with _db(self.path) as con:
+            row = con.execute(
+                "SELECT run_id,status,started_at FROM update_runs WHERE run_key=?",
+                (run_key,),
+            ).fetchone()
+        if row is None or row[1] != "running":
+            return False
+        run_id, _, started_text = row
+        started_at = datetime.fromisoformat(started_text)
+        if now < started_at or now - started_at < minimum_age:
+            return False
+        if is_running(run_id) is not False:
+            return False
+        with _db(self.path) as con:
+            con.execute("BEGIN IMMEDIATE")
+            current = con.execute(
+                """SELECT run_id,status,started_at,attempts,provider,inserted_bars,
+                          unchanged_bars,coverage_complete
+                   FROM update_runs WHERE run_key=?""",
+                (run_key,),
+            ).fetchone()
+            if (current is None or current[0] != run_id or current[1] != "running"
+                    or current[2] != started_text):
+                con.rollback()
+                return False
+            report = DailyUpdateReport(
+                run_id=run_id, run_key=run_key, status="failed",
+                attempts=current[3], provider=current[4],
+                inserted_bars=current[5], unchanged_bars=current[6],
+                coverage_complete=None if current[7] is None else bool(current[7]),
+                error="ProcessLost: stale update process confirmed not running",
+            )
+            changed = con.execute(
+                """UPDATE update_runs SET status='failed',finished_at=?,error=?,report_json=?
+                   WHERE run_key=? AND run_id=? AND status='running'""",
+                (now.isoformat(), report.error,
+                 json.dumps(asdict(report), ensure_ascii=False), run_key, run_id),
+            ).rowcount
+            if changed != 1:
+                con.rollback()
+                return False
+        return True
 
     def finish(self, report: DailyUpdateReport) -> None:
         with _db(self.path) as con:
@@ -175,7 +233,7 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
             raise RuntimeError("同一更新任务仍在运行，拒绝并发重复执行")
         raise RuntimeError("同一任务已有失败记录；请更换明确的run key或人工检查后重试")
     run_id = str(uuid.uuid4())
-    run_store.start(run_key, run_id)
+    run_store.start(run_key, run_id, started_at=current)
     attempts = 0
     provider_name = None
     inserted = unchanged = 0
