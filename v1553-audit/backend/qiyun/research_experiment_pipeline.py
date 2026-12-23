@@ -446,9 +446,13 @@ class ResearchExperimentRecorder:
         if start_payload is None:
             if allow_unstarted_legacy is not True:
                 raise PermissionError("完成实验必须绑定持久化STARTED事件；历史导入须显式声明allow_unstarted_legacy=True")
-            if "_experiment_execution_context" in result_payload:
-                raise ValueError("不得伪造缺少持久化开始事件的execution_context")
+            if ("_experiment_execution_context" in result_payload
+                    or "_legacy_import" in result_payload):
+                raise ValueError("不得伪造缺少持久化开始事件的execution_context/legacy标记")
+            result_payload["_legacy_import"] = True
         else:
+            if "_legacy_import" in result_payload:
+                raise ValueError("存在持久化开始事件时不得标记为legacy导入")
             expected_start = {
                 "candidate_id": candidate_id,
                 "family_id": family_id,
@@ -694,12 +698,20 @@ class ResearchExperimentRecorder:
         with sqlite3.connect(self.algorithm_registry.database) as db:
             algorithm_rows = db.execute(
                 """SELECT c.candidate_id,c.code_sha256,e.experiment_id,
-                          e.config_sha256,e.result_json,e.created_at
+                          e.dataset_sha256,e.dataset_cutoff,e.config_sha256,
+                          e.result_json,e.created_by,e.created_at
                    FROM algorithm_candidates c
                    JOIN algorithm_experiments e ON e.candidate_id=c.candidate_id
                    WHERE c.family=? ORDER BY e.experiment_id""",
                 (family_id,),
             ).fetchall()
+            start_rows = db.execute(
+                "SELECT experiment_id,payload_json,status FROM research_experiment_starts"
+            ).fetchall()
+        starts = {
+            experiment_id: (json.loads(payload_json), status)
+            for experiment_id, payload_json, status in start_rows
+        }
         with sqlite3.connect(self.inventory_registry.database) as db:
             inventory_rows = db.execute(
                 "SELECT experiment_id,canonical_json FROM experiment_inventory "
@@ -707,16 +719,38 @@ class ResearchExperimentRecorder:
                 (family_id,),
             ).fetchall()
         expected = {}
-        for candidate_id, artifact_sha256, experiment_id, config_sha256, result_json, created_at in algorithm_rows:
+        for (candidate_id, artifact_sha256, experiment_id, dataset_sha256,
+             dataset_cutoff, config_sha256, result_json, created_by, created_at) in algorithm_rows:
             try:
                 payload = json.loads(result_json)
                 outcome = payload["outcome"]
                 if payload["candidate_id"] != candidate_id:
                     raise ValueError
+                start_record = starts.get(experiment_id)
+                if start_record is None:
+                    if payload.get("_legacy_import") is not True:
+                        raise PermissionError("缺少持久化STARTED事件或显式legacy导入标记")
+                else:
+                    start_payload, start_status = start_record
+                    if start_status != "COMPLETED" or payload.get("_legacy_import") is True:
+                        raise PermissionError("实验STARTED日志尚未完成或legacy标记冲突")
+                    expected_start = {
+                        "candidate_id": candidate_id,
+                        "family_id": family_id,
+                        "dataset_sha256": dataset_sha256,
+                        "dataset_cutoff": dataset_cutoff,
+                        "config_sha256": config_sha256,
+                        "artifact_sha256": artifact_sha256,
+                        "created_by": created_by,
+                    }
+                    if any(start_payload.get(key) != value for key, value in expected_start.items()):
+                        raise PermissionError("实验结果与持久化STARTED事件身份不一致")
+                    if payload.get("_experiment_execution_context") != start_payload.get("execution_context", {}):
+                        raise PermissionError("实验结果与持久化STARTED执行上下文不一致")
                 evidence_sha256 = sha256(result_json.encode("utf-8")).hexdigest()
             except Exception as exc:
                 raise PermissionError(
-                    f"算法实验记录缺少可核验的候选/结果状态:{experiment_id}"
+                    f"算法实验记录缺少可核验的候选/结果/开始事件状态:{experiment_id}"
                 ) from exc
             expected[experiment_id] = {
                 "family_id": family_id,
