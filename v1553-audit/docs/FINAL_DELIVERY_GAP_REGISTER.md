@@ -59,3 +59,12 @@
 - 该协调器尚未提供隔离成交恢复提交路径。隔离证据、恢复双人授权、恢复nonce消费、quarantine resolution、恢复回执、完整账户快照复核及独立解锁，尚未被证明在同一事务中形成完整写入闭环。
 - 因此不能仅因常规成交已有统一协调器，就启用 `ReconciliationOnlyImporter` 或把 `RecoveryCommitProposal` 变成可执行提交。恢复功能继续禁用；不得补记隔离成交、消费恢复nonce、释放UNKNOWN预留或解除对账锁。
 - 下一阶段必须在现有单一事务边界内设计专用恢复提交，并补齐崩溃注入、并发重放、幂等回执、账本指纹过期、nonce重放和全量回滚测试；生产启用仍需独立信任根、HA/fencing与独立全账户复核。
+
+
+
+## 2026-12-24 研究实验登记同步适配器
+
+- 新增 `qiyun.research_experiment_pipeline.ResearchExperimentRecorder`，将 `AlgorithmResearchRegistry.record_experiment` 的实验记录显式镜像到 `AppendOnlyExperimentRegistry`，同时登记 SUCCEEDED、FAILED、ABANDONED、EXCLUDED 结果。
+- 库存同步失败时抛出带 experiment_id 的 `ExperimentInventorySyncError`；同一 experiment_id 可幂等重试，未同步成功不得封存或签发策略族完整性证明。
+- 新增测试覆盖正常同步、失败/放弃试验登记、镜像中断重试、冲突重放和时间/结果校验。
+- **重要边界：**算法研究库与实验库存仍是两个独立 SQLite 数据库，当前镜像不是跨库原子事务；该适配器只为显式调用此入口的实验提供登记，不证明所有上游 runner/搜索分支都已接入。生产完整性仍要求 runner 强制接入、启动/终止事件捕获、独立清单审计和受治理签名器。不可把此适配器宣称为全量实验自动采集完成。
