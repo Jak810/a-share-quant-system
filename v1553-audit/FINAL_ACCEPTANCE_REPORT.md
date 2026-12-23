@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `be437adaf249272ccbcc184c801899e952aba088`  
+**Acceptance-tested source head:** `e1a47522fc50b84159dddef95c9d3428e2652c6c`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,18 +21,18 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 844 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 845 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Push security/acceptance: [#51353007208](https://github.com/Jak810/a-share-quant-system/actions/runs/51353007208) — SUCCESS.
-- Push archive validation: [#51353007027](https://github.com/Jak810/a-share-quant-system/actions/runs/51353007027) — SUCCESS.
-- Pull-request security/acceptance: [#51353024996](https://github.com/Jak810/a-share-quant-system/actions/runs/51353024996) — SUCCESS.
-- Pull-request archive validation: [#51353025017](https://github.com/Jak810/a-share-quant-system/actions/runs/51353025017) — SUCCESS.
-- Backend tests: **844 passed** in both security/acceptance runs.
+- Push security/acceptance: [#51354066052](https://github.com/Jak810/a-share-quant-system/actions/runs/51354066052) — SUCCESS.
+- Push archive validation: [#51354066210](https://github.com/Jak810/a-share-quant-system/actions/runs/51354066210) — SUCCESS.
+- Pull-request security/acceptance: [#51354086881](https://github.com/Jak810/a-share-quant-system/actions/runs/51354086881) — SUCCESS.
+- Pull-request archive validation: [#51354086631](https://github.com/Jak810/a-share-quant-system/actions/runs/51354086631) — SUCCESS.
+- Backend tests: **845 passed** in both security/acceptance runs.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
