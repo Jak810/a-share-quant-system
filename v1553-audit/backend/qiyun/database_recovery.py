@@ -27,6 +27,22 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _publish_temp(temp: Path, destination: Path, *, overwrite: bool) -> None:
+    """Atomically publish a same-directory temp file, refusing no-clobber races."""
+    if overwrite:
+        os.replace(temp, destination)
+        return
+    try:
+        # A same-filesystem hard link is an atomic create-if-absent operation.
+        # Unlike exists()+replace(), it cannot overwrite a file created in a race.
+        os.link(temp, destination)
+    except FileExistsError:
+        raise DatabaseRecoveryError("发布目标已存在；拒绝覆盖既有文件") from None
+    except OSError as exc:
+        raise DatabaseRecoveryError(f"无法安全地无覆盖发布文件:{exc}") from exc
+    temp.unlink()
+
+
 def _connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     if readonly:
         uri = f"file:{path.resolve().as_posix()}?mode=ro"
@@ -90,7 +106,7 @@ def backup_database(
             raise DatabaseRecoveryError("备份文件完整性或外键检查失败")
         with temp.open("rb") as handle:
             os.fsync(handle.fileno())
-        os.replace(temp, dst)
+        _publish_temp(temp, dst, overwrite=False)
         try:
             dir_fd = os.open(dst.parent, os.O_DIRECTORY)
             try:
@@ -150,7 +166,7 @@ def restore_database(
             raise DatabaseRecoveryError("恢复副本未通过完整性/外键检查")
         with temp.open("rb") as handle:
             os.fsync(handle.fileno())
-        os.replace(temp, dst)
+        _publish_temp(temp, dst, overwrite=overwrite)
         try:
             dir_fd = os.open(dst.parent, os.O_DIRECTORY)
             try:
