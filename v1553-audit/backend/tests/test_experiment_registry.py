@@ -147,6 +147,36 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             entry(outcome="UNKNOWN")
 
+    def test_legacy_active_run_table_migrates_to_audited_state_column(self):
+        legacy_db = Path(self.tmp.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_db) as db:
+            db.execute("""
+                CREATE TABLE experiment_active_runs(
+                    experiment_id TEXT PRIMARY KEY,
+                    family_id TEXT NOT NULL,
+                    started_at TEXT NOT NULL,
+                    context_json TEXT NOT NULL
+                )
+            """)
+        migrated = AppendOnlyExperimentRegistry(legacy_db)
+        columns = {row[1] for row in sqlite3.connect(legacy_db).execute(
+            "PRAGMA table_info(experiment_active_runs)"
+        )}
+        self.assertIn("active", columns)
+        self.assertTrue(migrated.begin_run(
+            "family-a", "migrated-trial", started_at=NOW,
+            context={"migration": "legacy"},
+        ))
+        migrated.complete_run(entry(
+            "migrated-trial", outcome="SUCCEEDED",
+            started_at=NOW, finished_at=NOW + timedelta(seconds=2),
+        ))
+        self.assertEqual(migrated.list_active_runs(), ())
+        self.assertEqual(
+            [event["action"] for event in migrated.run_events("migrated-trial")],
+            ["STARTED", "COMPLETED"],
+        )
+
     def test_timeout_rejects_boolean_nonfinite_and_excessive_values(self):
         for value in (True, 0, -1, math.nan, math.inf, 301):
             with self.subTest(timeout=value):
