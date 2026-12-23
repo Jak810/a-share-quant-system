@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `f3ecfc6737d31925eb7f700ede918c2607f3afae`  
+**Acceptance-tested source head:** `8a310ed660c94456784922f1e0f8ce2651367910`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -21,16 +21,16 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 793 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 810 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Archive validation run: [#51345759331](https://github.com/Jak810/a-share-quant-system/actions/runs/51345107013) — SUCCESS.
-- Security and acceptance run: [#51345759187](https://github.com/Jak810/a-share-quant-system/actions/runs/51345107020) — SUCCESS.
-- Backend tests: **793 passed**.
+- Archive validation run: [#51346524704](https://github.com/Jak810/a-share-quant-system/actions/runs/51346524704) — SUCCESS.
+- Security and acceptance run: [#51346524645](https://github.com/Jak810/a-share-quant-system/actions/runs/51346524645) — SUCCESS.
+- Backend tests: **810 passed**.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
@@ -66,7 +66,7 @@ Two additional fail-closed improvements were added and validated without a broke
 - SQLite backup and restore results now include SHA-256 digests. Restore can require an expected digest and rejects a mismatch before publishing a restored database. No-overwrite publication uses an atomic create-if-absent hard link to prevent an exists/replace race from clobbering an existing backup or restore target. Restore also fsyncs the containing directory after atomic publication.
 - New regression coverage: six canonical-identity tests and seven backup/restore digest and no-clobber tests.
 
-Validation at the acceptance-tested source head: **793 backend tests passed**; archive validation, Python compilation, wheel build/content validation, dependency consistency and pip-audit passed. pip-audit reported no known vulnerabilities.
+Validation at the acceptance-tested source head: **810 backend tests passed**; archive validation, Python compilation, wheel build/content validation, dependency consistency and pip-audit passed. pip-audit reported no known vulnerabilities.
 
 These changes improve generic PAPER/reference recovery safety. They do **not** enable ReconciliationOnlyImporter, authenticate a real broker, book quarantined fills, resolve UNKNOWN reservations, or unlock accounts.
 
@@ -79,11 +79,25 @@ The non-broker research queue received additional fail-closed validation:
 - Experiment runner output is rejected when the declared fold count exceeds the observation count, preventing an internally impossible research result from being marked successful.
 - Six new regression tests cover invalid timeout values, metadata/tag validation and runner metric consistency.
 
-At source head `f3ecfc6737d31925eb7f700ede918c2607f3afae`, **793 backend tests passed**. Archive validation, compilation, wheel build/content checks, dependency consistency and pip-audit passed; no known vulnerabilities were found.
+At source head `f3ecfc6737d31925eb7f700ede918c2607f3afae`, **810 backend tests passed**. Archive validation, compilation, wheel build/content checks, dependency consistency and pip-audit passed; no known vulnerabilities were found.
 
 These controls strengthen research input integrity and result sanity only. They do not establish statistical validity of third-party runner outputs, independent dataset truth, production identity or trading permission.
 
-## 8. Production blockers — release must remain closed
+## 8. Strategy scorecard and research dossier hardening — 2026-12-23
+
+The non-broker strategy-review path received additional fail-closed input and immutability controls:
+
+- Strategy scorecards reject boolean-as-number fields, non-integer trade counts, non-finite metrics, invalid drawdown ranges, padded/control-character strategy identifiers and invalid weight-proposal inputs.
+- A zero-loss sample no longer produces an infinite profit factor that could justify an automatic research-weight increase. Overflowing profit-factor ratios are treated as undefined and cannot increase a proposed weight.
+- Research dossiers require literal booleans for every quality gate, finite non-boolean numeric metrics, canonical unique evidence references, and valid candidate identifiers.
+- A-share constraint mappings are defensively snapshotted and made immutable after validation; review requires a validated dossier instance.
+- Added regression coverage for invalid numeric types, identity ambiguity, zero-loss/overflow profit factors, non-mutable nested evidence and non-executable human-review status.
+
+At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed** in both push and pull-request security/acceptance workflows. Python compilation, production wheel build/content validation, dependency consistency and pip-audit passed; no known vulnerabilities were found. Archive validation passed on the push run; the matching PR archive-validation run is tracked separately below.
+
+These checks improve input integrity and prevent pathological metrics from distorting research suggestions. They do not prove strategy profitability, statistical validity, data-source truth or production identity. Strategy weight proposals remain research-only and never change production weights.
+
+## 9. Production blockers — release must remain closed
 
 1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
 2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
