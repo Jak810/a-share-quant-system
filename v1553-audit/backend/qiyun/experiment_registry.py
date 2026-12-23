@@ -7,6 +7,7 @@ integration, independent audit and an external signer.
 """
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -89,8 +90,9 @@ class AppendOnlyExperimentRegistry:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError("timeout必须为正数")
         self.database = str(database)
+        self.timeout = float(timeout)
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS experiment_families(
                     family_id TEXT PRIMARY KEY,
@@ -121,7 +123,7 @@ class AppendOnlyExperimentRegistry:
             """)
 
     def _connect(self):
-        db = sqlite3.connect(self.database, timeout=10.0, isolation_level=None)
+        db = sqlite3.connect(self.database, timeout=self.timeout, isolation_level=None)
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA synchronous=FULL")
         db.execute("PRAGMA busy_timeout=10000")
