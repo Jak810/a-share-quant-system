@@ -71,7 +71,16 @@ All accepted changes must occur under one serialized transaction/coordinator and
 - reservation remaining/committed amounts and every applicable budget tier;
 - append-only lifecycle and reconciliation audit events.
 
-Any discrepancy, verifier exception, missing ledger, partial write, sequence conflict, or unavailable transaction boundary aborts the recovery and locks the account. An existing reconciliation lock is a hard write barrier. This recovery procedure must not clear that lock; only the separately governed reconciliation and dual-control unlock process may do so.
+Any discrepancy, verifier exception, missing ledger, partial write, sequence conflict, or unavailable transaction boundary aborts the recovery and locks the account. An existing reconciliation lock is a hard write barrier for the normal fill coordinator and all terminal-release paths. The current implementation therefore cannot automatically ingest a missing fill after a cumulative-fill mismatch has already raised that lock. This is an intentional fail-closed barrier, but it creates a recovery dead-end until a separately authorized reconciliation-only posting path exists. The recovery procedure must not clear the lock as a shortcut.
+
+A future reconciliation-only importer must be a distinct, narrowly permissioned workflow—not a flag that ordinary order processing can set. It must:
+- require independently authenticated broker fill evidence and a separate reconciliation authorization bound to the account, order, exact evidence digest, and permitted operation;
+- remain unable to admit new orders, amend/cancel orders, or release reservations while the account is locked;
+- post only the verified missing execution(s), with cash, positions/lots, fees, lifecycle fills, execution evidence and budget ledgers updated atomically and idempotently;
+- preserve the account reconciliation lock after posting, until independent full-account reconciliation and dual-control unlock succeeds;
+- reject any discrepancy, incomplete evidence, stale stream epoch, duplicate/conflicting execution identity, or verifier failure without changing books.
+
+The current V1.55.3 code does not implement this restricted importer. Its ordinary fill coordinator correctly rejects writes while the reconciliation lock is active. A dedicated regression test now makes this limitation explicit. Until the restricted path and its authorization model exist, operators must use a documented out-of-band reconciliation process; the system must not claim automatic UNKNOWN recovery.
 
 ## 7. Concurrency and crash recovery
 
