@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `6ca9b2c1f639fee4f876d9d5da3d723f4955b15a` (documentation updated in later commits)  
+Reviewed implementation/test head: `b84247add4c30d59375ddd479015b96cf09b43f0` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -463,6 +463,15 @@ Dataset-quality ratios and research candidate probabilities/metrics now reject o
 
 Seven new regression tests cover extreme numeric values, compounding overflow, timeout boundaries and approval identity normalization.
 
-Verified at source head `6ca9b2c1f639fee4f876d9d5da3d723f4955b15a`: 817 backend tests passed on both push and pull-request security/acceptance runs; archive validation passed on both push and PR; compileall, wheel build/content checks, dependency consistency and pip-audit passed with no known vulnerabilities.
+Verified at source head `b84247add4c30d59375ddd479015b96cf09b43f0`: 821 backend tests passed on both push and pull-request security/acceptance runs; archive validation passed on both push and PR; compileall, wheel build/content checks, dependency consistency and pip-audit passed with no known vulnerabilities.
 
 These are defensive input-integrity improvements only. They do not authenticate the underlying evidence, establish independent statistical validation, or satisfy production trust, broker sandbox, recovery coordinator or multi-host HA requirements.
+
+
+## Additional SQLite backup and trust/nonce identity hardening — 2026-12-23
+
+SQLite read-only file URIs now use path-aware percent-encoding, and backup page/sleep parameters are validated before destination filesystem access. Signed broker-envelope identity fields and timestamps, as well as durable nonce namespace/nonce values, reject noncanonical whitespace and control characters. Four regression tests cover these boundaries.
+
+At source head `b84247add4c30d59375ddd479015b96cf09b43f0`, 821 backend tests passed; archive validation, compileall, wheel build/content checks, dependency consistency and pip-audit passed in both push and PR workflows.
+
+This is generic trust-contract and local database-recovery hardening only. It does not establish a broker connection, authenticate a production trust registry, provide production key lifecycle, or enable the reconciliation importer.
