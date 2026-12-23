@@ -73,9 +73,17 @@ class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
         # Their combined contribution must be the average rank, independent
         # of which tied candidate appears first.
         self.assertEqual(_winner_oos_rank_fraction([2.0, 2.0, 1.0, 0.0],
-                                                   [0.0, 3.0, 1.0, 2.0]), 0.625)
+                                                   [0.0, 3.0, 1.0, 2.0]), 0.5)
         self.assertEqual(_winner_oos_rank_fraction([2.0, 2.0, 1.0, 0.0],
-                                                   [3.0, 0.0, 1.0, 2.0]), 0.625)
+                                                   [3.0, 0.0, 1.0, 2.0]), 0.5)
+
+    def test_relative_oos_rank_uses_n_plus_one_normalization(self):
+        # With four candidates, best and worst ranks are 1/5 and 4/5,
+        # not 1/4 and 4/4. The normalized rank stays strictly inside (0, 1).
+        self.assertEqual(_winner_oos_rank_fraction([4.0, 3.0, 2.0, 1.0],
+                                                   [4.0, 3.0, 2.0, 1.0]), 0.2)
+        self.assertEqual(_winner_oos_rank_fraction([4.0, 3.0, 2.0, 1.0],
+                                                   [1.0, 2.0, 3.0, 4.0]), 0.8)
 
     def test_rejects_mean_overflow_as_value_error(self):
         rows = [[1e308] * 16 for _ in range(4)]
