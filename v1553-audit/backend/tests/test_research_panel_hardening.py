@@ -64,6 +64,19 @@ class ResearchPanelHardeningTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             review_research_dossier({"candidate_id": "candidate-1"})
 
+    def test_nested_constraint_mapping_is_snapshotted_and_immutable(self):
+        source = {
+            key: True for key in (
+                "t_plus_one", "price_limits", "suspensions", "fees",
+                "slippage", "liquidity", "etf_lookthrough", "account_permissions",
+            )
+        }
+        dossier = self.dossier(ashare_constraints=source)
+        source["t_plus_one"] = False
+        self.assertTrue(review_research_dossier(dossier).opinions[2].verdict == "support")
+        with self.assertRaises(TypeError):
+            dossier.ashare_constraints["t_plus_one"] = False
+
     def test_valid_dossier_still_requires_human_review(self):
         result = review_research_dossier(self.dossier())
         self.assertEqual(result.status, "RESEARCH_REVIEW_REQUIRED")
