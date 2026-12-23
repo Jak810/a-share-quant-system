@@ -17,7 +17,7 @@ class DatasetQualityEvidence:
     dataset_sha256: str
     observation_count: int
     duplicate_observation_count: int
-    missing_required_field_count: int
+    missing_observation_count: int
     invalid_price_volume_count: int
     timestamp_regression_count: int
     future_available_at_count: int
@@ -33,10 +33,12 @@ class DatasetQualityEvidence:
                 or any(c not in "0123456789abcdef" for c in self.dataset_sha256)):
             raise ValueError("dataset_sha256必须为64位小写SHA-256")
         _count(self.observation_count, "observation_count", positive=True)
-        for name in ("duplicate_observation_count", "missing_required_field_count",
+        for name in ("duplicate_observation_count", "missing_observation_count",
                      "invalid_price_volume_count", "timestamp_regression_count",
                      "future_available_at_count"):
             _count(getattr(self, name), name)
+        if self.missing_observation_count > self.observation_count:
+            raise ValueError("missing_observation_count不得超过observation_count")
         for name in ("security_coverage_ratio", "max_missing_ratio", "min_security_coverage_ratio"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(float(value)):
@@ -50,7 +52,7 @@ class DatasetQualityEvidence:
 
     @property
     def missing_ratio(self) -> float:
-        return self.missing_required_field_count / self.observation_count
+        return self.missing_observation_count / self.observation_count
 
     @property
     def blockers(self) -> tuple[str, ...]:
