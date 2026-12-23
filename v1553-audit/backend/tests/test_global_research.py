@@ -9,6 +9,7 @@ from qiyun.global_research import (AlgorithmDiscovery, DatasetManifest, GlobalAl
 from qiyun.algorithm_research import AlgorithmResearchRegistry
 from qiyun.experiment_registry import AppendOnlyExperimentRegistry
 from qiyun.research_experiment_pipeline import ResearchExperimentRecorder
+from qiyun.dataset_provenance import SignedDatasetManifest
 from qiyun.public_research_sources import CrossrefDiscoveryConnector, ArxivDiscoveryConnector, GitHubRepositoryDiscoveryConnector
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
@@ -32,7 +33,12 @@ class GlobalResearchTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / 'global.sqlite3'
         self.inbox = GlobalAlgorithmDiscoveryInbox(self.db)
-        self.queue = ResearchExperimentQueue(self.db)
+        self.queue = ResearchExperimentQueue(
+            self.db,
+            dataset_provenance_verifier=lambda key, payload, signature:
+                key == "provider-key-1" and signature == "trusted-signature",
+            trusted_dataset_providers=frozenset({"provider-a"}),
+        )
     def tearDown(self): self.tmp.cleanup()
 
     def test_discovery_deduplicates_and_unknown_license_blocked(self):
@@ -98,6 +104,16 @@ class GlobalResearchTests(unittest.TestCase):
             includes_delisted=True, timezone_name='Asia/Shanghai', frequency='daily')
         fields.update(changes)
         return DatasetManifest(**fields)
+
+    def signed_provenance(self):
+        cutoff = NOW - timedelta(days=1)
+        return SignedDatasetManifest(
+            provider_id="provider-a", dataset_id="cn-a-share-daily-v1",
+            snapshot_id="snapshot-2026-12-21", dataset_sha256=H,
+            schema_sha256="b" * 64, retrieved_at=NOW,
+            available_through=cutoff, signer_key_id="provider-key-1",
+            signature="trusted-signature",
+        )
 
     def test_queue_requires_point_in_time_and_survivorship_free_dataset(self):
         with self.assertRaises(PermissionError):
@@ -170,7 +186,7 @@ class GlobalResearchTests(unittest.TestCase):
         recorder = self._experiment_recorder()
         self.queue.enqueue(
             job_id="job-recorded", candidate_id="candidate-queue",
-            dataset=self.manifest(), config={"window": 20}, seed=42,
+            dataset=self.manifest(provenance_manifest=self.signed_provenance()), config={"window": 20}, seed=42,
             created_at=NOW,
         )
         def runner(**kwargs):
@@ -199,12 +215,16 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(context["queue_job_id"], "job-recorded")
         self.assertEqual(context["worker_id"], "worker-recorded")
         self.assertEqual(len(context["lease_token_sha256"]), 64)
+        self.assertEqual(len(context["dataset_provenance_manifest_sha256"]), 64)
+        self.assertEqual(
+            done.result["dataset_provenance_manifest"]["provider_id"], "provider-a"
+        )
 
     def test_queue_records_runner_failure_in_family_inventory(self):
         recorder = self._experiment_recorder()
         self.queue.enqueue(
             job_id="job-recorded-failure", candidate_id="candidate-queue",
-            dataset=self.manifest(), config={"window": 20}, seed=43,
+            dataset=self.manifest(provenance_manifest=self.signed_provenance()), config={"window": 20}, seed=43,
             created_at=NOW,
         )
         def runner(**kwargs):
@@ -257,7 +277,7 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(len(reclaimed['payload']['lease_token_sha256']), 64)
 
     def test_expired_lease_fences_stale_worker_even_when_worker_id_is_reused(self):
-        self.queue.enqueue(job_id='job-fenced', candidate_id='alg-fenced', dataset=self.manifest(),
+        self.queue.enqueue(job_id='job-fenced', candidate_id='alg-fenced', dataset=self.manifest(provenance_manifest=self.signed_provenance()),
             config={'x': 5}, seed=17, created_at=NOW)
 
         def valid_result(**kw):
