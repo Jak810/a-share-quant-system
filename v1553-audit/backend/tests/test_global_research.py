@@ -504,7 +504,7 @@ class GlobalResearchTests(unittest.TestCase):
                 ((NOW - timedelta(seconds=1)).isoformat(), "opaque-token", "job-no-authority"))
         called = []
         result = self.queue.run_one(worker_id='replacement', runner=lambda **_: called.append(True) or {},
-            now=NOW, require_experiment_recorder=False)
+            now=NOW)
         self.assertIsNone(result)
         self.assertEqual(called, [])
         self.assertEqual(self.queue.get('job-no-authority').status, 'RUNNING')
@@ -517,7 +517,7 @@ class GlobalResearchTests(unittest.TestCase):
                 ((NOW - timedelta(seconds=1)).isoformat(), "live-token", "job-live"))
         called = []
         result = self.queue.run_one(worker_id='replacement', runner=lambda **_: called.append(True) or {},
-            now=NOW, require_experiment_recorder=False,
+            now=NOW,
             worker_liveness_verifier=lambda worker, token: None)
         self.assertIsNone(result)
         self.assertEqual(called, [])
