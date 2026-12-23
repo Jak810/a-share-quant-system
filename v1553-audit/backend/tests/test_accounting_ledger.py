@@ -25,7 +25,7 @@ class PersistentPaperAccountingLedgerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = PersistentPaperAccountingLedger(Path(tmp) / "paper.sqlite3")
             with self.assertRaisesRegex(ValueError, "控制字符"):
-                ledger.open_account("acct\\nmalformed", "1000")
+                ledger.open_account("acct\nmalformed", "1000")
 
     def test_open_account_idempotent_and_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
