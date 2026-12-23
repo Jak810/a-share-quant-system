@@ -38,6 +38,21 @@ def _lifecycle_race_worker(database, order_id, operation, barrier, queue):
         queue.put(("error", operation, type(exc).__name__, str(exc)))
 
 
+def _ack_unknown_race_worker(database, order_id, operation, barrier, queue):
+    try:
+        ledger = OrderLifecycleLedger(database, clock=time.time)
+        barrier.wait(timeout=20)
+        if operation == "ack":
+            result = ledger.acknowledge(order_id, acknowledgement_id="race-ack-from-created")
+        elif operation == "unknown":
+            result = ledger.mark_unknown(order_id, reason="ack-unknown-race")
+        else:
+            raise AssertionError("unknown worker operation")
+        queue.put(("ok", operation, result.status))
+    except Exception as exc:
+        queue.put(("error", operation, type(exc).__name__, str(exc)))
+
+
 def _terminal_report_race_worker(database, order_id, status, barrier, queue):
     try:
         ledger = OrderLifecycleLedger(
@@ -90,7 +105,7 @@ def _nonce_replay_race_worker(database, order_id, source_sequence, status, barri
 
 
 class OrderLifecycleConcurrencyTests(unittest.TestCase):
-    def _prepare(self, database):
+    def _prepare(self, database, *, acknowledge=True):
         budget = RiskBudgetLedger(database)
         for scope, key, limit in (
             ("ACCOUNT", "*", 100),
@@ -109,7 +124,8 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
             client_order_id="race-client-order", instrument="600000.SH",
             side="BUY", quantity=100,
         )
-        orders.acknowledge(order.order_id, acknowledgement_id="race-ack")
+        if acknowledge:
+            orders.acknowledge(order.order_id, acknowledgement_id="race-ack")
         return budget, orders, reservation, order
 
     def _run_race(self, database, order_id, operations, worker):
@@ -300,6 +316,27 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
             self.assertIn(orders.get_order(order.order_id).status, {"CANCELLED", "REJECTED"})
             self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 0)
             self.assertEqual(budget.get_state("acct-race", "ACCOUNT", "*").reserved, 0)
+
+
+    def test_concurrent_acknowledgement_racing_unknown_never_unfreezes_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = str(Path(tmp) / "ack-unknown-race.sqlite3")
+            budget, orders, reservation, order = self._prepare(database, acknowledge=False)
+            results = self._run_race(
+                database, order.order_id, ("ack", "unknown"), _ack_unknown_race_worker
+            )
+            current = orders.get_order(order.order_id)
+            held = budget.get_reservation(reservation.reservation_id)
+            self.assertEqual(current.status, "UNKNOWN")
+            self.assertEqual(held.status, "UNKNOWN")
+            self.assertEqual(held.remaining, 30)
+            self.assertEqual(budget.get_state("acct-race", "ACCOUNT", "*").reserved, 30)
+            events = orders.list_events(order.order_id)
+            self.assertEqual(
+                sum(event["event_type"] == "ORDER_UNKNOWN_BUDGET_FROZEN" for event in events),
+                1,
+            )
+            self.assertTrue(any(result[0] == "ok" and result[1] == "unknown" for result in results))
 
 
 if __name__ == "__main__":
