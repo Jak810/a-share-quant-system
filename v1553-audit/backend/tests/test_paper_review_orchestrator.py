@@ -56,13 +56,13 @@ class PaperReviewOrchestratorTests(unittest.TestCase):
             review_id="a" * 64,
             status=status,
             blockers=(),
-            checks=tuple((name, CheckStatus.PASS.value) for name in REQUIRED_CHECKS),
+            checks=tuple((name, CheckStatus.DEFERRED.value if name in {"central_risk_budget", "exposure_ledgers"} else CheckStatus.PASS.value) for name in REQUIRED_CHECKS),
             order_intent={"code": "600000.SH", "side": "buy",
                           "shares": 100, "limit_price": 10.0, "reason": "approved setup"},
         )
         return SimpleNamespace(
             status=status, review=review, blockers=(),
-            order_created=False, broker_authorized=False,
+            order_created=False, broker_authorized=False, stage=__import__("qiyun.models", fromlist=["AuthorizationStage"]).AuthorizationStage.PAPER,
             risk_policy_sha256="d" * 64,
         )
 
