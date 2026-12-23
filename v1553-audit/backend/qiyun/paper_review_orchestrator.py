@@ -14,6 +14,7 @@ import math
 import sqlite3
 import hashlib
 import time
+from datetime import timezone
 from typing import Mapping, Protocol
 from numbers import Real
 
@@ -114,7 +115,7 @@ class PaperReviewOrderOrchestrator:
         canonical = {
             "intent": {str(key): repr(value) for key, value in review.order_intent.items()},
             "checks": [(name, status) for name, status in review.checks],
-            "created_at": review.created_at.astimezone(__import__("datetime").timezone.utc).isoformat(),
+            "created_at": review.created_at.astimezone(timezone.utc).isoformat(),
         }
         expected_review_id = hashlib.sha256(json.dumps(
             canonical, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
