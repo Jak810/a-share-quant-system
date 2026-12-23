@@ -114,3 +114,11 @@ The durable `ResearchExperimentQueue` now stores a SHA-256 digest of each attemp
 Exact source head `8c82f0127b1e5bba72248c18d56d68db1e214920`: push security/acceptance passed **900 backend tests**, and push archive validation passed. PR workflows are being verified separately.
 
 The queue is still not automatically synchronized with the separate algorithm/family-inventory registries. Universal runner migration, inventory completeness audit, external signer governance, cross-database atomicity and multi-host HA/fencing remain blockers. No strategy execution rights are created.
+
+## Opt-in global research queue to experiment inventory integration — 2026-12-24
+
+`ResearchExperimentQueue.run_one` now accepts an optional `ResearchExperimentRecorder`. When configured, it records the validated runner outcome in the algorithm registry and family inventory. Each queue lease attempt receives a distinct experiment ID, bound to the queue job ID, worker ID, lease-token digest and lease deadline in the durable start journal. This ensures reclaimed attempts are counted independently for family-wide multiple-testing controls rather than overwritten. Runner provenance and metric validation run inside the recorder wrapper, so failed attempts are also inventoried. The public `get_start_event` accessor exposes persisted start context for an external process/lease liveness authority.
+
+Exact source head `cbb8e518b10e5b9654dde0d0d0bfbf7be1eea4c0`: push and PR security/acceptance both passed **902 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit, compileall and production wheel checks passed.
+
+Remaining limitations: the integration is opt-in, not universal; all other runners/search paths have not been migrated. Lease expiry is a fencing boundary, not proof of process death. External process-liveness authority is still required for ABANDONED recovery. The two registries are separate SQLite databases, so no cross-database atomicity is claimed. Independent upstream inventory completeness, signer/key governance and multi-host HA/fencing remain blockers. No strategy execution rights are created.
