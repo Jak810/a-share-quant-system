@@ -106,3 +106,11 @@ The opt-in `ResearchExperimentRecorder.run_experiment` path now persists a `STAR
 Exact source head `fc3a349e9859587de3977929d1adaa361c1d941e`: push security/acceptance passed **900 backend tests**, and push archive validation passed. Compilation, dependency consistency, pip-audit and production wheel checks passed.
 
 This is not yet mandatory integration. `ResearchExperimentQueue`, existing backtest/search runners and all upstream trial paths have not been migrated. The process-state authority is caller-supplied, and the two SQLite registries are still separate stores. Cross-database atomicity, independently audited upstream completeness, signer governance and multi-host HA/fencing remain open production blockers. No strategy execution rights are created.
+
+## Research queue lease-attempt audit evidence — 2026-12-24
+
+The durable `ResearchExperimentQueue` now stores a SHA-256 digest of each attempt's lease token and its lease deadline in `CLAIMED` events. A reclaim event records the previous worker ID, previous lease deadline, prior lease-token digest, a `previous_attempt_fenced` flag and the new attempt digest/deadline. Raw lease tokens are not exposed in the event log. The lease token fence prevents a stale attempt from committing a result after another worker has reclaimed the job; it does not prove the old process physically stopped.
+
+Exact source head `8c82f0127b1e5bba72248c18d56d68db1e214920`: push security/acceptance passed **900 backend tests**, and push archive validation passed. PR workflows are being verified separately.
+
+The queue is still not automatically synchronized with the separate algorithm/family-inventory registries. Universal runner migration, inventory completeness audit, external signer governance, cross-database atomicity and multi-host HA/fencing remain blockers. No strategy execution rights are created.
