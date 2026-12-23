@@ -82,6 +82,28 @@ class ResearchExperimentRecorder:
             "created_by": _text(created_by, "created_by", 128),
             "started_at": _time(started_at, "started_at"),
         }
+        if execution_context is None:
+            context = {}
+        elif not isinstance(execution_context, Mapping):
+            raise ValueError("execution_context必须为映射")
+        else:
+            context = dict(execution_context)
+        if (len(context) > 16 or any(
+                not isinstance(key, str) or not key or len(key) > 64
+                or not isinstance(value, (str, int, float, bool, type(None)))
+                for key, value in context.items()
+        )):
+            raise ValueError("execution_context仅允许有限数量的标量元数据字段")
+        try:
+            context_json = json.dumps(
+                context, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("execution_context必须为可规范化的有限JSON标量映射") from exc
+        if len(context_json) > 4096:
+            raise ValueError("execution_context超过长度限制")
+        payload["execution_context"] = json.loads(context_json)
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -111,6 +133,25 @@ class ResearchExperimentRecorder:
             )
             db.commit()
         return True
+
+    def get_start_event(self, experiment_id: str) -> Mapping:
+        """Return durable start metadata for an external process/lease authority."""
+        from .algorithm_research import _text
+        eid = _text(experiment_id, "experiment_id", 128)
+        with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+            row = db.execute(
+                "SELECT payload_json,status,started_at,completed_at FROM research_experiment_starts WHERE experiment_id=?",
+                (eid,),
+            ).fetchone()
+        if row is None:
+            raise KeyError("实验开始事件不存在")
+        return {
+            "experiment_id": eid,
+            "payload": json.loads(row[0]),
+            "status": row[1],
+            "started_at": row[2],
+            "completed_at": row[3],
+        }
 
     def _complete_start(self, experiment_id: str, completed_at: datetime) -> None:
         from .algorithm_research import _time
@@ -305,6 +346,7 @@ class ResearchExperimentRecorder:
         config_sha256: str,
         artifact_sha256: str,
         created_by: str,
+        execution_context: Mapping | None = None,
     ):
         """Execute one research trial and record success/failure before returning.
 
@@ -322,6 +364,7 @@ class ResearchExperimentRecorder:
             dataset_sha256=dataset_sha256, dataset_cutoff=dataset_cutoff,
             config_sha256=config_sha256, artifact_sha256=artifact_sha256,
             created_by=created_by, started_at=started_at,
+            execution_context=execution_context,
         )
         if newly_started is not True:
             raise RuntimeError("该实验已有未完成的持久化开始事件；禁止重复执行，须先运行恢复流程")
