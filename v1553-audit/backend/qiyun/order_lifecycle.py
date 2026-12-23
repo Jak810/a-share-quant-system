@@ -73,6 +73,7 @@ class OrderLifecycleLedger:
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._session() as conn:
             conn.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS lifecycle_orders (
                     order_id TEXT PRIMARY KEY,
                     account_id TEXT NOT NULL,
@@ -129,6 +130,7 @@ class OrderLifecycleLedger:
                     account_id TEXT PRIMARY KEY, locked INTEGER NOT NULL CHECK(locked IN (0,1)),
                     reason TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                COMMIT;
             """)
 
     @contextmanager
