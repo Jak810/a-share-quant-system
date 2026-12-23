@@ -1,14 +1,14 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
-Review date: 2026-12-22  
-Reviewed branch head: `8439d349bf9783f559b3392e8a931e0e466b8849`  
+Review date: 2026-12-23  
+Reviewed branch head: `02050b24f11d7181d43497b0cf86c8a6ca77a2b1`  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
 
 The repository contains meaningful fail-closed paper-trading controls and atomic single-host SQLite transactions. It is **not production-ready for broker connectivity or live orders**. The main remaining blocker is not simply missing test coverage: the production trust root, broker adapter, durable distributed coordination, and independently authenticated reconciliation inputs do not exist in this package.
 
-The GitHub-hosted validation run #11 passed all 538 backend tests, compileall, wheel build, and wheel-content checks. Those results validate the tested package, not external identity, broker truth, high availability, or production deployment.
+GitHub-hosted validation runs #500 and #501 passed the complete backend test suite, Python compilation, production wheel build, and wheel-content checks at the reviewed branch head. These results validate the tested package, not external identity, broker truth, high availability, or production deployment.
 
 ## Verified implementation facts
 
@@ -25,11 +25,11 @@ The GitHub-hosted validation run #11 passed all 538 backend tests, compileall, w
 
 - UNKNOWN transitions freeze the remaining reservation.
 - The legacy UNKNOWN recovery method is closed.
-- `ReconciliationEngine` verifies imported report signatures through an injected verifier, rejects stale/future reports and sequence rollback, checks ORDERS/FILLS, and locks on mismatches.
-- A reconciliation PASS requires a supplied `paper_snapshot`; the current engine does not independently load cash/positions from a durable production ledger in the same reconciliation transaction.
-- `required_sources` is optional. Production configuration must pin the expected source for all four report types (ORDERS, FILLS, POSITIONS, CASH), rather than relying on permissive defaults.
+- `ReconciliationEngine` verifies imported report signatures through an injected verifier, rejects stale/future reports and sequence rollback, checks ORDERS/FILLS/POSITIONS/CASH, pins an explicitly configured source for each report type, and locks on mismatches.
+- A reconciliation PASS derives account cash and positions from the persistent PAPER accounting ledger. It records an account-scoped fingerprint across the local order, accounting, budget, fill, execution-evidence and risk-control books; the caller-supplied `paper_snapshot` is not trusted as local evidence.
+- The final two-person unlock transaction recomputes the local-ledger fingerprint and re-verifies the latest four broker reports against current source trust before clearing the reconciliation lock. It also rechecks the independent risk-control lock.
 
-**Remaining gate:** make reconciliation consume immutable snapshots from the actual local order/fill/cash/position books; pin source identities and account/environment scope; reconcile all four books plus budgets atomically or under a versioned snapshot protocol; prove that stale, missing, mixed-source, replayed and contradictory evidence always leaves the account locked.
+**Remaining gate:** this remains a single-host PAPER-ledger integrity control. The local ledger is not independent broker truth. Production still requires independently authenticated broker account snapshots, production source registry and key lifecycle, externally governed human approver identities, and a multi-host consistency/fencing design. Stale, missing, mixed-source, replayed, changed-ledger and contradictory evidence must continue to fail closed.
 
 ### G-003 — Concurrency and failure recovery
 
@@ -261,3 +261,10 @@ The execution-report verifier contract now explicitly requires two checks:
 This second check closes the application-level time-of-check/time-of-use gap where a broker source key is revoked after scope lookup but before signature verification. A regression test simulates that ordering and proves the report is rejected when verification observes the revocation.
 
 **Boundary:** this is a verifier contract plus a fail-closed regression test, not a production key registry or KMS implementation. No production asymmetric key store, atomic trust-registry service, broker adapter, certificate lifecycle, or external revocation feed has been implemented. G-013/G-024 therefore remain open and live trading remains disabled.
+
+
+## 2026-12-23 — Execution-source revocation race regression and CI
+
+The execution report verifier contract requires an account/source authorization lookup and a separate cryptographic verification operation that re-reads current trust and key status, including expiry and revocation. A regression test revokes the source between those two operations and verifies that the execution report is rejected. This tests the fail-closed contract; it does not implement an atomic external registry, asymmetric cryptography, KMS/HSM storage, certificate issuance, or broker connectivity.
+
+The resulting branch head `02050b24f11d7181d43497b0cf86c8a6ca77a2b1` passed GitHub Actions #500 and #501, including the complete backend test suite, Python compilation, production wheel build, and test-helper exclusion checks. CI success is not production certification.
