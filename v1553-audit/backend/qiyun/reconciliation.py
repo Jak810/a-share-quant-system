@@ -184,9 +184,20 @@ class ReconciliationEngine:
             raise ValueError("payload必须为对象")
         encoded = _canonical(payload)
         digest = sha256(encoded.encode()).hexdigest()
-        if not self.verifier.verify(source_id=source_id, account_id=account_id,
-                                    report_type=report_type, as_of=as_of, sequence=sequence,
-                                    payload=payload, signature=signature):
+        try:
+            verified = self.verifier.verify(
+                source_id=source_id, account_id=account_id, report_type=report_type,
+                as_of=as_of, sequence=sequence, payload=payload, signature=signature,
+            )
+        except Exception:
+            # A broken/unavailable verifier is an authentication failure, not
+            # permission to continue. Keep the public error deterministic and
+            # do not leak verifier/backend exception details into callers.
+            self.lock_account(account_id, "证据来源验证器异常")
+            raise ValueError("报告来源验证失败，账户已锁定") from None
+        if verified is not True:
+            # Require the literal bool singleton: truthy integers, strings,
+            # mocks, and other accidental return values are not attestations.
             self.lock_account(account_id, "证据来源认证失败")
             raise ValueError("报告签名/来源认证失败，账户已锁定")
         report_id = sha256(f"{source_id}|{account_id}|{report_type}|{sequence}|{digest}".encode()).hexdigest()
