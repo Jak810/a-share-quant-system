@@ -184,3 +184,12 @@ A new `run_backtest` entrypoint executes the repository's research-only backtest
 Exact source head `310ff366a52288272d25645f67ca1d990bf5a977`: push and PR security/acceptance passed **919 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
 
 Remaining limits: this is an opt-in integration seam, not proof every existing research/search runner uses it. The liveness callback is an external trust boundary. Algorithm and inventory registries remain separate SQLite stores; cross-database atomicity, independent proof of upstream trial completeness, production signer/key governance and multi-host HA/fencing remain open. No live-trading authority is granted.
+
+
+## Research queue default recorder enforcement — 2026-12-24
+
+The global research queue now fails closed by default: `run_one` requires a concrete `ResearchExperimentRecorder` before claiming a job. Missing or fake structural recorders are rejected before execution, and the job remains QUEUED. The legacy unrecorded mode requires the explicit `require_experiment_recorder=False` constructor option and is intended only for compatibility/testing, not family-wide multiple-testing research.
+
+Exact source head `5e36742086f5ded2f24a4cbb09d79165d64daf1c`: push and PR security/acceptance passed **921 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel-content verification passed.
+
+This enforcement covers the built-in queue entrypoint. It does not prove all custom runner/search paths in the repository or future integrations use the recorder. External process liveness, independently audited trial completeness, signer/key governance and cross-database atomicity remain production blockers.

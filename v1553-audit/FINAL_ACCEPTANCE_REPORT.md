@@ -251,3 +251,14 @@ Exact source head: `310ff366a52288272d25645f67ca1d990bf5a977`.
 - Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel-content verification passed.
 
 These are research/PAPER engineering controls, not production runner migration. The adapter remains opt-in; not every upstream search path is proven to use it. Algorithm and inventory registries remain separate SQLite stores, not one cross-database atomic transaction. The external process-liveness authority, independent inventory-completeness audit and signer/key governance remain production requirements. PR remains Draft/Open/unmerged; live trading and recovery importer remain disabled.
+
+
+## 2026-12-24 — Research queue recorder is fail-closed by default
+
+Exact source head: `5e36742086f5ded2f24a4cbb09d79165d64daf1c`.
+
+- `ResearchExperimentQueue` now requires a concrete `ResearchExperimentRecorder` by default before claiming or executing a job. A missing or structurally forged recorder is rejected before queue claim, leaving the job QUEUED and the runner untouched.
+- The legacy unrecorded mode is an explicit constructor opt-out (`require_experiment_recorder=False)); it is used only by compatibility-focused tests and must not be selected for complete family-wide multiple-testing research.
+- Exact-head push and PR security/acceptance both passed **921 backend tests**. Push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel-content verification passed.
+
+This closes the default bypass at the research queue boundary, not universal integration of every possible custom runner. The recorder remains a separate opt-in dependency for any custom execution path; independent inventory completeness, external liveness authority, signer/key governance and cross-database atomicity remain open.

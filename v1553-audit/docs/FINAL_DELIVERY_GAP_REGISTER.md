@@ -106,3 +106,12 @@
 - 新增 `run_backtest` 入口，将研究回测执行纳入持久化实验包装器；只保存有限、可JSON序列化的摘要指标，并将无总亏损时的无限profit factor规范为null及显式状态。
 - 精确源码头Push/PR安全验收均通过，完整后端测试 **919项通过**；Push/PR归档验证均通过。依赖一致性、pip-audit、compileall、生产wheel构建及72项wheel内容验证均通过。
 - 这些仍是可选集成入口，尚不能证明全部上游runner/搜索分支都已迁移；外部liveness权威、独立实验库存完整性审计、签名密钥治理、多主机HA/fencing和跨SQLite库原子提交仍未关闭。
+
+
+## 2026-12-24 全球研究队列默认强制实验登记
+
+- 源码验收头：`5e36742086f5ded2f24a4cbb09d79165d64daf1c`。
+- `ResearchExperimentQueue` 默认要求真实的 `ResearchExperimentRecorder` 实例，且在任务领取前校验；缺少或伪造结构兼容对象都会被拒绝，任务保持QUEUED，runner不会执行。
+- 未登记运行只能通过显式设置 `require_experiment_recorder=False` 进入兼容模式；该模式仅供历史兼容/测试使用，不得用于需要完整多重检验库存的研究。
+- Push/PR安全验收均通过，完整后端测试 **921项通过**；Push/PR归档验证均通过。依赖一致性、pip-audit、compileall、生产wheel构建及72项wheel内容验证均通过。
+- 此项关闭了内置研究队列的默认绕过口，但不能证明所有自定义runner或未来接入路径均已迁移。外部进程存活权威、独立实验完整性审计、签名密钥治理和跨SQLite库原子性仍未关闭。
