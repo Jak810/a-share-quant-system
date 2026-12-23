@@ -100,6 +100,40 @@ class RiskControlledOrderTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "已消费"):
             admission.consume(authorization.token, order_id=authorization.order_id, account_id="acct")
 
+    def test_reconciliation_freeze_after_issue_blocks_paper_authorization_consumption(self):
+        authorization = self.admission.admit(**self._admission_request())
+        with self.budget._session() as db:
+            db.execute(
+                "INSERT INTO reconciliation_locks(account_id,locked,reason) VALUES('acct',1,'audit mismatch')"
+            )
+        with self.assertRaisesRegex(PermissionError, "冻结状态"):
+            self.admission.consume(
+                authorization.token, order_id=authorization.order_id, account_id="acct"
+            )
+        with self.budget._session() as db:
+            row = db.execute(
+                "SELECT status FROM paper_risk_authorizations WHERE authorization_id=?",
+                (authorization.authorization_id,)
+            ).fetchone()
+            self.assertEqual(row["status"], "ISSUED")
+
+    def test_risk_freeze_after_issue_blocks_paper_authorization_consumption(self):
+        authorization = self.admission.admit(**self._admission_request())
+        with self.budget._session() as db:
+            db.execute(
+                "INSERT INTO risk_control_locks(account_id,locked,reason) VALUES('acct',1,'risk stop')"
+            )
+        with self.assertRaisesRegex(PermissionError, "冻结状态"):
+            self.admission.consume(
+                authorization.token, order_id=authorization.order_id, account_id="acct"
+            )
+        with self.budget._session() as db:
+            row = db.execute(
+                "SELECT status FROM paper_risk_authorizations WHERE authorization_id=?",
+                (authorization.authorization_id,)
+            ).fetchone()
+            self.assertEqual(row["status"], "ISSUED")
+
     def test_paper_admission_idempotent_retry_returns_same_token(self):
         from qiyun.paper_order_admission import PaperOrderAdmissionService
         admission = PaperOrderAdmissionService(self.coordinator, token_secret=b"Q" * 32,
