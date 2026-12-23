@@ -171,7 +171,7 @@ def _unified_schema_init_worker(database, barrier, queue):
         expected_tables = {
             "unified_fill_commits", "risk_control_locks", "risk_control_events",
             "fill_snapshot_nonces", "fill_portfolio_risk_evidence",
-            "execution_report_evidence", "execution_report_quarantine",
+            "execution_report_evidence", "execution_report_quarantine", "execution_report_quarantine_resolutions",
             "budget_limits", "lifecycle_orders", "accounting_accounts",
         }
         expected_triggers = {
@@ -183,6 +183,8 @@ def _unified_schema_init_worker(database, barrier, queue):
             "execution_report_evidence_no_delete",
             "execution_report_quarantine_no_update",
             "execution_report_quarantine_no_delete",
+            "execution_report_quarantine_resolutions_no_update",
+            "execution_report_quarantine_resolutions_no_delete",
             "unified_fill_commits_no_update", "unified_fill_commits_no_delete",
         }
         if not expected_tables.issubset(tables) or not expected_triggers.issubset(triggers):
@@ -193,6 +195,59 @@ def _unified_schema_init_worker(database, barrier, queue):
 
 
 class UnifiedFillCoordinatorTests(unittest.TestCase):
+
+    def test_quarantine_resolution_receipt_schema_is_append_only_and_idempotent(self):
+        import sqlite3
+        with self.c._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT INTO execution_report_quarantine(
+                    fill_id,account_id,order_id,source_id,broker_execution_id,
+                    source_sequence,cumulative_filled_quantity,report_sha256,reason
+                ) VALUES(?,?,?,?,?,?,?,?,?)""",
+                ("receipt-fill", "acct", self.order.order_id, "source", "broker-receipt",
+                 9, 100, "a" * 64, "test quarantine"),
+            )
+            quarantine_id = db.execute(
+                "SELECT quarantine_id FROM execution_report_quarantine WHERE fill_id='receipt-fill'"
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO unified_fill_commits(fill_id,order_id,payload_sha256,result_json) VALUES(?,?,?,?)",
+                ("receipt-fill", self.order.order_id, "b" * 64, "{}"),
+            )
+            values = (
+                "resolution-1", quarantine_id, "receipt-fill", "acct", self.order.order_id,
+                "a" * 64, "c" * 64, "d" * 64, "e" * 64, "f" * 64, "RECOVERED_FILL",
+            )
+            db.execute(
+                """INSERT INTO execution_report_quarantine_resolutions(
+                    resolution_id,quarantine_id,fill_id,account_id,order_id,report_sha256,
+                    authorization_digest,broker_evidence_digest,approval_receipt_digest,
+                    ledger_fingerprint,resolution_type
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""", values,
+            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "UNIQUE"):
+                db.execute(
+                    """INSERT INTO execution_report_quarantine_resolutions(
+                        resolution_id,quarantine_id,fill_id,account_id,order_id,report_sha256,
+                        authorization_digest,broker_evidence_digest,approval_receipt_digest,
+                        ledger_fingerprint,resolution_type
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    ("resolution-2", quarantine_id, "another-fill", "acct", self.order.order_id,
+                     "a" * 64, "c" * 64, "d" * 64, "e" * 64, "f" * 64, "RECOVERED_FILL"),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "UPDATE execution_report_quarantine_resolutions SET report_sha256=? WHERE resolution_id=?",
+                    ("0" * 64, "resolution-1"),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "DELETE FROM execution_report_quarantine_resolutions WHERE resolution_id=?",
+                    ("resolution-1",),
+                )
+            db.rollback()
+
 
     def test_concurrent_fresh_database_unified_schema_initialization(self):
         with tempfile.TemporaryDirectory() as tmp:
