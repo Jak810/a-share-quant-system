@@ -7,6 +7,8 @@ import unittest
 from qiyun.data_quality import DatasetQualityEvidence
 from qiyun.dataset_provenance import SignedDatasetManifest
 from qiyun.experiment_registry import AppendOnlyExperimentRegistry, ExperimentInventoryEntry
+from qiyun.algorithm_research import AlgorithmResearchRegistry
+from qiyun.research_experiment_pipeline import ResearchExperimentRecorder
 from qiyun.research_governance import (
     ExperimentFamilyAttestation, ResearchAdmissionApproval, ResearchAdmissionLedger,
     ResearchCandidate, attest_sealed_experiment_family, benjamini_hochberg,
@@ -141,25 +143,69 @@ class ExperimentFamilyAttestationTests(unittest.TestCase):
             verify_experiment_family_attestation(items, live, now=NOW, verifier=lambda **kwargs: 1)
 
 
+def _sealed_research_fixture(directory, family_id, outcomes):
+    inventory = AppendOnlyExperimentRegistry(Path(directory) / "experiments.sqlite3")
+    algorithm = AlgorithmResearchRegistry(Path(directory) / "algorithm.sqlite3")
+    algorithm.register(
+        candidate_id="algorithm-candidate", name="Governed research model",
+        family=family_id, source_uri="https://example.org/research-model",
+        source_license="MIT", discovered_by="researcher",
+        discovered_at=NOW - timedelta(hours=2),
+    )
+    algorithm.record_implementation(
+        "algorithm-candidate", code_sha256=H1, implementer_id="engineer",
+        implemented_at=NOW - timedelta(hours=1),
+    )
+    recorder = ResearchExperimentRecorder(algorithm, inventory)
+    for index, outcome in enumerate(outcomes, 1):
+        experiment_id = f"trial-{index}"
+        started = NOW - timedelta(minutes=30-index)
+        finished = started + timedelta(minutes=1)
+        common = dict(
+            family_id=family_id, experiment_id=experiment_id,
+            dataset_sha256=H2, dataset_cutoff=NOW - timedelta(days=1),
+            config_sha256=H1, artifact_sha256=H1, created_by="runner",
+        )
+        if outcome == "ABANDONED":
+            recorder.start_experiment(
+                "algorithm-candidate", **common, started_at=started,
+            )
+            recorder.recover_abandoned(
+                now=NOW, minimum_age=timedelta(minutes=5),
+                is_running=lambda _: False,
+            )
+        else:
+            moments = iter((started, finished))
+            def execute():
+                if outcome == "FAILED":
+                    raise RuntimeError("synthetic failed trial")
+                return {"metric": float(index)}
+            try:
+                recorder.run_experiment(
+                    "algorithm-candidate", execute=execute,
+                    clock=lambda: next(moments), **common,
+                )
+            except RuntimeError:
+                if outcome != "FAILED":
+                    raise
+    return inventory, algorithm, recorder
+
+
 class SealedExperimentRegistryAttestationTests(unittest.TestCase):
     def test_sealed_registry_inventory_produces_verifiable_family_attestation(self):
         with tempfile.TemporaryDirectory() as directory:
-            registry = AppendOnlyExperimentRegistry(Path(directory) / "experiments.sqlite3")
-            for index, outcome in enumerate(("SUCCEEDED", "FAILED", "ABANDONED"), 1):
-                registry.register(ExperimentInventoryEntry(
-                    family_id="family-sealed", experiment_id=f"trial-{index}",
-                    outcome=outcome, configuration_sha256=H1,
-                    artifact_sha256=H1, evidence_sha256=H2,
-                    started_at=NOW - timedelta(minutes=10-index),
-                    finished_at=NOW - timedelta(minutes=9-index),
-                ))
+            registry, algorithm, recorder = _sealed_research_fixture(
+                directory, "family-sealed", ("SUCCEEDED", "FAILED", "ABANDONED"),
+            )
             sealed = registry.seal("family-sealed", now=NOW, minimum_experiments=3)
             items = [candidate()]
             proof = attest_sealed_experiment_family(
-                registry, "family-sealed", items, signer_id="inventory-signer",
+                registry, "family-sealed", items, recorder=recorder,
+                signer_id="inventory-signer",
                 signer=lambda **payload: hashlib.sha256(payload["canonical_payload"]).hexdigest(),
                 issued_at=NOW - timedelta(minutes=1), expires_at=NOW + timedelta(minutes=5),
             )
+            self.assertEqual(recorder.verify_family_inventory_parity("family-sealed"), 3)
             self.assertEqual(proof.inventory_sha256, sealed.inventory_sha256)
             self.assertEqual(proof.experiment_count, 3)
             digest = verify_experiment_family_attestation(
@@ -172,22 +218,40 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
 
     def test_unsealed_or_insufficient_inventory_cannot_be_attested(self):
         with tempfile.TemporaryDirectory() as directory:
-            registry = AppendOnlyExperimentRegistry(Path(directory) / "experiments.sqlite3")
+            registry, _, recorder = _sealed_research_fixture(
+                directory, "family-small", ("SUCCEEDED",),
+            )
             with self.assertRaises(PermissionError):
                 attest_sealed_experiment_family(
-                    registry, "missing", [candidate()], signer_id="signer",
-                    signer=lambda **payload: "signature",
+                    registry, "missing", [candidate()], recorder=recorder,
+                    signer_id="signer", signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
                 )
-            registry.register(ExperimentInventoryEntry(
-                family_id="family-small", experiment_id="trial-only", outcome="SUCCEEDED",
-                configuration_sha256=H1, artifact_sha256=H1, evidence_sha256=H2,
-                started_at=NOW - timedelta(minutes=2), finished_at=NOW - timedelta(minutes=1),
-            ))
             registry.seal("family-small", now=NOW)
             with self.assertRaises(PermissionError):
                 attest_sealed_experiment_family(
                     registry, "family-small", [candidate("one"), candidate("two")],
+                    recorder=recorder, signer_id="signer",
+                    signer=lambda **payload: "signature",
+                    issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
+                )
+
+    def test_attestation_rejects_unmirrored_algorithm_experiment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            registry, algorithm, recorder = _sealed_research_fixture(
+                directory, "family-sealed", ("SUCCEEDED", "FAILED", "ABANDONED"),
+            )
+            registry.seal("family-sealed", now=NOW, minimum_experiments=3)
+            algorithm.record_experiment(
+                "algorithm-candidate", experiment_id="unmirrored-trial",
+                dataset_sha256=H2, dataset_cutoff=NOW - timedelta(days=1),
+                config_sha256=H1,
+                result={"candidate_id":"algorithm-candidate","outcome":"SUCCEEDED"},
+                created_by="runner", created_at=NOW,
+            )
+            with self.assertRaisesRegex(PermissionError, "缺少持久化STARTED事件"):
+                attest_sealed_experiment_family(
+                    registry, "family-sealed", [candidate()], recorder=recorder,
                     signer_id="signer", signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
                 )
