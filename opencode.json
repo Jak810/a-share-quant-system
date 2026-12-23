@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "explabs/gpt-6-luna",
+  "providers": {
+    "explabs": {
+      "name": "Experiential Labs",
+      "env": ["EXPLABS_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://api.experientiallabs.ai/v1"
+      },
+      "models": {
+        "gpt-6-luna": {
+          "name": "Experiential gpt-6-luna"
+        }
+      }
+    }
+  }
+}
