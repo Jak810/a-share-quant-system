@@ -68,8 +68,6 @@ class ResearchExperimentRecorder:
         candidate = self.algorithm_registry.get(candidate_id)
         if candidate.family != family_id or candidate.code_sha256 != artifact_sha256:
             raise ValueError("实验开始事件与已登记候选或代码摘要不一致")
-        if self.inventory_registry.is_sealed(family_id):
-            raise PermissionError("实验族已封存，禁止追加新实验")
         if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
             raise ValueError("started_at必须为带时区datetime")
         # Reuse the registry's strict canonical validators before persisting.
@@ -112,34 +110,50 @@ class ResearchExperimentRecorder:
         if len(context_json) > 4096:
             raise ValueError("execution_context超过长度限制")
         payload["execution_context"] = json.loads(context_json)
+        eid = payload["experiment_id"]
+        family = payload["family_id"]
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
-            db.execute("BEGIN IMMEDIATE")
-            prior = db.execute(
-                "SELECT payload_json,status FROM research_experiment_starts WHERE experiment_id=?",
-                (experiment_id,),
-            ).fetchone()
-            if prior:
-                if prior[0] != encoded:
+        active_created = self.inventory_registry.begin_run(
+            family, eid, started_at=started_at,
+            context=payload["execution_context"],
+        )
+        if active_created is not True:
+            raise RuntimeError("实验族已有相同实验ID的活跃租约；禁止重复执行，须先恢复")
+        try:
+            with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                prior = db.execute(
+                    "SELECT payload_json,status FROM research_experiment_starts WHERE experiment_id=?",
+                    (eid,),
+                ).fetchone()
+                if prior:
+                    if prior[0] != encoded:
+                        db.rollback()
+                        raise ValueError("experiment_id开始事件幂等冲突")
+                    if prior[1] == "COMPLETED":
+                        db.rollback()
+                        raise ValueError("已完成的experiment_id不得重新启动")
                     db.rollback()
-                    raise ValueError("experiment_id开始事件幂等冲突")
-                if prior[1] == "COMPLETED":
+                    raise RuntimeError("已有持久化开始事件但缺少活动租约；须先执行恢复")
+                already_recorded = db.execute(
+                    "SELECT 1 FROM algorithm_experiments WHERE experiment_id=?",
+                    (eid,),
+                ).fetchone()
+                if already_recorded:
                     db.rollback()
-                    raise ValueError("已完成的experiment_id不得重新启动")
+                    raise ValueError("experiment_id已有完成记录；禁止重复执行，请先恢复库存同步")
+                db.execute(
+                    "INSERT INTO research_experiment_starts(experiment_id,payload_json,status,started_at) VALUES(?,?,'STARTED',?)",
+                    (eid, encoded, payload["started_at"]),
+                )
                 db.commit()
-                return False
-            already_recorded = db.execute(
-                "SELECT 1 FROM algorithm_experiments WHERE experiment_id=?",
-                (experiment_id,),
-            ).fetchone()
-            if already_recorded:
-                db.rollback()
-                raise ValueError("experiment_id已有完成记录；禁止重复执行，请先恢复库存同步")
-            db.execute(
-                "INSERT INTO research_experiment_starts(experiment_id,payload_json,status,started_at) VALUES(?,?,'STARTED',?)",
-                (experiment_id, encoded, payload["started_at"]),
+        except Exception:
+            # This process has not entered user experiment code yet, so its
+            # newly acquired inventory slot can be safely released.
+            self.inventory_registry.cancel_run(
+                eid, family_id=family, confirmed_not_running=True,
             )
-            db.commit()
+            raise
         return True
 
     def get_start_event(self, experiment_id: str) -> Mapping:
@@ -335,7 +349,7 @@ class ResearchExperimentRecorder:
                 started_at=started_at,
                 finished_at=finished_at,
             )
-            self.inventory_registry.register(entry)
+            self.inventory_registry.complete_run(entry)
         except Exception as exc:
             raise ExperimentInventorySyncError(experiment_id) from exc
         return candidate
