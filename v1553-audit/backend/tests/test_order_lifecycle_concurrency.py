@@ -104,6 +104,16 @@ def _nonce_replay_race_worker(database, order_id, source_sequence, status, barri
         queue.put(("error", source_sequence, status, type(exc).__name__, str(exc)))
 
 
+def _schema_initialization_worker(database, barrier, queue):
+    try:
+        barrier.wait(timeout=20)
+        RiskBudgetLedger(database)
+        OrderLifecycleLedger(database)
+        queue.put(("ok",))
+    except Exception as exc:
+        queue.put(("error", type(exc).__name__, str(exc)))
+
+
 class OrderLifecycleConcurrencyTests(unittest.TestCase):
     def _prepare(self, database, *, acknowledge=True):
         budget = RiskBudgetLedger(database)
@@ -337,6 +347,54 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
                 1,
             )
             self.assertTrue(any(result[0] == "ok" and result[1] == "unknown" for result in results))
+
+    def test_concurrent_fresh_database_schema_initialization_is_serialized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = str(Path(tmp) / "concurrent-schema-init.sqlite3")
+            ctx = multiprocessing.get_context("fork")
+            workers = 8
+            barrier = ctx.Barrier(workers)
+            queue = ctx.Queue()
+            processes = [
+                ctx.Process(
+                    target=_schema_initialization_worker,
+                    args=(database, barrier, queue),
+                )
+                for _ in range(workers)
+            ]
+            for process in processes:
+                process.start()
+            results = [queue.get(timeout=45) for _ in processes]
+            for process in processes:
+                process.join(timeout=45)
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+                    self.fail("并发schema初始化进程未能退出")
+                self.assertEqual(process.exitcode, 0)
+            self.assertEqual(results, [("ok",)] * workers)
+            with sqlite3.connect(database) as conn:
+                tables = {
+                    row[0] for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+                self.assertTrue({
+                    "budget_limits", "reservations", "budget_events",
+                    "lifecycle_orders", "lifecycle_events",
+                    "lifecycle_authoritative_reports", "reconciliation_locks",
+                }.issubset(tables))
+                triggers = {
+                    row[0] for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='trigger'"
+                    )
+                }
+                self.assertTrue({
+                    "budget_events_no_update", "budget_events_no_delete",
+                    "lifecycle_events_no_update", "lifecycle_events_no_delete",
+                    "lifecycle_authoritative_reports_no_update",
+                    "lifecycle_authoritative_reports_no_delete",
+                }.issubset(triggers))
 
 
 if __name__ == "__main__":
