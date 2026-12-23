@@ -196,6 +196,25 @@ def _unified_schema_init_worker(database, barrier, queue):
 
 class UnifiedFillCoordinatorTests(unittest.TestCase):
 
+    def test_unified_coordinator_rejects_per_connection_memory_database(self):
+        with self.assertRaisesRegex(ValueError, "禁止使用独立连接内存数据库"):
+            UnifiedFillCoordinator(":memory:", risk_revaluation_service=make_service(),
+                fill_snapshot_verifier=AcceptTestSnapshot(),
+                execution_report_verifier=AcceptTestExecutionReport())
+
+    def test_unified_coordinator_canonicalizes_one_shared_database_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            supplied = Path(tmp) / "nested" / ".." / "shared.sqlite3"
+            coordinator = UnifiedFillCoordinator(supplied,
+                risk_revaluation_service=make_service(),
+                fill_snapshot_verifier=AcceptTestSnapshot(),
+                execution_report_verifier=AcceptTestExecutionReport())
+            expected = str(supplied.resolve())
+            self.assertEqual(coordinator.database, expected)
+            self.assertEqual(coordinator.budget.database, expected)
+            self.assertEqual(coordinator.orders.database, expected)
+            self.assertEqual(coordinator.accounting.database, expected)
+
     def test_quarantine_resolution_receipt_schema_is_append_only_and_idempotent(self):
         import sqlite3
         with self.c._session() as db:
