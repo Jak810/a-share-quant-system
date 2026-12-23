@@ -89,9 +89,9 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
             event_types = [event["event_type"] for event in events]
             self.assertEqual(event_types.count("ORDER_UNKNOWN_BUDGET_FROZEN"), 1)
             self.assertIn("ACKNOWLEDGED", event_types)
-            self.assertEqual(sum(1 for result in results if result[0] == "ok"), 2)
-            # Both operations may succeed only in the serial order CANCEL_PENDING
-            # then UNKNOWN. The alternative order rejects cancel before mutation.
+            self.assertIn(sum(1 for result in results if result[0] == "ok"), (1, 2))
+            # Both operations succeed only in the serial order CANCEL_PENDING
+            # then UNKNOWN. If UNKNOWN wins first, cancel is rejected before mutation.
             self.assertTrue(
                 any(result[0] == "ok" and result[1] == "unknown" for result in results)
             )
