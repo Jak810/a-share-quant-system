@@ -294,7 +294,8 @@ class RiskControlledOrderCoordinator:
                    "snapshot_sha256": expected_snapshot_hash,
                    "revaluation_sha256": result.digest, "portfolio_risk_sha256": portfolio_report.evidence_digest,
                    "policy_id": result.policy_id,
-                   "policy_version": result.policy_version, "policy_sha256": result.policy_sha256}
+                   "policy_version": result.policy_version, "policy_sha256": result.policy_sha256,
+                   "human_approval": dict(_paper_approval_binding) if _paper_approval_binding is not None else None}
         request_hash = sha256(json.dumps(request, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         reservation_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{account_id}|{idem}"))
         order_id = sha256(f"{account_id}|{client_id}".encode()).hexdigest()
