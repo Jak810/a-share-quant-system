@@ -132,6 +132,33 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             "momentum", now=NOW + timedelta(seconds=3),
         ).experiment_count, 1)
 
+    def test_recovery_can_finalize_start_marker_after_inventory_family_is_sealed(self):
+        started = NOW - timedelta(minutes=10)
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="sealed-finalize",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=started,
+        )
+        self.recorder.record_completed(
+            "candidate-1", family_id="momentum", experiment_id="sealed-finalize",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, result={"sharpe": 1.2}, outcome="SUCCEEDED",
+            artifact_sha256=H, created_by="runner-a", started_at=started,
+            finished_at=NOW,
+        )
+        self.inventory.seal("momentum", now=NOW + timedelta(minutes=1))
+        self.assertEqual(
+            self.recorder.recover_abandoned(
+                now=NOW + timedelta(minutes=2),
+                minimum_age=timedelta(minutes=5),
+                is_running=lambda _: False,
+            ),
+            (),
+        )
+        self.assertEqual(self.recorder.get_start_event("sealed-finalize")["status"], "COMPLETED")
+        self.assertEqual(self.inventory.get_sealed("momentum").experiment_count, 1)
+
     def test_orphaned_active_slot_recovery_requires_confirmed_process_exit(self):
         self.inventory.begin_run(
             "momentum", "orphan-before-start",
