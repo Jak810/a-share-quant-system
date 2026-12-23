@@ -12,3 +12,14 @@ Verification at this exact head:
 - Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel verification: PASS; no known dependency vulnerabilities reported.
 
 Scope remains deliberately limited: this proposal is not an executable recovery coordinator. No recovery writes, nonce consumption, quarantine resolution, UNKNOWN reservation release or account unlock are enabled. Broker trust, production identity, KMS/HSM, WORM, multi-host fencing/HA and independent full-account review remain blockers. PAPER-only and live gate closed.
+
+
+## Signed experiment-family completeness gate — 2026-12-23
+
+Source head: `ef12aeb1187a0bb7901145e3f278ee9c59189525`.
+
+The public strategy-ranking API now rejects the legacy caller-supplied `family_complete=True` assertion. It requires an unexpired signed `ExperimentFamilyAttestation`, an injected verifier and a timezone-aware verification time. The signed proof binds the family ID, inventory digest, experiment count, signer and exact candidate-set digest. That digest covers the complete candidate record, not only p-values, so changing OOS Sharpe or another quality field after signing invalidates the proof.
+
+At this exact head, Push and PR security/acceptance both passed **865 backend tests**; Push and PR archive validation both passed. Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel verification passed.
+
+Residual limitation: cryptographic verification authenticates the signer and signed claim; it does not independently prove that the signer actually enumerated every experiment. A production-grade append-only experiment registry, independently audited inventory generation and signer trust lifecycle remain outstanding. Research admission is not a broker or production execution grant. PAPER/reference only; live trading remains disabled.
