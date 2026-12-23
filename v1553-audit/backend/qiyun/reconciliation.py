@@ -436,6 +436,20 @@ class ReconciliationEngine:
                     current_hashes = []
                     stale_or_wrong_source = True
                     break
+                # Revalidate the source signature and current trust/key status at
+                # final approval, not only when the immutable report was imported.
+                # A revoked source key or changed trust registry must stop unlock.
+                try:
+                    persisted_payload = json.loads(report["payload"])
+                    trusted_now = self.verifier.verify(
+                        source_id=report["source_id"], account_id=report["account_id"],
+                        report_type=report["report_type"], as_of=report["as_of"],
+                        sequence=report["sequence"], payload=persisted_payload,
+                        signature=report["signature"])
+                except Exception:
+                    trusted_now = False
+                if trusted_now is not True:
+                    stale_or_wrong_source = True
                 report_time = datetime.fromisoformat(report["as_of"].replace("Z", "+00:00")).astimezone(timezone.utc)
                 age = (now - report_time).total_seconds()
                 if age < 0 or age > self.max_report_age_seconds:
