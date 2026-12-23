@@ -121,7 +121,9 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
             events = orders.list_events(order.order_id)
             event_types = [event["event_type"] for event in events]
             self.assertEqual(event_types.count("ORDER_UNKNOWN_BUDGET_FROZEN"), 1)
-            self.assertEqual(sum(result[0] == "ok" for result in results), 2)
+            # Either serialized order is valid: cancel then UNKNOWN succeeds
+            # twice; UNKNOWN first rejects the later cancel request.
+            self.assertIn(sum(result[0] == "ok" for result in results), (1, 2))
             self.assertTrue(any(result[0] == "ok" and result[1] == "unknown" for result in results))
 
     def test_concurrent_unknown_transitions_create_one_freeze_event(self):
