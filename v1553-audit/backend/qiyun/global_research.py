@@ -330,8 +330,17 @@ class ResearchExperimentQueue:
                 db.commit(); return self.get(jid)
             db.execute("INSERT INTO research_jobs(job_id,candidate_id,dataset_json,config_json,config_sha256,seed,created_at,status,result_json,error_code,worker_id,updated_at,lease_until) VALUES(?,?,?,?,?,?,?,'QUEUED',NULL,NULL,NULL,?,NULL)",
                        (jid, cid, ds, cfg, digest, seed, actor_time, actor_time))
+            enqueue_evidence = {
+                "dataset_id": dataset.dataset_id,
+                "dataset_sha256": dataset.content_sha256,
+                "config_sha256": digest,
+                "dataset_provenance_manifest_sha256": (
+                    dataset.provenance_manifest.manifest_sha256
+                    if dataset.provenance_manifest is not None else None
+                ),
+            }
             db.execute("INSERT INTO research_job_events(job_id,action,actor,payload_json,created_at) VALUES(?,?,?,?,?)",
-                       (jid, "ENQUEUED", "research-orchestrator", _json({"dataset_id": dataset.dataset_id, "dataset_sha256": dataset.content_sha256, "config_sha256": digest}), actor_time))
+                       (jid, "ENQUEUED", "research-orchestrator", _json(enqueue_evidence), actor_time))
             db.commit()
         return self.get(jid)
 
