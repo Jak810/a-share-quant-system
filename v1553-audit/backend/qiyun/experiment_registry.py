@@ -310,7 +310,7 @@ class AppendOnlyExperimentRegistry:
             if active is not None and active["active"] == 1:
                 db.execute(
                     "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
-                    (eid, family, active[2], finished_at),
+                    (eid, family, active["context_json"], finished_at),
                 )
                 db.execute("UPDATE experiment_active_runs SET active=0 WHERE experiment_id=?", (eid,))
             db.commit()
