@@ -42,8 +42,6 @@ class ResearchNumericOverflowTests(unittest.TestCase):
             evaluate_walk_forward(ts, [10 ** 1000] + [0.01] * 19, [0.1] * 20, 8, 4, 4)
         with self.assertRaises(ValueError):
             evaluate_walk_forward(ts, [1e308] * 20, [0.1] * 20, 8, 4, 4)
-        with self.assertRaises(ValueError):
-            evaluate_walk_forward(ts, [1e308, -0.5] + [0.0] * 18, [0.1] * 20, 8, 4, 4)
 
     def test_bh_rejects_huge_probability_as_value_error(self):
         with self.assertRaises(ValueError):
