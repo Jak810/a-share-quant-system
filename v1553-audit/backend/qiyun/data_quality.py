@@ -51,8 +51,12 @@ class DatasetQualityEvidence:
                      "invalid_price_volume_count", "timestamp_regression_count",
                      "future_available_at_count"):
             _count(getattr(self, name), name)
-        if self.missing_observation_count > self.observation_count:
-            raise ValueError("missing_observation_count不得超过observation_count")
+        for name in ("duplicate_observation_count", "missing_observation_count",
+                     "invalid_price_volume_count", "future_available_at_count"):
+            if getattr(self, name) > self.observation_count:
+                raise ValueError(f"{name}不得超过observation_count")
+        if self.timestamp_regression_count >= self.observation_count:
+            raise ValueError("timestamp_regression_count不得超过observation_count - 1")
         for name in ("security_coverage_ratio", "max_missing_ratio", "min_security_coverage_ratio"):
             _finite_ratio(getattr(self, name), name)
         for name in ("source_lineage_verified", "corporate_actions_point_in_time",
