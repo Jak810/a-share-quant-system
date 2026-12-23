@@ -56,6 +56,12 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
     def test_completed_experiment_is_mirrored_and_sealable(self):
         result = self.record()
         self.assertEqual(result.latest_experiment_id, "trial-1")
+        with sqlite3.connect(self.algorithm.database) as db:
+            recorded = db.execute(
+                "SELECT result_json FROM algorithm_experiments WHERE experiment_id=?",
+                ("trial-1",),
+            ).fetchone()
+        self.assertIs(json.loads(recorded[0])["_legacy_import"], True)
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
         sealed = self.inventory.seal("momentum", now=NOW)
         self.assertEqual(sealed.experiment_count, 1)
@@ -107,11 +113,31 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.algorithm.record_experiment(
             "candidate-1", experiment_id="unmirrored-trial",
             dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
-            config_sha256=C, result={"status": "complete"},
+            config_sha256=C, result={"candidate_id":"candidate-1","outcome":"SUCCEEDED"},
             created_by="runner-a", created_at=NOW,
         )
         with self.assertRaisesRegex(PermissionError, "算法实验记录缺少可核验"):
             self.recorder.verify_family_inventory_parity("momentum")
+
+    def test_inventory_parity_rejects_incomplete_durable_start_event(self):
+        started = NOW - timedelta(minutes=5)
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="incomplete-start",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=started,
+        )
+        self.recorder.record_completed(
+            "candidate-1", family_id="momentum", experiment_id="incomplete-start",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, result={"sharpe": 1.0}, outcome="SUCCEEDED",
+            artifact_sha256=H, created_by="runner-a", started_at=started,
+            finished_at=NOW,
+        )
+        with self.assertRaisesRegex(PermissionError, "STARTED日志尚未完成"):
+            self.recorder.verify_family_inventory_parity("momentum")
+        self.recorder._complete_start("incomplete-start", NOW)
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
 
     def test_artifact_hash_must_match_registered_algorithm_code(self):
         with self.assertRaisesRegex(ValueError, "artifact_sha256"):
