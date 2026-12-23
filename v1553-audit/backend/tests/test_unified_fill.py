@@ -183,6 +183,42 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(*) FROM lifecycle_fills').fetchone()[0], 0)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM fills').fetchone()[0], 0)
 
+    def test_partial_fill_on_unknown_order_keeps_unknown_and_freezes_new_risk(self):
+        account_id = "acct-unknown-partial"
+        self.c.accounting.open_account(account_id, "100000")
+        for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "s1")):
+            self.c.budget.configure_limit(account_id, scope, key, "1000")
+        reservation = reserve_uncontrolled_for_test(
+            self.c.budget, account_id=account_id, asset_type="STOCK", strategy_id="s1",
+            amount="300", idempotency_key="unknown-partial-reserve",
+            policy_id="p", policy_version="1", policy_sha256="a" * 64)
+        order = create_paper_order_uncontrolled_for_test(
+            self.c.orders, reservation_id=reservation.reservation_id,
+            client_order_id="unknown-partial-client", instrument="600000.SH",
+            side="BUY", quantity=200)
+        self.c.orders.acknowledge(order.order_id, acknowledgement_id="paper-ack")
+        self.c.orders.mark_unknown(order.order_id, reason="broker response ambiguous")
+
+        post_positions = (RiskPosition("600000.SH", 100, Decimal("10"), Decimal("9"), 0),)
+        snapshot = make_fill_snapshot(account_id, positions=post_positions, nonce="unknown-partial-snapshot")
+        inputs = risk_inputs(quantity=100, positions=())
+        report = make_execution_report(
+            self.db, account_id=account_id, order_id=order.order_id,
+            instrument="600000.SH", side="BUY", quantity=100, price="10", fees="5",
+            executed_at=self.when, cumulative=100, fill_id="unknown-partial-fill")
+        result = self.c.post_fill(
+            order_id=order.order_id, fill_id="unknown-partial-fill", quantity=100,
+            risk_amount="101.3000", price="10", fees="5", executed_at=self.when,
+            risk_inputs=inputs, fill_snapshot=snapshot, execution_report=report)
+
+        self.assertEqual(result["order_status"], "UNKNOWN")
+        self.assertEqual(self.c.orders.get_order(order.order_id).filled_quantity, 100)
+        state = self.c.budget.get_reservation(reservation.reservation_id)
+        self.assertEqual(state.status, "UNKNOWN")
+        self.assertGreater(state.remaining, Decimal("0"))
+        self.assertEqual(
+            self.c.budget.get_state(account_id, "ACCOUNT", "*").reserved, state.remaining)
+
     def test_authoritative_fill_can_be_recorded_while_order_remains_unknown(self):
         self.c.orders.mark_unknown(self.order.order_id, reason="broker outcome ambiguous")
         result = self.post()
