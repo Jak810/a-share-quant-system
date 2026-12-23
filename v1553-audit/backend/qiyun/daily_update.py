@@ -303,6 +303,8 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
             batch_sha256 = result.sync.batch_sha256
             bars = market_store.load_bars(request.codes, request.start, request.end,
                                           source=provider_name, adjustment_basis=request.adjustment_basis)
+            latest_bar_time = max((bar.timestamp for bar in bars), default=None)
+            available_through = latest_bar_time.isoformat() if latest_bar_time is not None else None
             coverage: CoverageReport = audit_coverage(bars, request.codes, sessions, provider_name)
             coverage_ok = coverage.complete
             if not coverage_ok:
