@@ -57,7 +57,10 @@ def _winner_oos_rank_fraction(in_scores: Sequence[float], out_scores: Sequence[f
     """Average OOS rank across all exact-tied in-sample winners."""
     best = max(in_scores)
     winners = [index for index, score in enumerate(in_scores) if score == best]
-    return fsum(_average_rank(out_scores, index) / len(out_scores)
+    # CSCV relative rank uses N+1 normalization, keeping ranks strictly
+    # inside (0, 1) and making the median threshold correspond to omega=0.5.
+    denominator = len(out_scores) + 1
+    return fsum(_average_rank(out_scores, index) / denominator
                 for index in winners) / len(winners)
 
 
