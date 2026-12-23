@@ -129,7 +129,8 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
                            signature_backend: SignatureBackend,
                            now: datetime | None = None,
                            max_clock_skew_seconds: int = 30,
-                           max_registry_age_seconds: int = 15) -> VerifiedBrokerReport:
+                           max_registry_age_seconds: int = 15,
+                           max_envelope_lifetime_seconds: int = 600) -> VerifiedBrokerReport:
     """Verify a complete signed envelope against exactly one current trust snapshot.
 
     Registry and signature services are injected. Missing, stale, revoked,
@@ -141,6 +142,10 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
         raise ValueError("invalid clock-skew policy")
     if isinstance(max_registry_age_seconds, bool) or not isinstance(max_registry_age_seconds, int) or max_registry_age_seconds < 0:
         raise ValueError("invalid registry freshness policy")
+    if (isinstance(max_envelope_lifetime_seconds, bool)
+            or not isinstance(max_envelope_lifetime_seconds, int)
+            or max_envelope_lifetime_seconds <= 0):
+        raise ValueError("invalid signed-envelope lifetime policy")
     now = now or datetime.now(timezone.utc)
     if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("verification clock must be timezone-aware")
@@ -178,6 +183,8 @@ def verify_broker_envelope(*, raw: bytes, registry: TrustRegistry,
     as_of = _timestamp(envelope["as_of"], "as_of")
     if expires_at <= issued_at or expires_at <= now:
         raise ValueError("signed report is expired or has invalid validity interval")
+    if expires_at - issued_at > timedelta(seconds=max_envelope_lifetime_seconds):
+        raise ValueError("signed report validity interval exceeds policy maximum")
     if issued_at > now + timedelta(seconds=max_clock_skew_seconds):
         raise ValueError("signed report issued_at is in the future")
     if as_of > now + timedelta(seconds=max_clock_skew_seconds):
