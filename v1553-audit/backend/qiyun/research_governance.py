@@ -112,8 +112,15 @@ def rank_candidates(
     max_pbo: float = 0.20,
     max_drawdown: float = 0.35,
     min_observations: int = 100,
+    family_complete: bool = False,
 ) -> tuple[RankedCandidate, ...]:
-    """Correct the entire supplied research family, then rank only fully gated candidates."""
+    """Correct a complete predeclared family, including failed/abandoned experiments.
+
+    Callers must explicitly attest that no tested candidate was omitted; otherwise
+    adjusted p-values would understate selection bias and ranking is refused.
+    """
+    if family_complete is not True:
+        raise PermissionError("多重检验必须覆盖完整预先定义的策略族，拒绝不完整候选集")
     if not isinstance(candidates, Sequence) or isinstance(candidates, (str, bytes)) or not candidates:
         raise ValueError("candidates必须为非空序列")
     if any(not isinstance(item, ResearchCandidate) for item in candidates):
@@ -220,6 +227,8 @@ class ResearchAdmissionLedger:
             not isinstance(item, ResearchAdmissionApproval) for item in approvals
         ):
             raise PermissionError("必须提供两份独立人工审批")
+        if any(not isinstance(item.role, str) or not item.role for item in approvals):
+            raise PermissionError("审批角色无效")
         if {item.role for item in approvals} != set(self.REQUIRED_ROLES):
             raise PermissionError("必须分别由研究审批人与风险审批人批准")
         if len({item.approver_id for item in approvals}) != 2:
