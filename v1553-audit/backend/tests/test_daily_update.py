@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from qiyun.data_ingest import OHLCVBar
-from qiyun.daily_update import UpdateRunStore, run_daily_update
+from qiyun.daily_update import UpdateRunStore, build_daily_update_run_key, run_daily_update
 from qiyun.market_store import BarRequest, SQLiteMarketStore
 
 TZ = timezone(timedelta(hours=8))
@@ -34,6 +34,38 @@ class DailyUpdateTests(unittest.TestCase):
     def run_task(self, providers, **kwargs):
         return run_daily_update(providers=providers, request=self.request, market_store=self.market,
             run_store=self.runs, expected_sessions=["2026-01-05"], now=self.now, **kwargs)
+    def test_run_key_binds_universe_and_provider_scope(self):
+        first = build_daily_update_run_key(
+            as_of=date(2026,1,5), request=self.request,
+            providers=[Provider("primary"),Provider("backup")],
+            expected_sessions=["2026-01-05"], market_store=self.market,
+        )
+        reversed_priority = build_daily_update_run_key(
+            as_of=date(2026,1,5), request=self.request,
+            providers=[Provider("backup"),Provider("primary")],
+            expected_sessions=["2026-01-05"], market_store=self.market,
+        )
+        extended = BarRequest(("000001.SZ","000002.SZ"),date(2026,1,5),date(2026,1,5))
+        different_universe = build_daily_update_run_key(
+            as_of=date(2026,1,5), request=extended,
+            providers=[Provider("primary"),Provider("backup")],
+            expected_sessions=["2026-01-05"], market_store=self.market,
+        )
+        self.assertNotEqual(first,reversed_priority)
+        self.assertNotEqual(first,different_universe)
+
+    def test_success_for_one_universe_does_not_skip_another_universe(self):
+        first = self.run_task([Provider("p",[make_bar()])])
+        extended = BarRequest(("000001.SZ","000002.SZ"),date(2026,1,5),date(2026,1,5))
+        second = run_daily_update(
+            providers=[Provider("p",[make_bar()])], request=extended,
+            market_store=self.market, run_store=self.runs,
+            expected_sessions=["2026-01-05"], now=self.now, max_attempts=1,
+        )
+        self.assertEqual(first.status,"success")
+        self.assertEqual(second.status,"failed")
+        self.assertNotEqual(first.run_key,second.run_key)
+
     def test_success_and_idempotent_repeat(self):
         p = Provider("p", [make_bar()])
         a = self.run_task([p]); b = self.run_task([p])
@@ -46,7 +78,8 @@ class DailyUpdateTests(unittest.TestCase):
         report = self.run_task([Provider("p", [])], max_attempts=1)
         self.assertEqual(report.status, "failed")
     def test_incomplete_coverage_recorded(self):
-        report = run_daily_update(providers=[Provider("p", [make_bar()])], request=self.request,
+        extended = BarRequest(("000001.SZ",), date(2026,1,5), date(2026,1,6))
+        report = run_daily_update(providers=[Provider("p", [make_bar()])], request=extended,
             market_store=self.market, run_store=self.runs, expected_sessions=["2026-01-05", "2026-01-06"],
             now=self.now, max_attempts=1)
         self.assertEqual(report.status, "failed")
@@ -63,7 +96,12 @@ class DailyUpdateTests(unittest.TestCase):
         self.assertEqual(report.attempts, 1)
         self.assertIn("来源与供应商", report.error)
     def test_running_duplicate_is_rejected(self):
-        self.runs.start("2026-01-05:2026-01-05:2026-01-05:raw:", "manual")
+        run_key = build_daily_update_run_key(
+            as_of=date(2026,1,5), request=self.request,
+            providers=[Provider("p", [make_bar()])],
+            expected_sessions=["2026-01-05"], market_store=self.market,
+        )
+        self.runs.start(run_key, "manual")
         with self.assertRaisesRegex(RuntimeError, "仍在运行"):
             self.run_task([Provider("p", [make_bar()])])
     def test_failed_run_is_not_silently_retried(self):
