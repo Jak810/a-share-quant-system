@@ -66,6 +66,8 @@ def allocate_capital(
     policy: RiskPolicySnapshot | None = None,
     max_sector_exposure: float | None = None,
     high_correlation_threshold: float = 0.80,
+    estimated_fee_rate: float = 0.0003,
+    slippage_rate: float = 0.001,
 ) -> AllocationPlan:
     """按评分从高到低分配，逐项执行现金、总敞口、单股和单笔止损风险约束。
 
@@ -85,6 +87,11 @@ def allocate_capital(
         raise ValueError("行业敞口上限必须在(0, 1]范围内")
     if not _finite_number(high_correlation_threshold) or not 0 <= float(high_correlation_threshold) <= 1:
         raise ValueError("相关性阈值必须在[0, 1]范围内")
+    for name, value in (("estimated_fee_rate", estimated_fee_rate), ("slippage_rate", slippage_rate)):
+        if not _finite_number(value) or not 0 <= float(value) <= 0.1:
+            raise ValueError(f"{name}必须为[0, 0.1]范围内的有限比例")
+    estimated_fee_rate = float(estimated_fee_rate)
+    slippage_rate = float(slippage_rate)
     if max_sector_exposure is not None:
         max_sector_exposure = float(max_sector_exposure)
     high_correlation_threshold = float(high_correlation_threshold)
@@ -193,7 +200,11 @@ def allocate_capital(
         if not isfinite(risk_budget):
             rejected.append(f"{c.code}：风险预算计算结果无效")
             continue
-        per_share_risk = c.entry_price - c.stop_price
+        # Match CentralRiskRevaluationService: size against stop loss plus
+        # estimated fees and slippage, so admission cannot reject a full-sized
+        # allocation merely because execution costs push it above the risk cap.
+        per_share_risk = (c.entry_price - c.stop_price
+                          + c.entry_price * (estimated_fee_rate + slippage_rate))
         shares_by_risk_raw = risk_budget / per_share_risk
         if not isfinite(shares_by_risk_raw):
             rejected.append(f"{c.code}：风险预算对应股数无效")
