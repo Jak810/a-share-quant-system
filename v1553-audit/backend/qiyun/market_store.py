@@ -179,7 +179,16 @@ class SQLiteMarketStore:
                 if key in seen:
                     raise ValueError("同一证券时间存在多个数据来源，请明确指定source")
                 seen.add(key)
-        return tuple(OHLCVBar(row[0], datetime.fromisoformat(row[1]), *row[2:]) for row in rows)
+        bars = []
+        for row in rows:
+            flags = row[10:13]
+            if any(type(flag) is not int or flag not in (0, 1) for flag in flags):
+                raise ValueError("本地行情库包含无效停牌/涨跌停标志")
+            bars.append(OHLCVBar(
+                row[0], datetime.fromisoformat(row[1]), *row[2:10],
+                bool(row[10]), bool(row[11]), bool(row[12]),
+            ))
+        return tuple(bars)
 
     def is_open_day(self, exchange: str, day: date, source: str) -> bool | None:
         if (exchange not in {"SSE", "SZSE", "BSE"} or type(day) is not date
