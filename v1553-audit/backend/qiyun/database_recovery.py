@@ -151,6 +151,14 @@ def restore_database(
         with temp.open("rb") as handle:
             os.fsync(handle.fileno())
         os.replace(temp, dst)
+        try:
+            dir_fd = os.open(dst.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except (AttributeError, OSError):
+            pass
         return {"destination": str(dst), "size_bytes": dst.stat().st_size,
                 "sha256": _sha256_file(dst), "check": check_database(dst)}
     except (sqlite3.DatabaseError, OSError) as exc:
