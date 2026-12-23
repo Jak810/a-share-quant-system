@@ -28,3 +28,16 @@
 - Push/PR安全验收均通过，完整后端测试 **865项通过**；Push/PR归档验证均通过。compileall、依赖一致性、pip-audit、生产wheel构建和69项wheel内容验证通过。
 - 仍需独立可信签发者、生产级追加式实验注册表和独立审计的全量实验清单生成；签名本身不能证明库存生成过程没有遗漏实验。
 - 该变更仍属研究治理，不授予任何交易执行权限；PAPER/reference，实盘开关关闭。
+
+
+## 2026-12-23 最新验收增量：签名数据来源进入研究排名/准入，实验注册表接入签名证明
+
+- 已验收源码头：`cbfe59ccba1626411b88170702b73a0f99c4c09f`。
+- `ResearchCandidate`现可携带`SignedDatasetManifest`，绑定provider、dataset、snapshot、数据SHA-256、schema SHA-256、获取时间、可用时间和签名密钥ID。
+- 排名入口和双人准入入口均重新执行独立签名验证、可信provider白名单、数据哈希一致性和as-of可用时间检查；缺失、伪造、不可信、哈希不匹配或未来数据均产生`DATASET_PROVENANCE_UNVERIFIED`阻断，不能成为eligible候选。
+- 候选族签名摘要覆盖数据来源manifest的规范化签名载荷和签名；验证结果绑定候选ID、版本、artifact摘要和manifest摘要，防止相同数据哈希的其他候选复用来源证明。
+- `attest_sealed_experiment_family`现从追加式实验登记库读取已封存库存摘要/数量，再由外部注入签名器生成签名实验族证明；拒绝未封存库存和库存数量不足。
+- 回归覆盖：有效manifest、缺失manifest、不可信provider、伪造签名、候选间证明复用、已封存库存签发和库存不足。
+- Push/PR安全验收均通过，完整后端测试 **883项通过**；Push/PR归档验证均通过。依赖一致性、pip-audit、compileall、生产wheel构建和wheel内容验证均通过。
+- **仍未关闭的生产缺口：**签名密钥/KMS或HSM和密钥生命周期、可信provider白名单的独立治理、上游数据真实性/完整性、研究runner全量实验登记集成、独立库存完整性审计。SQLite登记库仍为单机参考实现，未提供跨主机HA/fencing。
+- 本增量仍为研究治理，不授予交易执行权限；实盘开关关闭，恢复导入器禁用，PR保持Draft/Open/未合并。
