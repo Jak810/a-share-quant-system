@@ -57,6 +57,68 @@ class AppendOnlyExperimentRegistryTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.registry.seal("family-a", now=NOW, minimum_experiments=2)
 
+    def test_active_run_blocks_family_seal_until_atomic_completion(self):
+        self.assertTrue(self.registry.begin_run(
+            "family-a", "active-trial", started_at=NOW,
+            context={"worker_id": "worker-a", "lease_token_sha256": H},
+        ))
+        self.assertEqual(len(self.registry.list_active_runs("family-a")), 1)
+        with self.assertRaisesRegex(PermissionError, "活跃运行"):
+            self.registry.seal("family-a", now=NOW + timedelta(minutes=1))
+        self.registry.complete_run(entry(
+            "active-trial", outcome="SUCCEEDED",
+            started_at=NOW, finished_at=NOW + timedelta(seconds=2),
+        ))
+        self.assertEqual(self.registry.list_active_runs("family-a"), ())
+        self.assertEqual(
+            [event["action"] for event in self.registry.run_events("active-trial")],
+            ["STARTED", "COMPLETED"],
+        )
+        self.assertEqual(
+            self.registry.seal("family-a", now=NOW + timedelta(minutes=2)).experiment_count,
+            1,
+        )
+
+    def test_active_run_start_is_idempotent_and_conflicts_are_rejected(self):
+        self.assertTrue(self.registry.begin_run(
+            "family-a", "active-trial", started_at=NOW, context={"worker": "a"},
+        ))
+        self.assertFalse(self.registry.begin_run(
+            "family-a", "active-trial", started_at=NOW, context={"worker": "a"},
+        ))
+        with self.assertRaises(PermissionError):
+            self.registry.begin_run(
+                "family-a", "active-trial", started_at=NOW, context={"worker": "b"},
+            )
+
+    def test_active_run_can_only_be_cancelled_after_external_exit_confirmation(self):
+        self.registry.begin_run(
+            "family-a", "orphan-trial", started_at=NOW,
+            context={"worker_id": "worker-orphan"},
+        )
+        with self.assertRaisesRegex(PermissionError, "外部权威确认"):
+            self.registry.cancel_run(
+                "orphan-trial", family_id="family-a",
+                confirmed_not_running=False,
+            )
+        self.assertTrue(self.registry.cancel_run(
+            "orphan-trial", family_id="family-a",
+            confirmed_not_running=True,
+        ))
+        self.assertEqual(self.registry.list_active_runs(), ())
+        self.assertEqual(
+            self.registry.run_events("orphan-trial")[-1]["action"],
+            "CANCELLED_BEFORE_START",
+        )
+
+    def test_sealed_family_rejects_new_active_run(self):
+        self.registry.register(entry())
+        self.registry.seal("family-a", now=NOW)
+        with self.assertRaisesRegex(PermissionError, "已封存"):
+            self.registry.begin_run(
+                "family-a", "after-seal", started_at=NOW + timedelta(minutes=1),
+            )
+
     def test_rejects_naive_or_invalid_records(self):
         with self.assertRaises(ValueError):
             entry(started_at=datetime(2026, 12, 23))
