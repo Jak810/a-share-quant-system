@@ -377,4 +377,47 @@ class ReconciliationTests(unittest.TestCase):
             self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=signature)
         self.assertTrue(self.engine.is_locked("acct"))
 
+
+    def test_local_ledger_fingerprint_is_deterministic_and_account_scoped(self):
+        with sqlite3.connect(self.db) as db:
+            state_a, digest_a = self.engine._local_ledger_snapshot(db, "acct")
+            state_a2, digest_a2 = self.engine._local_ledger_snapshot(db, "acct")
+            self.assertEqual(digest_a, digest_a2)
+            self.assertEqual(state_a, state_a2)
+            self.unified.accounting.open_account("other-acct", "5000")
+            state_b, digest_b = self.engine._local_ledger_snapshot(db, "other-acct")
+            self.assertNotEqual(digest_a, digest_b)
+
+    def test_ledger_change_after_pass_blocks_unlock_request(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        result = self.engine.reconcile(account_id="acct")
+        self.assertEqual(result.status, "PASS")
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE accounting_accounts SET cash='89999' WHERE account_id='acct'")
+        with self.assertRaisesRegex(ValueError, "本地账本已变化"):
+            self.engine.request_unlock(account_id="acct")
+        self.assertTrue(self.engine.is_locked("acct"))
+
+    def test_ledger_change_between_two_approvals_blocks_final_unlock(self):
+        self.engine.lock_account("acct", "prior mismatch")
+        self.complete_reports()
+        self.assertEqual(self.engine.reconcile(account_id="acct").status, "PASS")
+        request_id = self.engine.request_unlock(account_id="acct")
+        digest = self._request_ledger_hash(request_id)
+        msg = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                           report_hashes=self._request_hashes(request_id),
+                                           local_ledger_sha256=digest, approver_id="risk-a")
+        sig = self.approval_verifier.sign(approver_id="risk-a", message=msg)
+        self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=sig))
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE accounting_lots SET quantity=101 WHERE lot_id='lot-1'")
+        msg = self.engine.approval_message(request_id=request_id, account_id="acct",
+                                           report_hashes=self._request_hashes(request_id),
+                                           local_ledger_sha256=digest, approver_id="risk-b")
+        sig = self.approval_verifier.sign(approver_id="risk-b", message=msg)
+        with self.assertRaisesRegex(ValueError, "证据已变化"):
+            self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=sig)
+        self.assertTrue(self.engine.is_locked("acct"))
+
 if __name__ == "__main__": unittest.main()
