@@ -59,7 +59,7 @@ class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
             probability_of_backtest_overfitting(rows, partitions=18)
 
     def test_rejects_excessive_candidate_workload(self):
-        rows = self._matrix(count=100, periods=1000)
+        rows = self._matrix(count=200, periods=1000)
         with self.assertRaisesRegex(ValueError, "工作量上限"):
             probability_of_backtest_overfitting(rows, partitions=8)
 
