@@ -471,6 +471,44 @@ class ReconciliationEngine:
             approvers = db.execute("SELECT approver_id FROM unlock_approvals WHERE request_id=?", (request_id,)).fetchall()
             if len({r["approver_id"] for r in approvers}) < 2:
                 db.commit(); return False
+            # Revalidate every stored human approval against current identity/key
+            # trust at the final decision point. A first approver's key or role
+            # may have been revoked while the second approval was pending.
+            approval_rows = db.execute(
+                "SELECT approver_id,signature FROM unlock_approvals WHERE request_id=? ORDER BY approver_id",
+                (request_id,),
+            ).fetchall()
+            approvals_trusted_now = True
+            for approval in approval_rows:
+                approval_message = self.approval_message(
+                    request_id=request_id, account_id=request["account_id"],
+                    report_hashes=request["report_hashes"],
+                    local_ledger_sha256=request["local_ledger_sha256"],
+                    approver_id=approval["approver_id"],
+                )
+                try:
+                    trusted_approval = self.approval_verifier.verify(
+                        approver_id=approval["approver_id"],
+                        message=approval_message,
+                        signature=approval["signature"],
+                    )
+                except Exception:
+                    trusted_approval = False
+                if trusted_approval is not True:
+                    approvals_trusted_now = False
+                    break
+            if not approvals_trusted_now:
+                db.execute(
+                    "UPDATE unlock_requests SET status='REJECTED',completed_at=CURRENT_TIMESTAMP WHERE request_id=?",
+                    (request_id,),
+                )
+                db.execute(
+                    "INSERT INTO reconciliation_audit_events(account_id,request_id,event_type,actor_id,payload) VALUES(?,?, 'UNLOCK_REJECTED_APPROVER_TRUST','SYSTEM',?)",
+                    (request["account_id"], request_id,
+                     _canonical({"approvers": sorted(r["approver_id"] for r in approvers)})),
+                )
+                db.commit()
+                return False
             # Re-check latest reconciliation and report set under the same write lock.
             latest = db.execute("SELECT status,report_hashes,local_ledger_sha256 FROM reconciliation_runs WHERE account_id=? ORDER BY run_id DESC LIMIT 1", (request["account_id"],)).fetchone()
             lock = db.execute("SELECT locked FROM reconciliation_locks WHERE account_id=?", (request["account_id"],)).fetchone()
