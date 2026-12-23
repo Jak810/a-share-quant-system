@@ -249,6 +249,15 @@ class BrokerTrustTests(unittest.TestCase):
         self.assertIs(adapter.is_source_authorized("acct-1", "broker-a"), False)
 
 
+    def test_broker_adapters_reject_invalid_envelope_lifetime_policy(self):
+        registry = make_registry()
+        for adapter_type in (BrokerExecutionReportVerifier, BrokerOrderTerminalReportVerifier):
+            with self.subTest(adapter=adapter_type.__name__), self.assertRaisesRegex(
+                    ValueError, "lifetime policy"):
+                adapter_type(
+                    registry=registry, signature_backend=SignatureBackend(),
+                    environment="SANDBOX", max_envelope_lifetime_seconds=True)
+
     def test_order_terminal_adapter_binds_signed_ORDERS_envelope_and_receipt(self):
         payload = {
             "order_id": "order-55",
