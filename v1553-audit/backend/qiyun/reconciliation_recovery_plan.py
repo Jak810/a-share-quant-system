@@ -60,6 +60,7 @@ class RecoveryPlan:
     evidence_digest: str
     signed_envelope_digest: str | None
     broker_snapshot_digest: str | None
+    snapshot_receipt_digest: str | None
     authorization_digest: str | None
     authorization_scope_digest: str
     authorization_nonce_state: str
@@ -208,6 +209,7 @@ def prepare_recovery_plan(
     blockers = list(_PRODUCTION_BLOCKERS)
     evidence_refs: list[str] = []
     snapshot_digest = None
+    snapshot_receipt_digest = None
     auth_digest = None
     signed_digest = None
     preview = {}
@@ -352,16 +354,25 @@ def prepare_recovery_plan(
                     snapshot=broker_snapshot, account_id=scope.account_id
                 )
                 verified_at = _aware(getattr(receipt, "verified_at", None), "verified_at")
+                key_id = getattr(receipt, "key_id", None)
+                registry_version = getattr(receipt, "registry_version", None)
+                source_id = getattr(receipt, "source_id", None)
                 if (getattr(receipt, "snapshot_sha256", None) != snapshot_digest
-                        or getattr(receipt, "source_id", None) != scope.broker_source_id
-                        or not getattr(receipt, "key_id", None)
-                        or not isinstance(getattr(receipt, "registry_version", None), int)
-                        or isinstance(getattr(receipt, "registry_version", None), bool)
-                        or getattr(receipt, "registry_version", 0) <= 0
+                        or source_id != scope.broker_source_id
+                        or not isinstance(key_id, str) or not key_id or key_id != key_id.strip()
+                        or not isinstance(registry_version, int)
+                        or isinstance(registry_version, bool)
+                        or registry_version <= 0
                         or verified_at > now.astimezone(timezone.utc)):
                     raise PermissionError
+                receipt_material = {
+                    "snapshot_sha256": snapshot_digest, "source_id": source_id,
+                    "key_id": key_id, "registry_version": registry_version,
+                    "verified_at": verified_at.isoformat(),
+                }
+                snapshot_receipt_digest = _sha256(_canonical_json(receipt_material))
                 evidence_refs.append("broker-snapshot:" + snapshot_digest)
-                evidence_refs.append("broker-verifier-receipt:" + snapshot_digest)
+                evidence_refs.append("broker-verifier-receipt:" + snapshot_receipt_digest)
             except Exception:
                 blockers.append("券商账户快照独立验证receipt缺失、异常或绑定不匹配")
 
@@ -440,6 +451,7 @@ def prepare_recovery_plan(
         "evidence_digest": raw_digest,
         "signed_envelope_digest": signed_digest,
         "broker_snapshot_digest": snapshot_digest,
+        "snapshot_receipt_digest": snapshot_receipt_digest,
         "ledger_fingerprint": preview["current_ledger_fingerprint"],
         "ledger_impact_preview": preview,
     }
@@ -472,6 +484,7 @@ def prepare_recovery_plan(
         "evidence_digest": raw_digest,
         "signed_envelope_digest": signed_digest,
         "broker_snapshot_digest": snapshot_digest,
+        "snapshot_receipt_digest": snapshot_receipt_digest,
         "authorization_digest": auth_digest,
         "ledger_fingerprint": preview["current_ledger_fingerprint"],
         "ledger_impact_preview": preview,
@@ -486,6 +499,7 @@ def prepare_recovery_plan(
         fill_id=row_data["fill_id"], evidence_digest=str(raw_digest or ""),
         signed_envelope_digest=signed_digest,
         broker_snapshot_digest=snapshot_digest,
+        snapshot_receipt_digest=snapshot_receipt_digest,
         authorization_digest=auth_digest,
         ledger_fingerprint=preview["current_ledger_fingerprint"],
         authorization_scope_digest=authorization_scope_digest,
