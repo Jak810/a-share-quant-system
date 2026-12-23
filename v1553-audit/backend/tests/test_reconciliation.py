@@ -98,7 +98,8 @@ class ReconciliationTests(unittest.TestCase):
 
     def test_position_cash_difference_locks_account(self):
         self.complete_reports()
-        result = self.engine.reconcile(account_id="acct", paper_snapshot={"positions": {}, "cash": "90000"})
+        self.report("POSITIONS", {"positions": {}}, sequence=2)
+        result = self.engine.reconcile(account_id="acct")
         self.assertEqual(result.status, "MISMATCH")
         self.assertTrue(result.locked)
         self.assertTrue(any("positions" in x or "cash" in x for x in result.differences))
