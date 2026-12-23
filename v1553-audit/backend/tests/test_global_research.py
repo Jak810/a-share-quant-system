@@ -118,7 +118,11 @@ class GlobalResearchTests(unittest.TestCase):
         done = self.queue.run_one(worker_id='worker-a', runner=runner, now=NOW)
         self.assertEqual(done.status, 'SUCCEEDED')
         self.assertFalse(done.executable)
-        self.assertEqual([x['action'] for x in self.queue.events('job-1')], ['ENQUEUED', 'CLAIMED', 'SUCCEEDED'])
+        events = self.queue.events('job-1')
+        self.assertEqual([x['action'] for x in events], ['ENQUEUED', 'CLAIMED', 'SUCCEEDED'])
+        claimed = next(x for x in events if x['action'] == 'CLAIMED')
+        self.assertEqual(len(claimed['payload']['lease_token_sha256']), 64)
+        self.assertTrue(claimed['payload']['lease_until'])
 
     def test_runner_provenance_mismatch_fails_closed(self):
         self.queue.enqueue(job_id='job-2', candidate_id='alg-2', dataset=self.manifest(),
