@@ -272,8 +272,6 @@ class AppendOnlyExperimentRegistry:
                 "SELECT state FROM experiment_families WHERE family_id=?",
                 (family,),
             ).fetchone()[0]
-            if state != "OPEN":
-                raise PermissionError("实验族已封存，禁止追加")
             active = db.execute(
                 "SELECT family_id,started_at,context_json,active FROM experiment_active_runs WHERE experiment_id=?",
                 (eid,),
@@ -294,15 +292,18 @@ class AppendOnlyExperimentRegistry:
             if existing is not None:
                 if existing[0] != payload:
                     raise PermissionError("实验ID已登记且内容不一致")
-                if active is not None:
-                    if active["active"] == 1:
-                        db.execute(
-                            "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
-                            (eid, family, active["context_json"], finished_at),
-                        )
-                        db.execute("UPDATE experiment_active_runs SET active=0 WHERE experiment_id=?", (eid,))
+                if active is not None and active["active"] == 1:
+                    if state != "OPEN":
+                        raise PermissionError("封存实验族存在未关闭活动租约")
+                    db.execute(
+                        "INSERT INTO experiment_run_events(experiment_id,family_id,action,context_json,created_at) VALUES(?,?,'COMPLETED',?,?)",
+                        (eid, family, active["context_json"], finished_at),
+                    )
+                    db.execute("UPDATE experiment_active_runs SET active=0 WHERE experiment_id=?", (eid,))
                 db.commit()
                 return digest
+            if state != "OPEN":
+                raise PermissionError("实验族已封存，禁止追加")
             db.execute(
                 "INSERT INTO experiment_inventory VALUES(?,?,?)",
                 (family, eid, payload),
