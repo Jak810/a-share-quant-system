@@ -98,3 +98,11 @@ Mandatory runner integration, independent completeness audit, governed signing k
 Added an opt-in `run_experiment` wrapper that records a successful result before returning, records a failed outcome before re-raising an experiment exception, and rejects non-mapping results after recording failure. It stores exception type and a digest rather than raw exception text. This does not prove all existing runner/search paths use the wrapper, and abrupt process termination before completion is not yet captured as ABANDONED.
 
 Exact-head verification: push and PR security/acceptance both passed **895 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed. No known dependency vulnerabilities were reported. Mandatory runner migration, durable start-event capture, independent inventory audit, signer governance and HA/fencing remain production blockers.
+
+## Durable opt-in research-runner start capture — 2026-12-24
+
+The opt-in `ResearchExperimentRecorder.run_experiment` path now persists a `STARTED` event before invoking the research callable. Duplicate starts cannot silently execute the same experiment twice. A recovery method requires an injected process/lease authority to return the literal boolean `False` before it records an `ABANDONED` trial; age/timeout alone is not proof of process death. If the algorithm result was already committed but its family-inventory mirror failed, recovery reconstructs the mirror from the immutable algorithm record and does not rerun the experiment.
+
+Exact source head `fc3a349e9859587de3977929d1adaa361c1d941e`: push security/acceptance passed **900 backend tests**, and push archive validation passed. Compilation, dependency consistency, pip-audit and production wheel checks passed.
+
+This is not yet mandatory integration. `ResearchExperimentQueue`, existing backtest/search runners and all upstream trial paths have not been migrated. The process-state authority is caller-supplied, and the two SQLite registries are still separate stores. Cross-database atomicity, independently audited upstream completeness, signer governance and multi-host HA/fencing remain open production blockers. No strategy execution rights are created.
