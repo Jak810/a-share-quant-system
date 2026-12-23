@@ -47,3 +47,14 @@ The append-only SQLite experiment registry can now supply a sealed inventory dig
 Exact-head verification: Push and PR security/acceptance both succeeded with **883 backend tests**; Push and PR archive validation succeeded. Dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
 
 Production trust remains incomplete: independent signer/key lifecycle, provider allowlist governance, source-provider truth/completeness, research-runner integration and independent inventory-completeness audit are not established by these modules. The local SQLite registry is a single-host reference and does not establish multi-host HA/fencing. No live broker authorization or execution rights are created. PAPER/reference only; live trading remains disabled.
+
+
+## Database-level sealed inventory append protection — 2026-12-23
+
+Source head: `40ed7b2b26d58901038c2d07d6ca8687d7faccf6`.
+
+The experiment registry now rejects direct SQL inserts into a sealed family through a database trigger, in addition to API-level checks, update/delete triggers and post-seal digest verification. A regression test proves the direct insert is rejected and the sealed count remains stable.
+
+Push and PR security/acceptance both passed **884 backend tests**; Push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and wheel-content verification passed.
+
+This is local single-host SQLite tamper resistance, not a WORM service or multi-host consensus mechanism. Upstream runner completeness, external signer governance, independent audit, KMS/HSM and HA/fencing remain production blockers.
