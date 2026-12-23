@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from qiyun.unified_fill import UnifiedFillCoordinator
+from qiyun.order_lifecycle import OrderLifecycleLedger
 from qiyun.execution_evidence import ExecutionReport, execution_report_sha256
 from qiyun.models import RiskConfig
 from qiyun.risk_policy import RiskPolicySnapshot
@@ -104,6 +105,34 @@ def _multiprocess_fill_worker(database, order_id, fill_id, fees, observed_at, ex
         queue.put(("ok", result))
     except Exception as exc:
         queue.put(("error", type(exc).__name__, str(exc)))
+
+
+class AcceptTestTerminalReport:
+    def verify(self, *, source_id, account_id, message, signature):
+        return signature == "test-terminal-signature"
+
+
+def _multiprocess_terminal_report_worker(database, order_id, barrier, queue):
+    try:
+        ledger = OrderLifecycleLedger(
+            database,
+            authoritative_report_verifier=AcceptTestTerminalReport(),
+            clock=lambda: datetime.now(timezone.utc).timestamp(),
+        )
+        barrier.wait(timeout=20)
+        result = ledger.apply_authoritative_terminal_report(
+            order_id,
+            source_id="test-order-status-source",
+            source_sequence=1,
+            status="CANCELLED",
+            cumulative_filled_quantity=0,
+            as_of=datetime.now(timezone.utc).isoformat(),
+            nonce="terminal-race-nonce",
+            signature="test-terminal-signature",
+        )
+        queue.put(("terminal_ok", result.status))
+    except Exception as exc:
+        queue.put(("terminal_error", type(exc).__name__, str(exc)))
 
 
 class UnifiedFillCoordinatorTests(unittest.TestCase):
@@ -671,6 +700,77 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.post()
         self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 0)
+
+
+    def test_multiprocess_fill_racing_authoritative_cancel_never_leaves_unreconciled_books(self):
+        import multiprocessing
+        import sqlite3
+
+        observed_at = __import__("time").time()
+        ctx = multiprocessing.get_context("fork")
+        barrier = ctx.Barrier(2)
+        queue = ctx.Queue()
+        fill_process = ctx.Process(
+            target=_multiprocess_fill_worker,
+            args=(
+                self.db, self.order.order_id, "terminal-race-fill", "5",
+                observed_at, self.when.isoformat(), barrier, queue,
+            ),
+        )
+        terminal_process = ctx.Process(
+            target=_multiprocess_terminal_report_worker,
+            args=(self.db, self.order.order_id, barrier, queue),
+        )
+        fill_process.start()
+        terminal_process.start()
+        results = [queue.get(timeout=40), queue.get(timeout=40)]
+        for process in (fill_process, terminal_process):
+            process.join(timeout=40)
+            if process.is_alive():
+                process.terminate()
+                process.join()
+                self.fail("成交与权威撤单竞争进程未能退出")
+            self.assertEqual(process.exitcode, 0)
+
+        order = self.c.orders.get_order(self.order.order_id)
+        reservation = self.c.budget.get_reservation(self.res.reservation_id)
+        account = self.c.accounting.snapshot("acct")
+        with sqlite3.connect(self.db) as db:
+            lock = db.execute(
+                "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+            ).fetchone()
+            self.assertIsNotNone(lock)
+            self.assertEqual(lock[0], 1)
+            fill_rows = db.execute(
+                "SELECT COUNT(*) FROM lifecycle_fills WHERE order_id=?",
+                (self.order.order_id,),
+            ).fetchone()[0]
+            evidence_rows = db.execute(
+                "SELECT COUNT(*) FROM execution_report_evidence WHERE order_id=?",
+                (self.order.order_id,),
+            ).fetchone()[0]
+
+        self.assertIn(order.status, {"FILLED", "CANCELLED"})
+        self.assertEqual(fill_rows, evidence_rows)
+        self.assertIn(fill_rows, (0, 1))
+        self.assertEqual(reservation.remaining, Decimal("0"))
+        for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "s1")):
+            self.assertEqual(
+                self.c.budget.get_state("acct", scope, key).reserved,
+                Decimal("0"),
+            )
+        if order.status == "FILLED":
+            self.assertEqual(fill_rows, 1)
+            self.assertEqual(account.positions, {"600000.SH": 100})
+            self.assertEqual(reservation.status, "COMPLETED")
+            self.assertEqual(reservation.committed, Decimal("101.3000"))
+            self.assertTrue(any(item[0] == "terminal_error" for item in results))
+        else:
+            self.assertEqual(fill_rows, 0)
+            self.assertEqual(account.positions, {})
+            self.assertEqual(reservation.status, "CANCELLED")
+            self.assertEqual(reservation.committed, Decimal("0"))
+            self.assertTrue(any(item[0] == "terminal_ok" for item in results))
 
 
 if __name__ == '__main__':
