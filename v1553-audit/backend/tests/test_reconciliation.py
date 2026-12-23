@@ -262,7 +262,9 @@ class ReconciliationTests(unittest.TestCase):
         self.engine = ReconciliationEngine(self.db, self.verifier,
                                            approval_verifier=self.approval_verifier,
                                            max_report_age_seconds=300,
-                                           clock=lambda: now[0])
+                                           clock=lambda: now[0],
+                                           required_sources={"ORDERS": "fixture-broker", "FILLS": "fixture-broker",
+                                                             "POSITIONS": "fixture-broker", "CASH": "fixture-broker"})
         self.as_of = now[0].isoformat()
         self.engine.lock_account("acct", "prior mismatch")
         self.complete_reports()
