@@ -58,6 +58,7 @@ class UnifiedFillCoordinator:
         self.orders = OrderLifecycleLedger(self.database, timeout=timeout)
         self.accounting = PersistentPaperAccountingLedger(self.database, timeout=timeout)
         with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS unified_fill_commits(
                 fill_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
                 result_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
@@ -71,35 +72,23 @@ class UnifiedFillCoordinator:
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
                 event_type TEXT NOT NULL, reason TEXT NOT NULL, evidence_sha256 TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS risk_control_events_no_update
-                BEFORE UPDATE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS risk_control_events_no_delete
-                BEFORE DELETE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END;
-            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS risk_control_events_no_update BEFORE UPDATE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS risk_control_events_no_delete BEFORE DELETE ON risk_control_events BEGIN SELECT RAISE(ABORT,'risk control events are immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS fill_snapshot_nonces(
                 account_id TEXT NOT NULL, nonce TEXT NOT NULL, content_sha256 TEXT NOT NULL,
                 fill_id TEXT NOT NULL UNIQUE, source_id TEXT NOT NULL, observed_at REAL NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY(account_id, nonce))""")
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_update
-                BEFORE UPDATE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_delete
-                BEFORE DELETE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END;
-            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_update BEFORE UPDATE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_delete BEFORE DELETE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS fill_portfolio_risk_evidence(
                 fill_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, order_id TEXT NOT NULL,
                 snapshot_sha256 TEXT NOT NULL, portfolio_risk_sha256 TEXT NOT NULL,
                 portfolio_risk_valid INTEGER NOT NULL CHECK(portfolio_risk_valid IN (0,1)),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(fill_id) REFERENCES unified_fill_commits(fill_id))""")
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS fill_portfolio_risk_evidence_no_update
-                BEFORE UPDATE ON fill_portfolio_risk_evidence BEGIN SELECT RAISE(ABORT,'fill portfolio risk evidence is immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS fill_portfolio_risk_evidence_no_delete
-                BEFORE DELETE ON fill_portfolio_risk_evidence BEGIN SELECT RAISE(ABORT,'fill portfolio risk evidence is immutable'); END;
-            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS fill_portfolio_risk_evidence_no_update BEFORE UPDATE ON fill_portfolio_risk_evidence BEGIN SELECT RAISE(ABORT,'fill portfolio risk evidence is immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS fill_portfolio_risk_evidence_no_delete BEFORE DELETE ON fill_portfolio_risk_evidence BEGIN SELECT RAISE(ABORT,'fill portfolio risk evidence is immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS internal_audit_runs(
                 audit_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
                 status TEXT NOT NULL, differences TEXT NOT NULL,
@@ -115,30 +104,19 @@ class UnifiedFillCoordinator:
                 UNIQUE(account_id,source_id,source_sequence),
                 UNIQUE(account_id,source_id,nonce),
                 FOREIGN KEY(fill_id) REFERENCES unified_fill_commits(fill_id))""")
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_update BEFORE UPDATE ON execution_report_evidence
-                BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_delete BEFORE DELETE ON execution_report_evidence
-                BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END;
-            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_update BEFORE UPDATE ON execution_report_evidence BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_evidence_no_delete BEFORE DELETE ON execution_report_evidence BEGIN SELECT RAISE(ABORT,'execution report evidence is immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS execution_report_quarantine(
                 quarantine_id INTEGER PRIMARY KEY AUTOINCREMENT, fill_id TEXT NOT NULL,
                 account_id TEXT NOT NULL, order_id TEXT NOT NULL, source_id TEXT NOT NULL,
                 broker_execution_id TEXT NOT NULL, source_sequence INTEGER NOT NULL,
                 cumulative_filled_quantity INTEGER NOT NULL, report_sha256 TEXT NOT NULL,
                 reason TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_update BEFORE UPDATE ON execution_report_quarantine
-                BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_delete BEFORE DELETE ON execution_report_quarantine
-                BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END;
-            """)
-            db.executescript("""
-                CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_update
-                BEFORE UPDATE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END;
-                CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_delete
-                BEFORE DELETE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END;
-            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_update BEFORE UPDATE ON execution_report_quarantine BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS execution_report_quarantine_no_delete BEFORE DELETE ON execution_report_quarantine BEGIN SELECT RAISE(ABORT,'execution report quarantine is immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_update BEFORE UPDATE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS unified_fill_commits_no_delete BEFORE DELETE ON unified_fill_commits BEGIN SELECT RAISE(ABORT,'unified commits are immutable'); END""")
+            db.execute("COMMIT")
 
     @contextmanager
     def _session(self):
