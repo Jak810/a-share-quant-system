@@ -246,3 +246,13 @@ The new `sign_daily_update_snapshot` helper creates a `SignedDatasetManifest` on
 Exact source head `3c53829e9260fce9e7b1611d7778633b3acd50be`: push and PR security/acceptance passed **949 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit, compileall, production wheel build and 72-entry wheel verification passed.
 
 The signed statement is only as trustworthy as its recorded ingestion evidence, signer/verifier and provider allowlist. It does not independently prove provider truth, upstream completeness, exchange-calendar correctness or key governance.
+
+
+
+## Research queue and persisted provenance hardening — 2026-12-24
+
+At exact source head `47303db34e0aebaa2bf1ad166d5a3ce8cfca48de`, the global research queue requires a durable experiment recorder by default and refuses to claim/execute a job when it is absent. Daily-update signing verifies the exact report against its persistent run record and requires complete coverage plus dataset batch hash and timestamps. The research backtest entrypoint now rejects semantically invalid metrics and records such failures as `FAILED` trials.
+
+Push and PR security/acceptance both passed **950 backend tests**; push and PR archive validation both passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
+
+Remaining production gaps are unchanged: this is not proof every upstream runner uses the recorder; independent upstream experiment-family completeness and provider/key governance are outstanding; cross-database atomic recovery, production multi-host HA/fencing, authenticated production market-data provider/calendar and broker sandbox/deployment remain unverified. PR remains Draft/Open/unmerged; no live-trading authority is enabled.
