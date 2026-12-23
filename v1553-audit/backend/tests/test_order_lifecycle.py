@@ -60,3 +60,25 @@ class OrderLifecycleTests(unittest.TestCase):
                 orders.reconcile_unknown_cancel(order.order_id, authoritative_confirmation_id="caller-asserted")
             self.assertEqual(budget.get_reservation(r.reservation_id).status, "UNKNOWN")
             self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+
+
+    def test_unknown_order_cannot_be_acknowledged_by_legacy_paper_ack_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "shared.sqlite3"
+            budget = RiskBudgetLedger(db)
+            for scope, key, limit in (("ACCOUNT", "*", 100), ("ASSET", "STOCK", 80), ("STRATEGY", "alpha", 70)):
+                budget.configure_limit("acct", scope, key, limit)
+            reservation = reserve_uncontrolled_for_test(
+                budget, account_id="acct", asset_type="STOCK", strategy_id="alpha", amount=30,
+                idempotency_key="r-unknown-ack", policy_id="p1", policy_version="1", policy_sha256="a"*64)
+            orders = OrderLifecycleLedger(db)
+            order = create_paper_order_uncontrolled_for_test(
+                orders, reservation_id=reservation.reservation_id, client_order_id="c-unknown-ack",
+                instrument="600000.SH", side="BUY", quantity=100)
+            orders.mark_unknown(order.order_id, reason="submission outcome ambiguous")
+            with self.assertRaises(ValueError):
+                orders.acknowledge(order.order_id, acknowledgement_id="caller-asserted-ack")
+            self.assertEqual(orders.get_order(order.order_id).status, "UNKNOWN")
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).status, "UNKNOWN")
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 30)
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
