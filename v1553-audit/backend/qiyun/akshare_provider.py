@@ -11,7 +11,7 @@ from typing import Any, Callable, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from .data_ingest import OHLCVBar
-from .market_store import BarRequest
+from .market_store import BarRequest, ProviderTransportError
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -43,8 +43,8 @@ class AkShareDailyProvider:
     @staticmethod
     def _value(row: Any, key: str) -> float:
         value = row[key]
-        if value is None:
-            raise ValueError(f"行情字段{key}为空")
+        if value is None or isinstance(value, bool):
+            raise ValueError(f"行情字段{key}为空或类型无效")
         result = float(value)
         if result != result or result in (float("inf"), float("-inf")):
             raise ValueError(f"行情字段{key}不是有限数字")
@@ -64,13 +64,18 @@ class AkShareDailyProvider:
         adjust = self._adjustment(request.adjustment_basis)
         output: list[OHLCVBar] = []
         for code in request.codes:
-            frame = self._ak.stock_zh_a_hist(
-                symbol=code,
-                period="daily",
-                start_date=request.start.strftime("%Y%m%d"),
-                end_date=request.end.strftime("%Y%m%d"),
-                adjust=adjust,
-            )
+            try:
+                frame = self._ak.stock_zh_a_hist(
+                    symbol=code,
+                    period="daily",
+                    start_date=request.start.strftime("%Y%m%d"),
+                    end_date=request.end.strftime("%Y%m%d"),
+                    adjust=adjust,
+                )
+            except Exception as exc:
+                raise ProviderTransportError(
+                    "AkShare请求失败:" + type(exc).__name__
+                ) from exc
             if frame is None:
                 raise ValueError(f"供应商未返回{code}行情")
             iterrows = getattr(frame, "iterrows", None)
