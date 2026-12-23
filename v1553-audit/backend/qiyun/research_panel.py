@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
+from types import MappingProxyType
 from typing import Mapping, Sequence
 
 
@@ -61,6 +62,10 @@ class ResearchDossier:
         required = {"t_plus_one", "price_limits", "suspensions", "fees", "slippage", "liquidity", "etf_lookthrough", "account_permissions"}
         if not isinstance(self.ashare_constraints, Mapping) or set(self.ashare_constraints) != required or any(type(v) is not bool for v in self.ashare_constraints.values()):
             raise ValueError("A股适配检查必须完整覆盖所有约束且为bool")
+        # Frozen dataclasses do not freeze nested mappings. Snapshot the exact
+        # validated A-share gate set so a caller cannot mutate the dossier later.
+        object.__setattr__(self, "ashare_constraints",
+                           MappingProxyType(dict(self.ashare_constraints)))
 
 @dataclass(frozen=True)
 class ReviewOpinion:
