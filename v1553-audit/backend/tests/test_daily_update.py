@@ -51,8 +51,21 @@ class DailyUpdateTests(unittest.TestCase):
             providers=[Provider("primary"),Provider("backup")],
             expected_sessions=["2026-01-05"], market_store=self.market,
         )
+        different_calendar = build_daily_update_run_key(
+            as_of=date(2026,1,5), request=extended,
+            providers=[Provider("primary"),Provider("backup")],
+            expected_sessions=["2026-01-05","2026-01-06"], market_store=self.market,
+        )
+        different_label = build_daily_update_run_key(
+            as_of=date(2026,1,5), request=self.request,
+            providers=[Provider("primary"),Provider("backup")],
+            expected_sessions=["2026-01-05"], market_store=self.market,
+            run_label="manual-retry",
+        )
         self.assertNotEqual(first,reversed_priority)
         self.assertNotEqual(first,different_universe)
+        self.assertNotEqual(first,different_calendar)
+        self.assertNotEqual(first,different_label)
 
     def test_success_for_one_universe_does_not_skip_another_universe(self):
         first = self.run_task([Provider("p",[make_bar()])])
