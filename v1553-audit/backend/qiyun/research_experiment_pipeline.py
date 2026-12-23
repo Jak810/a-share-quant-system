@@ -14,7 +14,7 @@ import json
 import sqlite3
 from typing import Callable, Mapping
 
-from .algorithm_research import AlgorithmResearchRegistry
+from .algorithm_research import AlgorithmResearchRegistry, _time
 from .experiment_registry import (
     AppendOnlyExperimentRegistry,
     ExperimentInventoryEntry,
