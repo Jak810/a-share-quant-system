@@ -197,6 +197,42 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             (),
         )
 
+    def test_recovery_resumes_algorithm_record_after_inventory_mirror_outage(self):
+        original = self.inventory.register
+        def fail_once(entry):
+            self.inventory.register = original
+            raise OSError("temporary mirror outage")
+        self.inventory.register = fail_once
+        started = NOW - timedelta(minutes=10)
+        moments = iter((started, NOW))
+        executions = []
+        with self.assertRaises(ExperimentInventorySyncError):
+            self.recorder.run_experiment(
+                "candidate-1",
+                execute=lambda: executions.append(True) or {"sharpe": 1.3},
+                clock=lambda: next(moments), family_id="momentum",
+                experiment_id="mirror-recovery", dataset_sha256=B,
+                dataset_cutoff=NOW - timedelta(hours=1), config_sha256=C,
+                artifact_sha256=H, created_by="runner-a",
+            )
+        self.assertEqual(executions, [True])
+        self.assertEqual(
+            self.recorder.recover_abandoned(
+                now=NOW + timedelta(minutes=1),
+                minimum_age=timedelta(minutes=5),
+                is_running=lambda _: False,
+            ),
+            (),
+        )
+        self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
+        with sqlite3.connect(self.algorithm.database) as db:
+            status = db.execute(
+                "SELECT status FROM research_experiment_starts WHERE experiment_id=?",
+                ("mirror-recovery",),
+            ).fetchone()[0]
+        self.assertEqual(status, "COMPLETED")
+        self.assertEqual(executions, [True])
+
     def test_recovery_refuses_ambiguous_process_state(self):
         self.recorder.start_experiment(
             "candidate-1", family_id="momentum", experiment_id="unknown-state",
