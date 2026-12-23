@@ -1,7 +1,7 @@
 # V1.55.3 Production-Readiness Review — Transaction Safety and Trust Boundaries
 
 Review date: 2026-12-23  
-Reviewed implementation/test head: `8a310ed660c94456784922f1e0f8ce2651367910` (documentation updated in later commits)  
+Reviewed implementation/test head: `b35034756842af49f923c57caf66cbcb85ab5bcb` (documentation updated in later commits)  
 Scope: G-001/G-002/G-003/G-013/G-023/G-024 code-path review. This is an engineering gap register, not a production certification.
 
 ## Executive result
@@ -441,7 +441,7 @@ The non-broker research review path now rejects boolean-as-number inputs, non-in
 
 Research dossiers now require literal booleans for all quality gates, finite non-boolean metrics, canonical unique evidence references and bounded canonical candidate identifiers. Nested A-share constraint mappings are copied into immutable snapshots so a frozen dataclass cannot be mutated through a retained caller-owned mapping. Review rejects unvalidated dossier objects.
 
-At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed** in push and pull-request acceptance workflows; compilation, wheel build/content checks, dependency consistency and pip-audit passed with no known vulnerabilities. Archive validation passed on the push workflow.
+At source head `b35034756842af49f923c57caf66cbcb85ab5bcb`, **810 backend tests passed** in push and pull-request acceptance workflows; compilation, wheel build/content checks, dependency consistency and pip-audit passed with no known vulnerabilities. Archive validation passed on the push workflow.
 
 These are input-integrity and research-governance improvements only. They do not authenticate the underlying evidence or runner, validate statistical methodology independently, change production strategy weights, or grant execution permission. Human review and the separate two-person research admission process remain mandatory.
 
@@ -452,6 +452,17 @@ The strategy scorecard path now rejects boolean-as-number and non-integer trade 
 
 The research dossier now validates literal boolean quality gates, finite numeric metrics, unique canonical evidence references and candidate IDs. Its A-share constraint mapping is copied into an immutable view after validation, preventing mutation of nested evidence after construction. The review function rejects unvalidated objects and continues to return non-executable research status only.
 
-At source head `8a310ed660c94456784922f1e0f8ce2651367910`, **810 backend tests passed**; archive validation, compilation, production wheel build/content checks, dependency consistency and pip-audit passed in push and pull-request workflows. No known vulnerabilities were found.
+At source head `b35034756842af49f923c57caf66cbcb85ab5bcb`, **810 backend tests passed**; archive validation, compilation, production wheel build/content checks, dependency consistency and pip-audit passed in push and pull-request workflows. No known vulnerabilities were found.
 
 These checks harden research evidence handling and metric edge cases. They do not prove strategy profitability, independent data truth, or production authorization.
+
+
+## Additional numeric overflow and admission identity hardening — 2026-12-23
+
+Dataset-quality ratios and research candidate probabilities/metrics now reject oversized integers and non-finite values as explicit validation errors. Walk-forward evaluation normalizes numeric inputs and rejects compounding overflow rather than producing invalid metrics. Research admission requires finite positive timeout values and canonical bounded candidate/version/approver/nonce identifiers without padding or control characters.
+
+Seven new regression tests cover extreme numeric values, compounding overflow, timeout boundaries and approval identity normalization.
+
+Verified at source head `b35034756842af49f923c57caf66cbcb85ab5bcb`: 817 backend tests passed on both push and pull-request security/acceptance runs; archive validation passed on both push and PR; compileall, wheel build/content checks, dependency consistency and pip-audit passed with no known vulnerabilities.
+
+These are defensive input-integrity improvements only. They do not authenticate the underlying evidence, establish independent statistical validation, or satisfy production trust, broker sandbox, recovery coordinator or multi-host HA requirements.
