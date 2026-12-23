@@ -202,6 +202,24 @@ class RecoveryPlanTests(unittest.TestCase):
         plan = self.plan(broker_snapshot=encoded)
         self.assertTrue(any("快照不完整" in item for item in plan.blockers))
 
+    def test_broker_evidence_verification_is_mandatory_and_literal_true(self):
+        plan = self.plan(broker_evidence_verifier=None)
+        self.assertTrue(any("缺少独立券商原始成交" in item for item in plan.blockers))
+
+        class TruthyButNotTrue:
+            def verify(self, **kwargs):
+                return "verified"
+
+        rejected = self.plan(broker_evidence_verifier=TruthyButNotTrue())
+        self.assertTrue(any("独立签名/来源验证失败" in item for item in rejected.blockers))
+
+    def test_duplicate_broker_order_snapshot_is_blocked(self):
+        snapshot = json.loads(self.snapshot())
+        snapshot["orders"].append(dict(snapshot["orders"][0]))
+        encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+        plan = self.plan(broker_snapshot=encoded)
+        self.assertTrue(any("order missing/duplicate" in item for item in plan.blockers))
+
     def test_stale_snapshot_is_blocked(self):
         snapshot = json.loads(self.snapshot())
         snapshot["observed_at"] = "2026-12-23T09:00:00+00:00"
