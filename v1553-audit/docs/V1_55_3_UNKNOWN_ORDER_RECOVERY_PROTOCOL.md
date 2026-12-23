@@ -113,3 +113,8 @@ Not implemented:
 - distributed/multi-host transaction and crash-recovery guarantees.
 
 **Release gate:** keep this capability disabled and keep the release PR in review-only state until the missing components and the full verification suite are implemented against an actual broker protocol in an isolated sandbox. No production/live-trading claim is made by this document.
+
+
+## 10. Legacy acknowledgement API boundary
+
+`OrderLifecycleLedger.acknowledge()` is a PAPER lifecycle simulator transition from `CREATED` only. Its caller-supplied acknowledgement identifier is not broker evidence and must never be used by a production broker adapter. In particular, it cannot transition an `UNKNOWN` order; the regression test `test_unknown_order_cannot_be_acknowledged_by_legacy_paper_ack_api` asserts that UNKNOWN state and its full remaining reservation stay frozen. A production acknowledgement path requires the authenticated snapshot protocol above.
