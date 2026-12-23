@@ -692,7 +692,8 @@ class UnifiedFillCoordinator:
                       "execution_report_sha256": report_digest,
                       "execution_source_id": execution_report.source_id,
                       "broker_execution_id": execution_report.broker_execution_id,
-                      "execution_source_sequence": execution_report.source_sequence}
+                      "execution_source_sequence": execution_report.source_sequence,
+                      "cumulative_filled_quantity": execution_report.cumulative_filled_quantity}
             db.execute("INSERT INTO fill_snapshot_nonces(account_id,nonce,content_sha256,fill_id,source_id,observed_at) VALUES(?,?,?,?,?,?)",
                        (fill_snapshot.account_id, fill_snapshot.nonce, fill_snapshot.content_sha256, fill_id,
                         fill_snapshot.source_id, observed))
