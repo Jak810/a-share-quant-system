@@ -6,6 +6,7 @@ They review signed-off dossier fields and can only recommend research status.
 from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
+from numbers import Real
 from typing import Mapping, Sequence
 
 @dataclass(frozen=True)
@@ -24,11 +25,30 @@ class ResearchDossier:
     ashare_constraints: Mapping[str, bool]
 
     def __post_init__(self):
-        if not isinstance(self.candidate_id, str) or not self.candidate_id.strip(): raise ValueError("candidate_id不能为空")
-        if not self.evidence_refs or any(not isinstance(x, str) or not x.strip() for x in self.evidence_refs): raise ValueError("必须提供可追溯证据引用")
-        if not isfinite(self.out_of_sample_sharpe): raise ValueError("OOS Sharpe必须为有限数")
-        if not isfinite(self.max_drawdown) or not 0 <= self.max_drawdown <= 1: raise ValueError("max_drawdown必须在0到1之间")
-        if isinstance(self.fold_count, bool) or not isinstance(self.fold_count, int) or self.fold_count < 0: raise ValueError("fold_count无效")
+        if (not isinstance(self.candidate_id, str) or not self.candidate_id.strip()
+                or self.candidate_id != self.candidate_id.strip() or len(self.candidate_id) > 128
+                or any(ord(char) < 32 or ord(char) == 127 for char in self.candidate_id)):
+            raise ValueError("candidate_id必须为规范的非空字符串")
+        if (not isinstance(self.evidence_refs, tuple) or not self.evidence_refs
+                or any(not isinstance(x, str) or not x.strip() or x != x.strip()
+                       or len(x) > 512 or any(ord(char) < 32 or ord(char) == 127 for char in x)
+                       for x in self.evidence_refs)
+                or len(set(self.evidence_refs)) != len(self.evidence_refs)):
+            raise ValueError("必须提供互不重复且规范化的可追溯证据引用")
+        if (isinstance(self.out_of_sample_sharpe, bool)
+                or not isinstance(self.out_of_sample_sharpe, Real)
+                or not isfinite(float(self.out_of_sample_sharpe))):
+            raise ValueError("OOS Sharpe必须为有限实数且不得为布尔值")
+        if (isinstance(self.max_drawdown, bool) or not isinstance(self.max_drawdown, Real)
+                or not isfinite(float(self.max_drawdown))
+                or not 0 <= self.max_drawdown <= 1):
+            raise ValueError("max_drawdown必须为0到1之间的有限实数")
+        if isinstance(self.fold_count, bool) or not isinstance(self.fold_count, int) or self.fold_count < 0:
+            raise ValueError("fold_count无效")
+        flags = (self.dataset_point_in_time, self.survivorship_free, self.cost_stress_passed,
+                 self.no_lookahead, self.multiple_testing_controlled, self.reproducible)
+        if any(type(flag) is not bool for flag in flags):
+            raise ValueError("研究质量门槛标志必须为bool")
         required = {"t_plus_one", "price_limits", "suspensions", "fees", "slippage", "liquidity", "etf_lookthrough", "account_permissions"}
         if not isinstance(self.ashare_constraints, Mapping) or set(self.ashare_constraints) != required or any(type(v) is not bool for v in self.ashare_constraints.values()):
             raise ValueError("A股适配检查必须完整覆盖所有约束且为bool")
@@ -49,7 +69,9 @@ class PanelResult:
 
 
 def review_research_dossier(dossier: ResearchDossier) -> PanelResult:
-    refs = tuple(dict.fromkeys(dossier.evidence_refs))
+    if not isinstance(dossier, ResearchDossier):
+        raise TypeError("dossier必须为ResearchDossier")
+    refs = tuple(dossier.evidence_refs)
     findings = []
     provenance = []
     if not dossier.dataset_point_in_time: provenance.append("数据不满足点时可用性")
