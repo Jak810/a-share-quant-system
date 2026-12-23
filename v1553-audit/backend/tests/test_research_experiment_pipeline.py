@@ -116,7 +116,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             config_sha256=C, result={"candidate_id":"candidate-1","outcome":"SUCCEEDED"},
             created_by="runner-a", created_at=NOW,
         )
-        with self.assertRaisesRegex(PermissionError, "算法实验记录缺少可核验"):
+        with self.assertRaisesRegex(PermissionError, "缺少持久化STARTED事件"):
             self.recorder.verify_family_inventory_parity("momentum")
 
     def test_inventory_parity_rejects_incomplete_durable_start_event(self):
