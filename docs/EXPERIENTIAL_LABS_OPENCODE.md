@@ -10,7 +10,9 @@
 - Base URL：`https://api.experientiallabs.ai/v1`
 - Credential 环境变量：`EXPLABS_API_KEY`
 
-配置文件不含 API Key。**不要把密钥写入仓库、代码、聊天记录或截图。**
+配置文件只引用 `{env:EXPLABS_API_KEY}`，不含 API Key。**不要把密钥写入仓库、代码、聊天记录或截图。**
+
+本配置采用 OpenCode 2.x 的 `providers` 格式；官方安装命令安装当前 2.x。若环境中已有 OpenCode 1.x，需先升级到 2.x，不能直接假设配置格式兼容。
 
 ## 在 GitHub Codespaces 中启用
 
