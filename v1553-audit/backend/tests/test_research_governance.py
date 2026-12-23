@@ -179,6 +179,18 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
                     signer=lambda **payload: "signature",
                     issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
                 )
+            registry.register(ExperimentInventoryEntry(
+                family_id="family-small", experiment_id="trial-only", outcome="SUCCEEDED",
+                configuration_sha256=H1, artifact_sha256=H1, evidence_sha256=H2,
+                started_at=NOW - timedelta(minutes=2), finished_at=NOW - timedelta(minutes=1),
+            ))
+            registry.seal("family-small", now=NOW)
+            with self.assertRaises(PermissionError):
+                attest_sealed_experiment_family(
+                    registry, "family-small", [candidate("one"), candidate("two")],
+                    signer_id="signer", signer=lambda **payload: "signature",
+                    issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
+                )
 
 
 class ResearchRankingTests(unittest.TestCase):
