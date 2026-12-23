@@ -325,6 +325,34 @@ class RecoveryPlanTests(unittest.TestCase):
         self.assertTrue(any("broker positions differ" in item
                             for item in position_mismatch.blockers))
 
+    def test_broker_order_cannot_hide_additional_unreconciled_fills(self):
+        plan = self.plan(broker_snapshot=self.snapshot(
+            orders=[{
+                "order_id": "order-1", "instrument": "600000.SH",
+                "side": "BUY", "quantity": 100, "filled_quantity": 26,
+                "status": "PARTIALLY_FILLED",
+            }],
+        ))
+        self.assertTrue(any("filled quantity differs" in item for item in plan.blockers))
+
+    def test_open_orders_must_be_a_consistent_subset_of_full_orders(self):
+        plan = self.plan(broker_snapshot=self.snapshot(
+            open_orders=[{
+                "order_id": "order-not-in-snapshot", "instrument": "600000.SH",
+                "side": "BUY", "quantity": 100, "filled_quantity": 0,
+                "status": "NEW",
+            }],
+        ))
+        self.assertTrue(any("open_orders contains an order absent" in item
+                            for item in plan.blockers))
+
+    def test_snapshot_rejects_duplicate_fee_reservation_and_budget_rows(self):
+        duplicate = {"fee_id": "fee-1", "amount": "1.00"}
+        plan = self.plan(broker_snapshot=self.snapshot(
+            fees=[duplicate, duplicate],
+        ))
+        self.assertTrue(any("fees contains duplicate rows" in item for item in plan.blockers))
+
     def test_cross_ledger_orphan_accounting_fill_is_blocked(self):
         self.coordinator.accounting.open_account("acct-1", "100000.00")
         with self.coordinator._session() as db:
