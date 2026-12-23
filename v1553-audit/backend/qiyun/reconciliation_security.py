@@ -128,6 +128,69 @@ def _aware_utc(value: datetime, field: str) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def authorize_reconciliation_attempt(
+    *, envelope: ReconciliationAuthorizationEnvelope,
+    scope: ReconciliationImportScope, requested_quantity: int, now: datetime,
+    verifier: AuthorizationSignatureVerifier, nonce_store: DurableNonceStore,
+) -> str:
+    """Validate scope, authenticate signed dual control, and consume nonce once.
+
+    This authorizes only the structural recovery request at this boundary. It
+    does not perform a ledger write, release a reservation, or unlock an account.
+    """
+    if not isinstance(envelope, ReconciliationAuthorizationEnvelope):
+        raise TypeError("envelope必须为ReconciliationAuthorizationEnvelope")
+    envelope.validate_scope(scope, requested_quantity=requested_quantity, now=now)
+    digest = verify_authorization_signature(envelope=envelope, verifier=verifier)
+    if nonce_store is None or not callable(getattr(nonce_store, "consume", None)):
+        raise PermissionError("缺少持久化一次性nonce存储")
+    namespace = f"{scope.environment}:{scope.broker_source_id}:{scope.account_id}"
+    try:
+        consumed = nonce_store.consume(
+            namespace=namespace, nonce=envelope.nonce,
+            authorization_digest=digest,
+            expires_at=_parse_authorization_expiry(envelope.expires_at),
+            now=now,
+        )
+    except Exception as exc:
+        raise PermissionError("授权nonce持久化消费失败，拒绝继续") from exc
+    if consumed is not True:
+        raise PermissionError("授权nonce已消费或发生重放")
+    return digest
+
+
+def _parse_authorization_expiry(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        raise ValueError("expires_at必须为带时区ISO-8601时间") from None
+    return _aware_utc(parsed, "expires_at")
+
+
+def archive_and_verify_broker_evidence(
+    *, scope: ReconciliationImportScope, evidence: bytes,
+    archive: ImmutableEvidenceArchive,
+    verifier: BrokerExecutionEvidenceVerifier,
+) -> str:
+    """Archive byte-identical evidence, bind its digest, then verify broker trust."""
+    if not isinstance(evidence, bytes) or not evidence:
+        raise ValueError("broker execution evidence必须为非空原始字节")
+    digest = sha256(evidence).hexdigest()
+    if digest != scope.evidence_digest:
+        raise PermissionError("原始券商证据摘要与授权范围不匹配")
+    if archive is None or not callable(getattr(archive, "put", None)):
+        raise PermissionError("缺少不可变原始证据归档")
+    try:
+        archived_digest = archive.put(evidence)
+    except Exception as exc:
+        raise PermissionError("原始券商证据归档失败，拒绝继续") from exc
+    if archived_digest != digest:
+        raise PermissionError("证据归档返回摘要与原始内容不匹配")
+    return verify_broker_execution_evidence(
+        scope=scope, evidence=evidence, verifier=verifier
+    )
+
+
 class SQLiteImmutableEvidenceArchive:
     """Content-addressed immutable SQLite reference archive (single host only).
 
