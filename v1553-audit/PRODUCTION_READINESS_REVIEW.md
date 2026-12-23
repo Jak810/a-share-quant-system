@@ -249,3 +249,15 @@ but no longer trusted at the final human approval. The included HMAC verifier
 is a test fixture only; this change does not supply production broker key
 management, revocation infrastructure, independent source governance, or a
 production asymmetric-signature verifier.
+
+
+## Additional G-013/G-024 review — execution-source revocation race
+
+The execution-report verifier contract now explicitly requires two checks:
+
+- An initial account/source authorization lookup rejects sources not registered for the account.
+- The cryptographic verify(report) operation must independently re-read current source trust and key status, including expiry and revocation, while verifying the signed canonical report. It must not rely on the earlier lookup result.
+
+This second check closes the application-level time-of-check/time-of-use gap where a broker source key is revoked after scope lookup but before signature verification. A regression test simulates that ordering and proves the report is rejected when verification observes the revocation.
+
+**Boundary:** this is a verifier contract plus a fail-closed regression test, not a production key registry or KMS implementation. No production asymmetric key store, atomic trust-registry service, broker adapter, certificate lifecycle, or external revocation feed has been implemented. G-013/G-024 therefore remain open and live trading remains disabled.
