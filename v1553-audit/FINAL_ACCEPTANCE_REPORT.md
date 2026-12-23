@@ -3,7 +3,7 @@
 **Report date:** 2026-12-23  
 **Repository:** `Jak810/a-share-quant-system`  
 **Review branch:** `release/v1.55.3`  
-**Acceptance-tested source head:** `c35ebb999eeeea62671f18aada7a615ee005bd37`  
+**Acceptance-tested source head:** `be437adaf249272ccbcc184c801899e952aba088`  
 **Delivery status:** PAPER/reference candidate; production release blocked.
 
 ## 1. Executive result
@@ -16,27 +16,27 @@ The reviewed code passed the consolidated GitHub Actions acceptance at the code 
 |---|---|---|
 | Atomic cash, position, budget and order posting | PASS — single-host reference | Unified fill coordinator uses one SQLite transaction; rollback, process-crash, replay, multiprocess and partial-fill tests pass. Not a distributed transaction. |
 | Dual-person approval | PASS — PAPER/research contracts | PAPER review requires independently verified human approval; research admission requires distinct research and risk approvers, signed scope, expiry and one-time nonce. Production identity/KMS is not supplied. |
-| Exception containment and reconciliation | PARTIAL | UNKNOWN, cancel/fill races and late fills are quarantined, risk re-held and account-locked. The missing-fill importer remains disabled; no operational recovery coordinator can book a quarantined fill and then safely clear the lock. |
+| Exception containment and reconciliation | PARTIAL — read-only recovery planning added | UNKNOWN, cancel/fill races and late fills are quarantined, risk re-held and account-locked. A read-only recovery planner validates retained evidence, signed-envelope bytes, independently verified broker snapshots, scope-bound approvals and nonce replay state; it cannot book fills, consume nonces, release reservations or unlock accounts. |
 | Dataset quality | PASS — evidence contract | Checks duplicate rows, missing required fields, invalid OHLCV, timestamp regressions, future-available data, security coverage, source lineage, point-in-time corporate actions and trading calendar. Evidence must be populated by a trusted ingestion/validation process. |
 | Look-ahead and survivorship controls | PASS — research gates | PIT, survivorship-free and delisted coverage are mandatory; future information and timestamp regressions block eligibility. |
 | Multiple testing and strategy ranking | PASS — research screening | Benjamini-Hochberg FDR correction over a caller-attested complete predeclared family; PBO/CSCV, nested walk-forward, embargo, out-of-sample, drawdown, sample-size and cost-stress gates. Omitting failed experiments invalidates the correction. |
 | Human research admission | PASS — research-only | Append-only admission record; two distinct signed roles; candidate/version/artifact/evidence binding; expiry and nonce replay prevention. No execution rights are granted. |
-| Consolidated tests / compile / package | PASS | 831 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
+| Consolidated tests / compile / package | PASS | 844 backend tests; compileall; archive checksum/integrity and safe extraction; production wheel build and test-helper exclusion. |
 | Dependency and security checks | PASS | `pip check` reports no broken requirements; `pip-audit --local` reports no known vulnerabilities after upgrading runner setuptools. |
 | Domestic market data | PARTIAL | AkShare daily provider and contract tests exist; optional dependency installation is included in CI. No authenticated real-time production data feed, licensing approval or production service validation is claimed. |
 | Domestic broker sandbox | NOT RUN — external prerequisite | No broker/vendor, sandbox account, credentials, API documentation, approved network route or test environment was provided. No real broker connection was attempted or claimed. |
 
 ## 3. Verified CI evidence
 
-- Push security/acceptance: [#51350639942](https://github.com/Jak810/a-share-quant-system/actions/runs/51350639942) — SUCCESS.
-- Push archive validation: [#51350639928](https://github.com/Jak810/a-share-quant-system/actions/runs/51350639928) — SUCCESS.
-- Pull-request security/acceptance: [#51350651252](https://github.com/Jak810/a-share-quant-system/actions/runs/51350651252) — SUCCESS.
-- Pull-request archive validation: [#51350651225](https://github.com/Jak810/a-share-quant-system/actions/runs/51350651225) — SUCCESS.
-- Backend tests: **830 passed**.
+- Push security/acceptance: [#51353007208](https://github.com/Jak810/a-share-quant-system/actions/runs/51353007208) — SUCCESS.
+- Push archive validation: [#51353007027](https://github.com/Jak810/a-share-quant-system/actions/runs/51353007027) — SUCCESS.
+- Pull-request security/acceptance: [#51353024996](https://github.com/Jak810/a-share-quant-system/actions/runs/51353024996) — SUCCESS.
+- Pull-request archive validation: [#51353025017](https://github.com/Jak810/a-share-quant-system/actions/runs/51353025017) — SUCCESS.
+- Backend tests: **844 passed** in both security/acceptance runs.
 - Python compilation: SUCCESS.
 - Dependency consistency: SUCCESS.
 - Dependency vulnerability scan: **No known vulnerabilities found**.
-- Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`, 67 entries; test-only helpers excluded.
+- Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`, 68 entries; test-only helpers excluded.
 
 The acceptance-tested source head above passed both push and pull-request workflows. Documentation-only follow-up commits are separately revalidated by the same CI gates.
 
@@ -163,7 +163,23 @@ A regression test mutates the accounting price after a successful fill and verif
 
 This is an internal PAPER ledger-consistency improvement, not independent broker reconciliation and not a recovery coordinator. The importer remains disabled; UNKNOWN reservations and quarantined fills remain locked.
 
-## 13. Production blockers — release must remain closed
+## 13. Read-only quarantined-fill recovery planning — 2026-12-23
+
+At source head `be437adaf249272ccbcc184c801899e952aba088`, a non-operational recovery planner was added. It opens the PAPER database in SQLite read-only/query-only mode and produces a deterministic, immutable `RecoveryPlan`; it does not modify any ledger or quarantine record.
+
+- Validates the canonical quarantined execution-report payload bytes against both stored SHA-256 values and the request scope; checks account, order, source, broker execution ID, source sequence, cumulative quantity, fill quantity, instrument, side, positive finite price, nonnegative finite fees and timezone-aware execution time.
+- Verifies the exact retained signed-envelope bytes and digest through an injected broker-evidence verifier. Requires an independently verified broker account snapshot with a receipt bound to the snapshot digest, broker source, key ID, registry version and verification time.
+- Requires full snapshot coverage of cash, positions, orders, open orders, fees, reservations and risk budgets; validates freshness, account/source identity, stream namespace/id/epoch, unique positions and matching order cumulative fills.
+- Computes a cross-ledger fingerprint spanning accounting cash/lots/fills, orders/events, risk budgets/reservations/releases, execution evidence, quarantine/resolution records and risk-control locks/events. Returns a read-only impact preview.
+- The signed dual-approval payload now includes `recovery_plan_digest`, bound to the exact quarantine evidence, signed envelope, broker snapshot/verification receipt, ledger fingerprint and impact preview. The planner inspects nonce replay state without consuming the nonce; actual consumption is reserved for a future atomic commit.
+- The plan and impact preview are immutable and always `executable=False`. No fill is booked, no UNKNOWN reservation is released, no quarantine resolution is recorded, and no reconciliation/risk lock is cleared.
+- Thirteen new regression tests cover complete synthetic evidence, missing/rejected verifiers, cross-account scope, payload tampering, incomplete/stale/duplicate snapshots, approval digest mismatch, nonce replay/non-consumption, immutability and read-only behavior.
+
+All four current-head workflows passed: push security/acceptance #51353007208, push archive validation #51353007027, PR security/acceptance #51353024996 and PR archive validation #51353025017. Both security/acceptance runs passed **844 backend tests**; compileall, dependency consistency, pip-audit (no known vulnerabilities), production wheel build/content validation (68 entries) and archive validation passed.
+
+**Boundary:** This is a planning and evidence-validation surface only. The importer remains disabled. The SQLite nonce/archive implementations are single-host reference adapters, not production KMS/HSM, authenticated identity, WORM, multi-host fencing or an atomic recovery coordinator. No real broker snapshot or production trust root was supplied or tested.
+
+## 14. Production blockers — release must remain closed
 
 1. Implement and independently review the atomic missing/late-fill recovery coordinator across orders, fills, cash, positions, lots, fees, reservations and every budget tier.
 2. Integrate broker-native signed evidence, source/account trust registry, revocation, durable nonce and stream-epoch fencing, immutable/WORM evidence storage, KMS/HSM and authenticated distinct human identities.
