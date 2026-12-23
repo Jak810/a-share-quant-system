@@ -284,7 +284,7 @@ class ReconciliationTests(unittest.TestCase):
         request_id = self.engine.request_unlock(account_id="acct")
         report_hashes = self._request_hashes(request_id)
         message = self.engine.approval_message(request_id=request_id, account_id="acct",
-                                               report_hashes=report_hashes, approver_id="risk-a")
+                                               report_hashes=report_hashes, local_ledger_sha256=self._request_ledger_hash(request_id), approver_id="risk-a")
         signature = self.approval_verifier.sign(approver_id="risk-a", message=message)
         self.assertFalse(self.engine.approve_unlock(request_id=request_id, approver_id="risk-a", signature=signature))
         now[0] += timedelta(seconds=301)
@@ -337,7 +337,7 @@ class ReconciliationTests(unittest.TestCase):
                 "INSERT INTO risk_control_locks(account_id,locked,reason) VALUES('acct',1,'new risk stop')"
             )
         message_b = self.engine.approval_message(request_id=request_id, account_id="acct",
-                                                 report_hashes=hashes, approver_id="risk-b")
+                                                 report_hashes=hashes, local_ledger_sha256=self._request_ledger_hash(request_id), approver_id="risk-b")
         signature_b = self.approval_verifier.sign(approver_id="risk-b", message=message_b)
         with self.assertRaisesRegex(ValueError, "账户锁状态异常"):
             self.engine.approve_unlock(request_id=request_id, approver_id="risk-b", signature=signature_b)
