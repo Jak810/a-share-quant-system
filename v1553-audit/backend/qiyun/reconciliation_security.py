@@ -132,6 +132,7 @@ def authorize_reconciliation_attempt(
     *, envelope: ReconciliationAuthorizationEnvelope,
     scope: ReconciliationImportScope, requested_quantity: int, now: datetime,
     verifier: AuthorizationSignatureVerifier, nonce_store: DurableNonceStore,
+    conn: sqlite3.Connection | None = None,
 ) -> str:
     """Validate scope, authenticate signed dual control, and consume nonce once.
 
@@ -146,12 +147,20 @@ def authorize_reconciliation_attempt(
         raise PermissionError("缺少持久化一次性nonce存储")
     namespace = f"{scope.environment}:{scope.broker_source_id}:{scope.account_id}"
     try:
-        consumed = nonce_store.consume(
-            namespace=namespace, nonce=envelope.nonce,
-            authorization_digest=digest,
-            expires_at=_parse_authorization_expiry(envelope.expires_at),
-            now=now,
-        )
+        nonce_args = {
+            "namespace": namespace,
+            "nonce": envelope.nonce,
+            "authorization_digest": digest,
+            "expires_at": _parse_authorization_expiry(envelope.expires_at),
+            "now": now,
+        }
+        if conn is None:
+            consumed = nonce_store.consume(**nonce_args)
+        else:
+            consume_in_transaction = getattr(nonce_store, "consume_in_transaction", None)
+            if not callable(consume_in_transaction):
+                raise PermissionError("nonce存储不支持调用方原子事务")
+            consumed = consume_in_transaction(conn, **nonce_args)
     except Exception as exc:
         raise PermissionError("授权nonce持久化消费失败，拒绝继续") from exc
     if consumed is not True:

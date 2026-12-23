@@ -274,6 +274,26 @@ class ReconciliationSecurityTests(unittest.TestCase):
                 verifier=AcceptAuthorization(), nonce_store=store,
             )
 
+    def test_authorization_composition_can_consume_nonce_in_ledger_transaction(self):
+        envelope = _envelope(signature=b"accepted-fixture", nonce="atomic-composition")
+        store = SQLiteDurableNonceStore(self.db)
+        now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        with sqlite3.connect(self.db, isolation_level=None) as db:
+            db.execute("BEGIN IMMEDIATE")
+            digest = authorize_reconciliation_attempt(
+                envelope=envelope, scope=_scope(), requested_quantity=50, now=now,
+                verifier=AcceptAuthorization(), nonce_store=store, conn=db,
+            )
+            self.assertEqual(digest, authorization_digest(envelope))
+            self.assertTrue(db.in_transaction)
+            db.rollback()
+        # Failed ledger work rolls back authorization consumption as well.
+        digest = authorize_reconciliation_attempt(
+            envelope=envelope, scope=_scope(), requested_quantity=50, now=now,
+            verifier=AcceptAuthorization(), nonce_store=store,
+        )
+        self.assertEqual(digest, authorization_digest(envelope))
+
     def test_scope_mismatch_does_not_consume_authorization_nonce(self):
         envelope = _envelope(signature=b"accepted-fixture")
         store = SQLiteDurableNonceStore(self.db)
