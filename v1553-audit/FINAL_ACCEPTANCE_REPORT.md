@@ -28,3 +28,14 @@ Verification on this exact source head:
 - Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel validation passed.
 
 Important limitation: the attestation is only as trustworthy as the independently configured signer/verifier and the process that constructs the signed inventory. No production experiment registry or independently audited global inventory source is claimed. Research ranking/admission remains research-only and does not grant execution authority. All trading/production boundaries remain unchanged.
+
+
+## 23. Admission-time family proof and ranking revalidation — 2026-12-23
+
+Source head: `4fa37be10d3ae75e9d445005b37924be48d310d8`.
+
+The two-person research-admission ledger now independently re-verifies the signed experiment-family attestation at admission time, requires the exact candidate revision to appear exactly once in the attested family, recomputes the complete family ranking using the supplied gates, and rejects any caller-provided `RankedCandidate` that differs from the recomputed result. This closes the prior gap where a caller could construct a plausible ranking dataclass and submit it without presenting the signed family proof again.
+
+At this exact head, Push and PR security/acceptance both passed **865 backend tests**; Push and PR archive validation both passed. Compileall, dependency consistency, pip-audit, production wheel build and 69-entry wheel validation passed.
+
+The signer/inventory limitations described in section 22 remain: the signed assertion still depends on a trusted independent signer and a genuinely complete inventory-generation process. No production experiment registry or independently audited global inventory is claimed.
