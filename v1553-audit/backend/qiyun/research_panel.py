@@ -9,6 +9,19 @@ from math import isfinite
 from numbers import Real
 from typing import Mapping, Sequence
 
+
+def _finite_real(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name}必须为有限实数且不得为布尔值")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name}必须为有限实数且不得为布尔值") from None
+    if not isfinite(number):
+        raise ValueError(f"{name}必须为有限实数且不得为布尔值")
+    return number
+
+
 @dataclass(frozen=True)
 class ResearchDossier:
     candidate_id: str
@@ -35,13 +48,9 @@ class ResearchDossier:
                        for x in self.evidence_refs)
                 or len(set(self.evidence_refs)) != len(self.evidence_refs)):
             raise ValueError("必须提供互不重复且规范化的可追溯证据引用")
-        if (isinstance(self.out_of_sample_sharpe, bool)
-                or not isinstance(self.out_of_sample_sharpe, Real)
-                or not isfinite(float(self.out_of_sample_sharpe))):
-            raise ValueError("OOS Sharpe必须为有限实数且不得为布尔值")
-        if (isinstance(self.max_drawdown, bool) or not isinstance(self.max_drawdown, Real)
-                or not isfinite(float(self.max_drawdown))
-                or not 0 <= self.max_drawdown <= 1):
+        _finite_real(self.out_of_sample_sharpe, "OOS Sharpe")
+        drawdown = _finite_real(self.max_drawdown, "max_drawdown")
+        if not 0 <= drawdown <= 1:
             raise ValueError("max_drawdown必须为0到1之间的有限实数")
         if isinstance(self.fold_count, bool) or not isinstance(self.fold_count, int) or self.fold_count < 0:
             raise ValueError("fold_count无效")
