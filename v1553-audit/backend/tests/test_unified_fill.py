@@ -933,6 +933,20 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "已重新冻结未占用风险预算"):
             self.post(fill_id="verified-late-fill-after-cancel")
 
+        # A second, distinct, monotonically sequenced late fill must also be
+        # quarantined without re-holding the same order reserve a second time.
+        second_report = make_execution_report(
+            self.db, account_id="acct", order_id=self.order.order_id,
+            instrument="600000.SH", side="BUY", quantity=100, price="10",
+            fees="5", executed_at=self.when, cumulative=100,
+            fill_id="verified-late-fill-after-cancel-2", sequence=2,
+        )
+        with self.assertRaisesRegex(RuntimeError, "等待独立对账"):
+            self.post(
+                fill_id="verified-late-fill-after-cancel-2",
+                execution_report=second_report,
+            )
+
         order = self.c.orders.get_order(self.order.order_id)
         reservation = self.c.budget.get_reservation(self.res.reservation_id)
         self.assertEqual(order.status, "CANCELLED")
@@ -950,6 +964,13 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             self.assertEqual(db.execute(
                 "SELECT COUNT(*) FROM execution_report_quarantine WHERE fill_id=?",
                 ("verified-late-fill-after-cancel",),
+            ).fetchone()[0], 1)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM execution_report_quarantine WHERE order_id=?",
+                (self.order.order_id,),
+            ).fetchone()[0], 2)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM budget_events WHERE event_type='LATE_FILL_QUARANTINE_RISK_REHELD'"
             ).fetchone()[0], 1)
             self.assertEqual(db.execute(
                 "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
