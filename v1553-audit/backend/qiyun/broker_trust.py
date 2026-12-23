@@ -101,6 +101,10 @@ class TrustSnapshot:
 
 
 class TrustRegistry(Protocol):
+    def is_source_authorized(self, *, account_id: str, source_id: str,
+                             environment: str, report_type: str) -> bool:
+        """Perform the preliminary account/source/environment/type scope lookup."""
+
     def snapshot(self, *, source_id: str, account_id: str, environment: str,
                  key_id: str) -> TrustSnapshot | None:
         """Return one linearizable current trust snapshot; fail on stale/unavailable state."""
