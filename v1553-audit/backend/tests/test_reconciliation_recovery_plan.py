@@ -186,7 +186,7 @@ class RecoveryPlanTests(unittest.TestCase):
         self.assertIn("authorization_nonces", first.write_set)
         self.assertIn("recovery_commit_receipts", first.write_set)
         self.assertTrue(any("WORM" in item for item in first.blockers))
-        self.assertTrue(any("multi-host" in item for item in first.blockers))
+        self.assertTrue(any("跨主机" in item for item in first.blockers))
         self.assertTrue(any("same transaction" in item for item in first.invariants))
         with self.assertRaises(PermissionError):
             first.reject_commit_attempt()
