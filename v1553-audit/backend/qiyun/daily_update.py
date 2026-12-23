@@ -6,6 +6,7 @@ Actions, etc.) may call it; importing the package never starts background work.
 from __future__ import annotations
 
 import json
+import hashlib
 import sqlite3
 import time
 import uuid
@@ -80,6 +81,54 @@ class UpdateRunStore:
                  report.error, json.dumps(asdict(report), ensure_ascii=False), report.run_key, report.run_id))
 
 
+def build_daily_update_run_key(
+    *, as_of: date, request: BarRequest, providers: Sequence[MarketDataProvider],
+    expected_sessions: Sequence[str], market_store: SQLiteMarketStore,
+    run_label: str = "",
+) -> str:
+    """Bind idempotency to the complete data-universe and provider request scope."""
+    if type(as_of) is not date or not isinstance(request, BarRequest):
+        raise ValueError("as_of和request类型无效")
+    if not isinstance(market_store, SQLiteMarketStore):
+        raise TypeError("market_store必须为SQLiteMarketStore")
+    if (not isinstance(providers, Sequence) or isinstance(providers, (str, bytes))
+            or not providers):
+        raise ValueError("至少需要一个行情供应商")
+    provider_ids = [getattr(provider, "provider_id", None) for provider in providers]
+    if any(not isinstance(pid, str) or not pid or pid != pid.strip()
+           or len(pid) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in pid)
+           for pid in provider_ids):
+        raise ValueError("供应商标识必须为规范化非空字符串")
+    if len(set(provider_ids)) != len(provider_ids):
+        raise ValueError("供应商优先级列表不得包含重复标识")
+    if (not isinstance(expected_sessions, Sequence)
+            or isinstance(expected_sessions, (str, bytes)) or not expected_sessions):
+        raise ValueError("必须提供可信交易日历中的预期交易日")
+    sessions = tuple(sorted(date.fromisoformat(item).isoformat() for item in expected_sessions))
+    if len(set(sessions)) != len(sessions):
+        raise ValueError("预期交易日不得重复")
+    if any(not request.start.isoformat() <= session <= request.end.isoformat() for session in sessions):
+        raise ValueError("预期交易日必须位于行情请求日期范围内")
+    if (not isinstance(run_label, str) or run_label != run_label.strip()
+            or len(run_label) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in run_label)):
+        raise ValueError("run_label必须为规范化字符串")
+    identity = {
+        "as_of": as_of.isoformat(),
+        "codes": sorted(request.codes),
+        "start": request.start.isoformat(),
+        "end": request.end.isoformat(),
+        "adjustment_basis": request.adjustment_basis,
+        "expected_sessions": sessions,
+        "provider_priority": provider_ids,
+        "market_store": market_store.path,
+        "run_label": run_label,
+    }
+    digest = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    return f"{as_of.isoformat()}:{digest}"
+
+
 def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarRequest,
                      market_store: SQLiteMarketStore, run_store: UpdateRunStore,
                      expected_sessions: Sequence[str], max_attempts: int = 2,
@@ -91,14 +140,31 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
     The caller supplies a trusted trading calendar and complete intended universe.
     Unknown calendar coverage is never inferred from weekdays.
     """
-    if not providers or max_attempts < 1 or retry_delay_seconds < 0 or not isinstance(run_label, str):
-        raise ValueError("供应商、重试次数或重试间隔无效")
-    if not expected_sessions:
+    if (not isinstance(request, BarRequest)
+            or not isinstance(market_store, SQLiteMarketStore)
+            or not isinstance(run_store, UpdateRunStore)
+            or isinstance(max_attempts, bool) or not isinstance(max_attempts, int)
+            or max_attempts < 1 or isinstance(retry_delay_seconds, bool)
+            or not isinstance(retry_delay_seconds, (int, float))
+            or retry_delay_seconds < 0 or not isinstance(run_label, str)):
+        raise ValueError("请求、存储、供应商、重试次数或重试间隔无效")
+    if (not isinstance(expected_sessions, Sequence)
+            or isinstance(expected_sessions, (str, bytes)) or not expected_sessions):
         raise ValueError("必须提供可信交易日历中的预期交易日")
-    for session in expected_sessions:
-        date.fromisoformat(session)
-    day = now().date().isoformat()
-    run_key = f"{day}:{request.start.isoformat()}:{request.end.isoformat()}:{request.adjustment_basis}:{run_label}"
+    sessions = tuple(sorted(date.fromisoformat(session).isoformat() for session in expected_sessions))
+    if len(set(sessions)) != len(sessions):
+        raise ValueError("预期交易日不得重复")
+    if any(not request.start.isoformat() <= session <= request.end.isoformat() for session in sessions):
+        raise ValueError("预期交易日必须位于行情请求日期范围内")
+    current = now()
+    if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError("now必须返回带时区datetime")
+    day = current.date()
+    run_key = build_daily_update_run_key(
+        as_of=day, request=request, providers=providers,
+        expected_sessions=sessions, market_store=market_store,
+        run_label=run_label,
+    )
     prior = run_store.get(run_key)
     if prior is not None:
         if prior.status == "success":
@@ -122,7 +188,7 @@ def run_daily_update(*, providers: Sequence[MarketDataProvider], request: BarReq
             inserted, unchanged = result.sync.inserted_bars, result.sync.unchanged_bars
             bars = market_store.load_bars(request.codes, request.start, request.end,
                                           source=provider_name, adjustment_basis=request.adjustment_basis)
-            coverage: CoverageReport = audit_coverage(bars, request.codes, expected_sessions, provider_name)
+            coverage: CoverageReport = audit_coverage(bars, request.codes, sessions, provider_name)
             coverage_ok = coverage.complete
             if not coverage_ok:
                 missing = len(coverage.missing)
