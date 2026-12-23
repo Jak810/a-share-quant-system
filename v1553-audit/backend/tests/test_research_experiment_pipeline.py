@@ -115,6 +115,43 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             self.record(artifact_sha256="d" * 64)
         self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
 
+    def test_completion_is_bound_to_start_payload_and_persists_context(self):
+        context = {
+            "queue_job_id": "job-context",
+            "worker_id": "worker-context",
+            "dataset_provenance_signature": "trusted-signature",
+        }
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="bound-completion",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=NOW, execution_context=context,
+        )
+        with self.assertRaisesRegex(ValueError, "config_sha256"):
+            self.recorder.record_completed(
+                "candidate-1", family_id="momentum", experiment_id="bound-completion",
+                dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+                config_sha256=B, result={"sharpe": 1.2}, outcome="SUCCEEDED",
+                artifact_sha256=H, created_by="runner-a", started_at=NOW,
+                finished_at=NOW + timedelta(minutes=1),
+            )
+        self.assertEqual(len(self.inventory.list_active_runs("momentum")), 1)
+        self.recorder.record_completed(
+            "candidate-1", family_id="momentum", experiment_id="bound-completion",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, result={"sharpe": 1.2}, outcome="SUCCEEDED",
+            artifact_sha256=H, created_by="runner-a", started_at=NOW,
+            finished_at=NOW + timedelta(minutes=1),
+        )
+        with sqlite3.connect(self.algorithm.database) as db:
+            result_json = db.execute(
+                "SELECT result_json FROM algorithm_experiments WHERE experiment_id=?",
+                ("bound-completion",),
+            ).fetchone()[0]
+        import json
+        self.assertEqual(json.loads(result_json)["_experiment_execution_context"], context)
+        self.assertEqual(self.inventory.list_active_runs("momentum"), ())
+
     def test_active_runner_lease_prevents_concurrent_family_seal(self):
         moments = iter((NOW, NOW + timedelta(seconds=2)))
         def execute():
