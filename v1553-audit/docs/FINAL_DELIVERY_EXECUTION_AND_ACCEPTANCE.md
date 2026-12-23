@@ -1,3 +1,32 @@
+# V1.55.3 当前工程候选复核增补（2026-12-23）
+
+本节为最新状态；下文原始五阶段报告保留其当时的历史测试数和核验结论，不应再作为当前分支测试结果。
+
+## 当前可复核证据
+
+- 工程候选代码基线：`855bbd8405b8fb4e23d0e248df78b2e5f4a3c644`。
+- Actions #287/#288：同一代码SHA，两条均SUCCESS；每条均完成647项后端测试（0失败/错误）、compileall、生产wheel构建、测试专用helpers排除检查及归档完整性校验。
+- 工程候选验收记录：`V1_55_3_ENGINEERING_CANDIDATE_ACCEPTANCE.md`。
+- 验收记录文档提交：`952ea7e4a25c`；Actions #289/#290均SUCCESS。
+- 后续新增集成边界测试及缺口登记文档更新正在当前分支持续验证；以最新PR head对应Actions完成结果为准，不把旧SHA的647项结果直接冒充新SHA结果。
+
+## 核心模块与联调边界
+
+已有代码模块覆盖数据摄入与质量、证券池/机会扫描、市场状态、策略与Walk-forward、组合风险/资金分配、预交易审查、中央预算与风险受控PAPER订单、订单生命周期、成交证据、账本、对账安全、全球算法研究、新闻事件和资源治理。
+
+但系统联调并非全部闭环：
+1. `run_integrated_review`接收上游报告并执行组合/分配/预交易审查；它不抓取真实数据、不签发订单，也不连接券商。
+2. 旧`CentralRiskService.verify_result`始终fail-closed，旧预算预留入口已关闭。不得通过放松验证恢复旧路径。
+3. PAPER订单需走`RiskControlledOrderCoordinator`与`PaperOrderAdmissionService`，绑定可信快照、风险预算和单次PAPER授权；它是单机SQLite参考实现，不是生产身份服务。
+4. G-002 reconciliation importer保持禁用；SQLite nonce/evidence archive仅为单机参考实现，不代表WORM/KMS/HSM/分布式一致性。
+5. 本轮增加MANUAL_LIVE未完整批准时必须BLOCKED、集成审查不得创建订单/券商授权的回归测试；该新增测试须由最新SHA的Actions再次确认。
+
+## 当前决策
+
+**工程候选版可进入独立工程审查；系统级端到端完成状态仍为PARTIAL。** 不得将模块齐备等同于完整联调，也不得将647项单元/模块回归通过等同于真实市场数据影子运行或生产验收。G-001至G-020及G-023/G-024的开放/外部条件以最新缺口登记册为准。
+
+---
+
 # A股量化系统五阶段总交付执行与验收报告
 
 - 基线：V1.55.3 工程归档
