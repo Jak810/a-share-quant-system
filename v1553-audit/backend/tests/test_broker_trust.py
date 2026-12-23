@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from qiyun.broker_trust import (
     TrustSnapshot, canonical_json_bytes, verify_broker_envelope,
-    BrokerExecutionReportVerifier,
+    BrokerExecutionReportVerifier, BrokerOrderTerminalReportVerifier,
 )
 from qiyun.execution_evidence import ExecutionReport, execution_report_sha256
 
@@ -242,6 +242,52 @@ class BrokerTrustTests(unittest.TestCase):
             environment="SANDBOX", clock=lambda: NOW)
         self.assertIs(adapter.is_source_authorized("acct-1", "broker-a"), False)
 
+
+    def test_order_terminal_adapter_binds_signed_ORDERS_envelope_and_receipt(self):
+        payload = {
+            "order_id": "order-55",
+            "account_id": "acct-1",
+            "source_id": "broker-a",
+            "source_sequence": 55,
+            "status": "CANCELLED",
+            "cumulative_filled_quantity": 100,
+            "order_quantity": 200,
+            "instrument": "600000.SH",
+            "side": "BUY",
+            "as_of": "2026-12-23T11:59:00+00:00",
+            "nonce": "terminal-nonce-55",
+        }
+        message = canonical_json_bytes(payload)
+        envelope = make_envelope(
+            environment="SANDBOX", broker_source_id="broker-a",
+            account_id="acct-1", report_type="ORDERS",
+            source_sequence=55, report_id="terminal-report-55",
+            as_of="2026-12-23T11:59:00+00:00", nonce="terminal-nonce-55",
+            payload=payload, payload_sha256=sha256(message).hexdigest())
+        raw = json.dumps(envelope, separators=(",", ":")).encode()
+        registry = make_registry(report_types=("ORDERS",))
+        adapter = BrokerOrderTerminalReportVerifier(
+            registry=registry, signature_backend=SignatureBackend(),
+            environment="SANDBOX", clock=lambda: NOW)
+        self.assertIs(adapter.is_source_authorized("acct-1", "broker-a"), True)
+        receipt = adapter.verify_with_receipt(
+            source_id="broker-a", account_id="acct-1", message=message,
+            signature=envelope["signature"], signed_envelope=raw,
+            order_id="order-55", source_sequence=55, status="CANCELLED",
+            cumulative_filled_quantity=100, report_id="terminal-report-55",
+            nonce="terminal-nonce-55")
+        self.assertEqual(receipt.key_id, "key-7")
+        self.assertEqual(receipt.registry_version, 9)
+        self.assertEqual(receipt.envelope_sha256, sha256(raw).hexdigest())
+        self.assertEqual(len(registry.calls), 1)
+
+        with self.assertRaisesRegex(PermissionError, "不一致"):
+            adapter.verify_with_receipt(
+                source_id="broker-a", account_id="acct-1", message=message,
+                signature=envelope["signature"], signed_envelope=raw,
+                order_id="order-55", source_sequence=55, status="REJECTED",
+                cumulative_filled_quantity=100, report_id="terminal-report-55",
+                nonce="terminal-nonce-55")
 
 if __name__ == "__main__":
     unittest.main()
