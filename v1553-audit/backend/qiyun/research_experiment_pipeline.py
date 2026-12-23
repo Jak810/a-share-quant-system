@@ -738,6 +738,7 @@ class ResearchExperimentRecorder:
                     expected_start = {
                         "candidate_id": candidate_id,
                         "family_id": family_id,
+                        "experiment_id": experiment_id,
                         "dataset_sha256": dataset_sha256,
                         "dataset_cutoff": dataset_cutoff,
                         "config_sha256": config_sha256,
@@ -748,6 +749,12 @@ class ResearchExperimentRecorder:
                         raise PermissionError("实验结果与持久化STARTED事件身份不一致")
                     if payload.get("_experiment_execution_context") != start_payload.get("execution_context", {}):
                         raise PermissionError("实验结果与持久化STARTED执行上下文不一致")
+                    started_at = datetime.fromisoformat(start_payload["started_at"])
+                    finished_at = datetime.fromisoformat(created_at)
+                    if (started_at.tzinfo is None or started_at.utcoffset() is None
+                            or finished_at.tzinfo is None or finished_at.utcoffset() is None
+                            or finished_at < started_at):
+                        raise PermissionError("实验开始/完成时间线无效")
                 evidence_sha256 = sha256(result_json.encode("utf-8")).hexdigest()
             except PermissionError:
                 raise
