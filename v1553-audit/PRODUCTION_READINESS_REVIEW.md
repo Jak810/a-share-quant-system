@@ -166,3 +166,9 @@ Before writing an experiment result, `record_completed` now loads its durable st
 Exact source head `39ccfe01c204f9747a08440c6567e86544a20be5`: push and PR security/acceptance both passed **917 backend tests**; push and PR archive validation both passed. Compileall, dependency consistency, pip-audit and production wheel checks passed.
 
 Historical/manual direct completion records without a STARTED event remain supported for compatibility, but do not gain active-run protection. Production execution must use the durable start protocol. Algorithm and inventory registries remain separate SQLite stores; cross-database atomicity, universal runner migration and independent upstream completeness are still open.
+
+## Explicit legacy completion opt-in — 2026-12-24
+
+A completed result without a durable STARTED event is now rejected by default. Only historical/manual imported records may opt in with `allow_unstarted_legacy=True`; this path intentionally has no active-run lease and must not be used for live execution.
+
+Exact source head `495b3be63afc51a2986cf7d910aa34b8671c7224`: PR security/acceptance passed **918 backend tests** and PR archive validation passed. Push archive validation passed; push security/acceptance is completing.
