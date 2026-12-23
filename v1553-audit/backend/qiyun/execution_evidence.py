@@ -99,8 +99,9 @@ def execution_report_sha256(report: ExecutionReport) -> str:
 def verify_execution_report(*, report: ExecutionReport, verifier: ExecutionReportVerifier,
                              account_id: str, order_id: str, instrument: str, side: str,
                              quantity: int, price, fees, executed_at: datetime,
-                             prior_cumulative_quantity: int = 0) -> str:
-    """Validate exact report/order/fill binding; return its canonical digest.
+                             prior_cumulative_quantity: int = 0,
+                             include_receipt: bool = False):
+    """Validate exact report/order/fill binding; optionally return its verifier receipt.
 
     The independent verifier must return the literal boolean True. This helper
     is a contract primitive, not a replacement for atomic ledger integration.
@@ -152,10 +153,16 @@ def verify_execution_report(*, report: ExecutionReport, verifier: ExecutionRepor
         raise PermissionError("成交来源身份注册表查询异常") from exc
     if source_accepted is not True:
         raise PermissionError("成交报告来源未获该账户授权")
+    receipt = None
+    receipt_verifier = getattr(verifier, "verify_with_receipt", None)
     try:
-        accepted = verifier.verify(report)
+        if callable(receipt_verifier):
+            receipt = receipt_verifier(report)
+            accepted = receipt is not None
+        else:
+            accepted = verifier.verify(report)
     except Exception as exc:
         raise PermissionError("独立成交执行报告验证异常") from exc
     if accepted is not True:
         raise PermissionError("成交执行报告来源身份/签名验证失败")
-    return digest
+    return (digest, receipt) if include_receipt else digest
