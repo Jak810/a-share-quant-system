@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from qiyun.multiple_testing import probability_of_backtest_overfitting
+from qiyun.multiple_testing import _winner_oos_rank_fraction, probability_of_backtest_overfitting
 
 
 class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
@@ -66,6 +66,20 @@ class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
     def test_rejects_overflowing_return_statistics(self):
         rows = [[1e308, -1e308] * 4 for _ in range(4)]
         with self.assertRaises(ValueError):
+            probability_of_backtest_overfitting(rows, partitions=4)
+
+    def test_tied_in_sample_winners_average_oos_ranks_without_order_bias(self):
+        # Candidates 0 and 1 tie in-sample but rank worst and best OOS.
+        # Their combined contribution must be the average rank, independent
+        # of which tied candidate appears first.
+        self.assertEqual(_winner_oos_rank_fraction([2.0, 2.0, 1.0, 0.0],
+                                                   [0.0, 3.0, 1.0, 2.0]), 0.625)
+        self.assertEqual(_winner_oos_rank_fraction([2.0, 2.0, 1.0, 0.0],
+                                                   [3.0, 0.0, 1.0, 2.0]), 0.625)
+
+    def test_rejects_mean_overflow_as_value_error(self):
+        rows = [[1e308] * 16 for _ in range(4)]
+        with self.assertRaisesRegex(ValueError, "均值统计溢出"):
             probability_of_backtest_overfitting(rows, partitions=4)
 
     def test_is_deterministic(self):
