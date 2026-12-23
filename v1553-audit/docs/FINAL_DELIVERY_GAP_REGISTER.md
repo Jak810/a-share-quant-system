@@ -190,3 +190,12 @@
 - Runner屏障有效期最长15分钟；过期、尚未生效、库存不匹配、活动任务非零或签名无效均拒绝。
 - Push/PR安全验收与归档验证均通过；后端测试**952项通过**；依赖一致性、pip-audit、compileall、生产wheel构建和72项wheel内容验证通过。
 - 剩余边界：屏障只能证明受信Runner控制器对其注册Runner库存的声明，不能独立证明所有外部/自定义Runner和搜索路径都已登记、所有实验都已上报。独立上游完整性审计、Runner控制器和签名密钥治理、跨数据库原子恢复、多主机HA/fencing、真实境内行情/交易日历和券商沙盒仍未关闭。
+
+## 2026-12-24 研究队列租约接管安全门禁
+
+- 源码提交：`2eb31ee9cfc9d189db7d3761e96a926ff4e04ef4`；测试修正提交：`10a89dd0dc7b2bd42ecd92c0931457768ce7631f`。
+- 过期`RUNNING`租约不得仅凭超时接管；必须由注入的独立Worker状态验证器针对原Worker ID与原lease token验证，且仅字面值`False`允许接管。缺失、未知或异常均fail-closed。
+- `previous_attempt_fenced`更名为`previous_attempt_commit_fenced`，只表示旧队列提交被隔离，不表示进程已被杀死。
+- 测试覆盖无权威验证器、未知状态、明确停止和旧Worker仍运行等路径。
+- 精确头`10a89dd0dc7b2bd42ecd92c0931457768ce7631f`：Push/PR安全验收均通过，后端**954项测试通过**；Push/PR归档验证均通过；依赖一致性、pip-audit、compileall、生产wheel构建及72项wheel内容验证通过。
+- 未关闭：生产环境可信Worker存活/租约fencing权威、多主机HA、跨进程终止与故障转移验证。不得宣称exactly-once或生产级多主机恢复；PR #2仍Draft/Open，实盘交易和对账恢复导入器保持关闭。
