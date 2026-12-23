@@ -46,6 +46,147 @@ class ResearchExperimentRecorder:
             raise TypeError("inventory_registry类型无效")
         self.algorithm_registry = algorithm_registry
         self.inventory_registry = inventory_registry
+        # Durable start journal lives beside the algorithm registry. A STARTED
+        # row is committed before user code executes, so process loss is visible.
+        with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS research_experiment_starts (
+                    experiment_id TEXT PRIMARY KEY,
+                    payload_json TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('STARTED','COMPLETED')),
+                    started_at TEXT NOT NULL,
+                    completed_at TEXT
+                )
+            """)
+
+    def start_experiment(
+        self, candidate_id: str, *, family_id: str, experiment_id: str,
+        dataset_sha256: str, dataset_cutoff: datetime, config_sha256: str,
+        artifact_sha256: str, created_by: str, started_at: datetime,
+    ) -> None:
+        candidate = self.algorithm_registry.get(candidate_id)
+        if candidate.family != family_id or candidate.code_sha256 != artifact_sha256:
+            raise ValueError("实验开始事件与已登记候选或代码摘要不一致")
+        if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
+            raise ValueError("started_at必须为带时区datetime")
+        # Reuse the registry's strict canonical validators before persisting.
+        from .algorithm_research import _hash, _text, _time
+        payload = {
+            "candidate_id": _text(candidate_id, "candidate_id", 128),
+            "family_id": _text(family_id, "family_id", 128),
+            "experiment_id": _text(experiment_id, "experiment_id", 128),
+            "dataset_sha256": _hash(dataset_sha256, "dataset_sha256"),
+            "dataset_cutoff": _time(dataset_cutoff, "dataset_cutoff"),
+            "config_sha256": _hash(config_sha256, "config_sha256"),
+            "artifact_sha256": _hash(artifact_sha256, "artifact_sha256"),
+            "created_by": _text(created_by, "created_by", 128),
+            "started_at": _time(started_at, "started_at"),
+        }
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute(
+                "SELECT payload_json,status FROM research_experiment_starts WHERE experiment_id=?",
+                (experiment_id,),
+            ).fetchone()
+            if prior:
+                if prior[0] != encoded:
+                    db.rollback()
+                    raise ValueError("experiment_id开始事件幂等冲突")
+                if prior[1] == "COMPLETED":
+                    db.rollback()
+                    raise ValueError("已完成的experiment_id不得重新启动")
+                db.commit()
+                return
+            db.execute(
+                "INSERT INTO research_experiment_starts(experiment_id,payload_json,status,started_at) VALUES(?,?,'STARTED',?)",
+                (experiment_id, encoded, payload["started_at"]),
+            )
+            db.commit()
+
+    def _complete_start(self, experiment_id: str, completed_at: datetime) -> None:
+        from .algorithm_research import _time
+        stamp = _time(completed_at, "completed_at")
+        with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT status FROM research_experiment_starts WHERE experiment_id=?",
+                (experiment_id,),
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                raise PermissionError("缺少持久化实验开始事件")
+            if row[0] == "COMPLETED":
+                db.commit()
+                return
+            db.execute(
+                "UPDATE research_experiment_starts SET status='COMPLETED',completed_at=? WHERE experiment_id=?",
+                (stamp, experiment_id),
+            )
+            db.commit()
+
+    def recover_abandoned(
+        self, *, now: datetime, minimum_age: object,
+        is_running: Callable[[str], bool],
+    ) -> tuple[str, ...]:
+        """Record only starts independently confirmed not running.
+
+        A timeout alone never proves process death. The caller must provide a
+        process/lease authority and return the literal False for each ID.
+        """
+        from datetime import timedelta
+        from .algorithm_research import _time
+        if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now必须为带时区datetime")
+        if not isinstance(minimum_age, timedelta) or minimum_age.total_seconds() <= 0:
+            raise ValueError("minimum_age必须为正timedelta")
+        if not callable(is_running):
+            raise TypeError("is_running必须为可调用的进程状态验证器")
+        cutoff = now.astimezone().timestamp() - minimum_age.total_seconds()
+        with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+            rows = db.execute(
+                "SELECT experiment_id,payload_json,started_at FROM research_experiment_starts WHERE status='STARTED' ORDER BY started_at,experiment_id"
+            ).fetchall()
+        recovered = []
+        for experiment_id, encoded, started_at in rows:
+            if datetime.fromisoformat(started_at).timestamp() > cutoff:
+                continue
+            running = is_running(experiment_id)
+            if running is not False:
+                continue
+            payload = json.loads(encoded)
+            # A completed algorithm row may exist if the process died between
+            # the algorithm write and the journal completion marker. Verify the
+            # mirror first; never relabel such a row as ABANDONED.
+            with sqlite3.connect(self.algorithm_registry.database, timeout=10.0) as db:
+                existing = db.execute(
+                    "SELECT 1 FROM algorithm_experiments WHERE experiment_id=?",
+                    (experiment_id,),
+                ).fetchone()
+            if existing:
+                try:
+                    self.verify_family_inventory_parity(payload["family_id"])
+                except PermissionError:
+                    continue
+                self._complete_start(experiment_id, now)
+                continue
+            finished_at = now
+            self.record_completed(
+                payload["candidate_id"], family_id=payload["family_id"],
+                experiment_id=experiment_id,
+                dataset_sha256=payload["dataset_sha256"],
+                dataset_cutoff=datetime.fromisoformat(payload["dataset_cutoff"]),
+                config_sha256=payload["config_sha256"],
+                result={"failure_type":"ProcessLost",
+                        "failure_sha256":sha256(b"confirmed process not running").hexdigest()},
+                outcome="ABANDONED", artifact_sha256=payload["artifact_sha256"],
+                created_by=payload["created_by"],
+                started_at=datetime.fromisoformat(payload["started_at"]),
+                finished_at=finished_at,
+            )
+            self._complete_start(experiment_id, finished_at)
+            recovered.append(experiment_id)
+        return tuple(recovered)
 
     def record_completed(
         self,
@@ -146,6 +287,12 @@ class ResearchExperimentRecorder:
         started_at = clock()
         if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
             raise ValueError("runner开始时间必须为带时区datetime")
+        self.start_experiment(
+            candidate_id, family_id=family_id, experiment_id=experiment_id,
+            dataset_sha256=dataset_sha256, dataset_cutoff=dataset_cutoff,
+            config_sha256=config_sha256, artifact_sha256=artifact_sha256,
+            created_by=created_by, started_at=started_at,
+        )
         try:
             result = execute()
         except Exception as exc:
@@ -165,6 +312,7 @@ class ResearchExperimentRecorder:
                 created_by=created_by, started_at=started_at,
                 finished_at=finished_at,
             )
+            self._complete_start(experiment_id, finished_at)
             raise
         finished_at = clock()
         if not isinstance(finished_at, datetime) or finished_at.tzinfo is None or finished_at.utcoffset() is None:
@@ -183,6 +331,7 @@ class ResearchExperimentRecorder:
                 created_by=created_by, started_at=started_at,
                 finished_at=finished_at,
             )
+            self._complete_start(experiment_id, finished_at)
             raise TypeError("实验执行结果必须为映射；失败结果已登记")
         self.record_completed(
             candidate_id, family_id=family_id, experiment_id=experiment_id,
@@ -192,6 +341,7 @@ class ResearchExperimentRecorder:
             created_by=created_by, started_at=started_at,
             finished_at=finished_at,
         )
+        self._complete_start(experiment_id, finished_at)
         return result
 
     def verify_family_inventory_parity(self, family_id: str) -> int:
