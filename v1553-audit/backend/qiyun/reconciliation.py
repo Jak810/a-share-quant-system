@@ -397,7 +397,7 @@ class ReconciliationEngine:
             current_hashes_json = _canonical(current_hashes)
             if (not latest or latest["status"] != "PASS" or latest["report_hashes"] != request["report_hashes"]
                     or current_hashes_json != request["report_hashes"] or not lock or not lock["locked"]
-                    or (risk_lock is not None and risk_lock["locked"]):
+                    or (risk_lock is not None and risk_lock["locked"])):
                 db.rollback(); raise ValueError("对账证据已变化或账户锁状态异常，解锁申请失效")
             if stale_or_wrong_source:
                 db.execute("UPDATE unlock_requests SET status='REJECTED',completed_at=CURRENT_TIMESTAMP WHERE request_id=?", (request_id,))
