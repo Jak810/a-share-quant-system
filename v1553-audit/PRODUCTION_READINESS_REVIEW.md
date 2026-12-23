@@ -368,3 +368,25 @@ The PAPER orchestration boundary now validates the immutable review-check tuple 
 
 GitHub Actions push run **#51339625624** and pull-request run **#51339629436** passed for commit `19100b05ad7a533916210cdb101a7faea9138faf`. The complete backend suite ran **760 tests** successfully; Python compilation, production wheel build, and wheel-content checks also passed. These checks validate the PAPER/reference package only and do not close the production broker, identity/KMS, multi-host fencing, missing-fill recovery, or live-trading release gates.
 
+
+
+## 2026-12-23 — Research quality, family-wise ranking and consolidated CI acceptance
+
+The research-only governance layer now includes an auditable dataset-quality evidence contract covering duplicate observations, missing required fields, invalid price/volume rows, timestamp regressions, future-available information, security-universe coverage, source lineage, point-in-time corporate actions and trading-calendar verification. Candidate ranking refuses missing quality evidence and blocks any failed gate.
+
+Candidate ranking applies Benjamini-Hochberg false-discovery-rate adjustment across the complete predeclared strategy family. The caller must explicitly attest that failed and abandoned experiments have not been omitted; an incomplete family is rejected. Ranking also gates on PBO/CSCV, positive out-of-sample Sharpe, drawdown, sample size, PIT/survivorship/delisted coverage, nested walk-forward, label-overlap embargo and cost stress. The result is research-only and never executable.
+
+A separate append-only research admission ledger requires two distinct authenticated approvers with the RESEARCH_APPROVER and RISK_APPROVER roles. Signatures are verified by an injected verifier; approvals bind candidate/version/artifact/evidence, time window and one-time nonce. This code is an admission contract, not a production identity provider or trust root.
+
+The new GitHub Actions security/acceptance workflow installs the optional AkShare market-data dependency, checks dependency consistency, audits installed packages with pip-audit, runs the complete backend suite, compiles Python sources and builds/checks the production wheel. The earlier scan identified vulnerable runner-provided setuptools 79.0.1; the workflow now upgrades setuptools before scanning. The corrected run found no known vulnerabilities.
+
+**Verified push acceptance at commit `dbb085e8c96c6985a8eddcb43dfa2805bfec2bfa`:**
+- Archive validation workflow #51341512499: SUCCESS.
+- Security and acceptance workflow #51341512585: SUCCESS.
+- Complete backend suite: **774 tests passed**.
+- Python compileall: SUCCESS.
+- `pip check`: no broken requirements.
+- `pip-audit --local`: no known vulnerabilities.
+- Production wheel: `qiyun_a_share_quant-1.55.3-py3-none-any.whl`; 67 entries; test-only helpers excluded.
+
+**Still not production-ready:** the quarantine/missing-fill importer remains deliberately disabled; there is no active atomic recovery coordinator to import verified late fills, resolve UNKNOWN reservations and unlock after full-account reconciliation. The current ledger transaction is single-host SQLite reference architecture, not multi-host HA. The existing AkShare adapter is a daily market-data adapter with mocked/contract tests; no authenticated real-time production feed has been validated. No named domestic broker sandbox, account, credentials, API contract or network route has been supplied, so no real broker sandbox connection or end-to-end broker test is claimed. Synthetic/PAPER tests cover atomic cash/position/budget posting, partial fills, replay, duplicate/conflicting reports, cancel races, late-fill quarantine/re-hold, crash rollback and reconciliation. Live trading remains disabled.
