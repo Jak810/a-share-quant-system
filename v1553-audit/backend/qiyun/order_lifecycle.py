@@ -293,8 +293,8 @@ class OrderLifecycleLedger:
         signature = _id(signature, "signature")
         if status not in {"CANCELLED", "REJECTED"}:
             raise ValueError("仅支持权威CANCELLED/REJECTED终态报告")
-        if isinstance(source_sequence, bool) or not isinstance(source_sequence, int) or source_sequence < 0:
-            raise ValueError("source_sequence必须为非负整数")
+        if isinstance(source_sequence, bool) or not isinstance(source_sequence, int) or source_sequence < 1:
+            raise ValueError("source_sequence必须为正整数")
         if isinstance(cumulative_filled_quantity, bool) or not isinstance(cumulative_filled_quantity, int) or cumulative_filled_quantity < 0:
             raise ValueError("cumulative_filled_quantity必须为非负整数")
         try:
