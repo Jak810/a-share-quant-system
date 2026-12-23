@@ -124,6 +124,8 @@ class RecoveryPlanTests(unittest.TestCase):
             "stream_namespace": "orders",
             "stream_id": "stream-1",
             "stream_epoch": 2,
+            "source_sequence": 7,
+            "source_lineage": ["broker-test", "broker-gateway"],
             "observed_at": "2026-12-23T10:00:00+00:00",
             "coverage": ["cash", "positions", "orders", "open_orders",
                          "fees", "reservations", "risk_budgets"],
@@ -219,6 +221,16 @@ class RecoveryPlanTests(unittest.TestCase):
         encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
         plan = self.plan(broker_snapshot=encoded)
         self.assertTrue(any("order missing/duplicate" in item for item in plan.blockers))
+
+    def test_snapshot_sequence_and_source_lineage_are_required(self):
+        stale = self.plan(broker_snapshot=self.snapshot(source_sequence=6))
+        self.assertTrue(any("source sequence" in item for item in stale.blockers))
+        missing_lineage = self.plan(broker_snapshot=self.snapshot(source_lineage=[]))
+        self.assertTrue(any("source lineage" in item for item in missing_lineage.blockers))
+        foreign_lineage = self.plan(
+            broker_snapshot=self.snapshot(source_lineage=["unrelated-source"])
+        )
+        self.assertTrue(any("source lineage" in item for item in foreign_lineage.blockers))
 
     def test_stale_snapshot_is_blocked(self):
         snapshot = json.loads(self.snapshot())
