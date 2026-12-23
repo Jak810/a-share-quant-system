@@ -605,6 +605,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
 
     def test_raw_signed_execution_envelope_is_persisted_and_audited(self):
         import hashlib
+        self.c.execution_report_verifier = AcceptTestExecutionReportWithReceipt()
         raw = b'{"exact":"broker-signed-bytes","signature":"fixture"}'
         report = make_execution_report(
             self.db, account_id="acct", order_id=self.order.order_id,
