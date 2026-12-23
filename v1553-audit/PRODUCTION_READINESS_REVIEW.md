@@ -158,3 +158,11 @@ A regression test now opens a database containing the pre-`active`-column active
 Exact source head `a332e7acc3dab33f86cd438d682a979f9787e050`: push and PR security/acceptance both passed **916 backend tests**; push and PR archive validation both passed. Compileall, dependency consistency, pip-audit and production wheel checks passed.
 
 The earlier preflight-only sealed-family guard is superseded by the same-database active-run/seal transaction for recorder-integrated trials. Cross-database atomicity and migration of every upstream runner remain unresolved.
+
+## Durable start-to-result evidence binding — 2026-12-24
+
+Before writing an experiment result, `record_completed` now loads its durable start event and checks the exact candidate/family, dataset hash and cutoff, config hash, code artifact hash, actor and start timestamp. It embeds the immutable start execution context into the recorded result evidence. The queue supplies the complete signed provider-manifest fields and per-lease identity in that context, including for FAILED and ABANDONED outcomes. Callers cannot replace the persisted context with a different mapping.
+
+Exact source head `39ccfe01c204f9747a08440c6567e86544a20be5`: push and PR security/acceptance both passed **917 backend tests**; push and PR archive validation both passed. Compileall, dependency consistency, pip-audit and production wheel checks passed.
+
+Historical/manual direct completion records without a STARTED event remain supported for compatibility, but do not gain active-run protection. Production execution must use the durable start protocol. Algorithm and inventory registries remain separate SQLite stores; cross-database atomicity, universal runner migration and independent upstream completeness are still open.
