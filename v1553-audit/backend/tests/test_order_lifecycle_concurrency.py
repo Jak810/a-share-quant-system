@@ -65,6 +65,30 @@ def _terminal_report_race_worker(database, order_id, status, barrier, queue):
         queue.put(("error", status, type(exc).__name__, str(exc)))
 
 
+def _nonce_replay_race_worker(database, order_id, source_sequence, status, barrier, queue):
+    try:
+        ledger = OrderLifecycleLedger(
+            database,
+            authoritative_report_verifier=_AcceptSyntheticReport(),
+            clock=time.time,
+        )
+        as_of = datetime.now(timezone.utc).isoformat()
+        barrier.wait(timeout=20)
+        result = ledger.apply_authoritative_terminal_report(
+            order_id,
+            source_id="synthetic-broker-feed",
+            source_sequence=source_sequence,
+            status=status,
+            cumulative_filled_quantity=0,
+            as_of=as_of,
+            nonce="synthetic-shared-replay-nonce",
+            signature="synthetic-test-signature-shared",
+        )
+        queue.put(("ok", source_sequence, status, result.status))
+    except Exception as exc:
+        queue.put(("error", source_sequence, status, type(exc).__name__, str(exc)))
+
+
 class OrderLifecycleConcurrencyTests(unittest.TestCase):
     def _prepare(self, database):
         budget = RiskBudgetLedger(database)
@@ -216,6 +240,66 @@ class OrderLifecycleConcurrencyTests(unittest.TestCase):
                     ).fetchone()[0],
                     1,
                 )
+
+
+    def test_concurrent_nonce_replay_across_distinct_sequences_locks_account(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            database = str(Path(tmp) / "terminal-report-nonce-race.sqlite3")
+            budget, orders, reservation, order = self._prepare(database)
+            ctx = multiprocessing.get_context("fork")
+            barrier = ctx.Barrier(2)
+            queue = ctx.Queue()
+            processes = [
+                ctx.Process(
+                    target=_nonce_replay_race_worker,
+                    args=(database, order.order_id, 77, "CANCELLED", barrier, queue),
+                ),
+                ctx.Process(
+                    target=_nonce_replay_race_worker,
+                    args=(database, order.order_id, 78, "REJECTED", barrier, queue),
+                ),
+            ]
+            for process in processes:
+                process.start()
+            results = [queue.get(timeout=30) for _ in processes]
+            for process in processes:
+                process.join(timeout=30)
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+                    self.fail("nonce重放竞争进程未能退出")
+                self.assertEqual(process.exitcode, 0)
+
+            self.assertEqual(sum(result[0] == "ok" for result in results), 1)
+            self.assertEqual(sum(result[0] == "error" for result in results), 1)
+            with orders._session() as db:
+                lock = db.execute(
+                    "SELECT locked,reason FROM reconciliation_locks WHERE account_id='acct-race'"
+                ).fetchone()
+                self.assertIsNotNone(lock)
+                self.assertEqual(lock["locked"], 1)
+                self.assertIn("nonce重复使用", lock["reason"])
+                self.assertEqual(
+                    db.execute("SELECT COUNT(*) FROM lifecycle_authoritative_reports").fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT COUNT(*) FROM budget_events "
+                        "WHERE event_type='AUTHORITATIVE_TERMINAL_RESERVATION_RELEASED'"
+                    ).fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    db.execute(
+                        "SELECT COUNT(*) FROM lifecycle_events "
+                        "WHERE event_type='AUTHORITATIVE_REPORT_NONCE_REPLAY'"
+                    ).fetchone()[0],
+                    1,
+                )
+            self.assertIn(orders.get_order(order.order_id).status, {"CANCELLED", "REJECTED"})
+            self.assertEqual(budget.get_reservation(reservation.reservation_id).remaining, 0)
+            self.assertEqual(budget.get_state("acct-race", "ACCOUNT", "*").reserved, 0)
 
 
 if __name__ == "__main__":
