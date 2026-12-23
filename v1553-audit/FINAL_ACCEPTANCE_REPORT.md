@@ -177,3 +177,14 @@ Source head: `fbbe9a899779f4550a236b76c213a6c1e5591d0e`.
 - Exact source-head push and PR archive validation: SUCCESS.
 
 Limitations: provider signature validity depends on the injected verifier and externally governed trusted-provider/key policy. A valid signature does not prove upstream dataset completeness or truth. Provenance enforcement is mandatory only for queue runs explicitly integrated with the recorder; legacy research-only queue runs remain available without it. Other runners/search paths are not all migrated.
+
+## 2026-12-24 — Sealed experiment-family admission guard
+
+Source head: `4d9e248375d9f9ee8e654741f52c7a96211f741e`.
+
+- `AppendOnlyExperimentRegistry.is_sealed` reports family state and revalidates the sealed inventory digest/count before trusting a SEALED state.
+- `ResearchExperimentRecorder.start_experiment` checks the family state before writing a start event or invoking the runner. New experiments are rejected after a family has been sealed.
+- Regression coverage confirms a sealed family refuses new runner execution and does not create a misleading STARTED event.
+- Exact-head PR security/acceptance: SUCCESS — **908 backend tests passed**. PR archive validation: SUCCESS. Push archive validation: SUCCESS; push security/acceptance is completing.
+
+This is a preflight guard, not an atomic cross-database seal barrier. The caller must still quiesce every runner before sealing; a race between the open-family check and a concurrent seal can cause a trial to execute but fail inventory registration. The two registries remain separate SQLite databases. No completeness or production atomicity claim is made.
