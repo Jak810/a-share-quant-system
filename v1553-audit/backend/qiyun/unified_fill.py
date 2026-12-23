@@ -175,7 +175,7 @@ class UnifiedFillCoordinator:
                 accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
                 portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
-                execution_rows = db.execute("SELECT fill_id,order_id,report_sha256,signed_envelope,broker_envelope_sha256 FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                execution_rows = db.execute("SELECT fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,nonce,executed_at,signed_envelope,broker_envelope_sha256 FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 counts = {"orders":len(orders),"reservations":len(reservations),"lifecycle_fills":len(fills),
                           "budget_fills":len(budget_fills),"accounting_fills":len(accounting_fills),
                           "unified_commits":len(commit_rows),"portfolio_risk_evidence":len(portfolio_rows),
@@ -203,7 +203,12 @@ class UnifiedFillCoordinator:
                         commit_payload = json.loads(commit["result_json"])
                     except Exception:
                         commit_payload = {}
-                    if (evidence is None or evidence["order_id"] != commit["order_id"]
+                    if (evidence is None or evidence["account_id"] != account_id
+                            or evidence["order_id"] != commit["order_id"]
+                            or evidence["source_id"] != commit_payload.get("execution_source_id")
+                            or evidence["broker_execution_id"] != commit_payload.get("broker_execution_id")
+                            or evidence["source_sequence"] != commit_payload.get("execution_source_sequence")
+                            or evidence["cumulative_filled_quantity"] != commit_payload.get("cumulative_filled_quantity")
                             or len(evidence["report_sha256"]) != 64
                             or evidence["report_sha256"] != commit_payload.get("execution_report_sha256")):
                         differences.append(f"成交执行报告证据缺失或绑定不一致:{commit['fill_id']}")
