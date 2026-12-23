@@ -133,6 +133,98 @@ class RankedCandidate:
     executable: bool = False
 
 
+
+@dataclass(frozen=True)
+class ExperimentFamilyAttestation:
+    """Externally signed claim about a complete, immutable experiment inventory.
+
+    inventory_sha256 must cover every experiment in the predeclared family,
+    including failed, abandoned and excluded runs. The injected verifier must
+    authenticate the signer and signature over canonical_payload().
+    """
+    family_id: str
+    inventory_sha256: str
+    experiment_count: int
+    candidate_set_sha256: str
+    signer_id: str
+    issued_at: datetime
+    expires_at: datetime
+    signature: str
+
+    def __post_init__(self) -> None:
+        for name in ("family_id", "signer_id", "signature"):
+            _canonical_identifier(getattr(self, name), name, limit=8192)
+        _digest(self.inventory_sha256, "inventory_sha256")
+        _digest(self.candidate_set_sha256, "candidate_set_sha256")
+        if (isinstance(self.experiment_count, bool) or not isinstance(self.experiment_count, int)
+                or self.experiment_count < 1):
+            raise ValueError("experiment_count必须为正整数")
+        for name in ("issued_at", "expires_at"):
+            value = getattr(self, name)
+            if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError(f"{name}必须为带时区时间")
+        if self.expires_at.astimezone(timezone.utc) <= self.issued_at.astimezone(timezone.utc):
+            raise ValueError("attestation有效期无效")
+
+    def canonical_payload(self) -> bytes:
+        payload = {
+            "family_id": self.family_id,
+            "inventory_sha256": self.inventory_sha256,
+            "experiment_count": self.experiment_count,
+            "candidate_set_sha256": self.candidate_set_sha256,
+            "signer_id": self.signer_id,
+            "issued_at": self.issued_at.astimezone(timezone.utc).isoformat(),
+            "expires_at": self.expires_at.astimezone(timezone.utc).isoformat(),
+        }
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def candidate_family_digest(candidates: Sequence[ResearchCandidate]) -> str:
+    """Hash the exact candidate revisions and raw p-values covered by family FDR."""
+    if not isinstance(candidates, Sequence) or isinstance(candidates, (str, bytes)) or not candidates:
+        raise ValueError("candidates必须为非空序列")
+    if any(not isinstance(item, ResearchCandidate) for item in candidates):
+        raise ValueError("候选项类型无效")
+    rows = [{
+        "candidate_id": item.candidate_id,
+        "version": item.version,
+        "artifact_sha256": item.artifact_sha256,
+        "evidence_sha256": item.evidence_sha256,
+        "p_value": item.p_value,
+    } for item in sorted(candidates, key=lambda row: row.candidate_id)]
+    return sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
+
+
+def verify_experiment_family_attestation(
+    candidates: Sequence[ResearchCandidate], attestation: ExperimentFamilyAttestation,
+    *, verifier: Callable[..., bool], now: datetime,
+) -> str:
+    """Verify signed inventory completeness and exact candidate/p-value binding."""
+    if not isinstance(attestation, ExperimentFamilyAttestation) or not callable(verifier):
+        raise PermissionError("必须提供有效的实验族完整性证明和独立验证器")
+    instant = now.astimezone(timezone.utc) if isinstance(now, datetime) and now.tzinfo else None
+    if instant is None:
+        raise ValueError("now必须为带时区时间")
+    issued = attestation.issued_at.astimezone(timezone.utc)
+    expires = attestation.expires_at.astimezone(timezone.utc)
+    if issued > instant or expires <= instant:
+        raise PermissionError("实验族完整性证明尚未生效或已过期")
+    if attestation.experiment_count < len(candidates):
+        raise PermissionError("实验清单数量少于候选数量")
+    if attestation.candidate_set_sha256 != candidate_family_digest(candidates):
+        raise PermissionError("实验族证明与当前候选版本或p值集合不匹配")
+    try:
+        accepted = verifier(signer_id=attestation.signer_id,
+                            canonical_payload=attestation.canonical_payload(),
+                            signature=attestation.signature)
+    except Exception as exc:
+        raise PermissionError("实验族签名验证异常") from exc
+    if accepted is not True:
+        raise PermissionError("实验族签名或签发者身份验证失败")
+    return attestation.inventory_sha256
+
 def rank_candidates(
     candidates: Sequence[ResearchCandidate], *,
     false_discovery_rate: float = 0.05,
