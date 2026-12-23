@@ -59,10 +59,10 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         self.record(
             experiment_id="trial-2", outcome="ABANDONED",
             dataset_cutoff=NOW - timedelta(minutes=30),
-            started_at=NOW - timedelta(minutes=3),
-            finished_at=NOW - timedelta(minutes=2),
+            started_at=NOW + timedelta(minutes=1),
+            finished_at=NOW + timedelta(minutes=2),
         )
-        self.assertEqual(self.inventory.seal("family-1", now=NOW).experiment_count, 2)
+        self.assertEqual(self.inventory.seal("family-1", now=NOW + timedelta(minutes=3)).experiment_count, 2)
 
     def test_inventory_failure_is_explicit_and_retry_is_idempotent(self):
         original = self.inventory.register
@@ -80,7 +80,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
 
     def test_conflicting_retry_cannot_overwrite_inventory(self):
         self.record()
-        with self.assertRaisesRegex(ValueError, "experiment_id幂等冲突"):
+        with self.assertRaises(ExperimentInventorySyncError):
             self.record(outcome="FAILED")
         self.assertEqual(self.inventory.seal("family-1", now=NOW).experiment_count, 1)
 
