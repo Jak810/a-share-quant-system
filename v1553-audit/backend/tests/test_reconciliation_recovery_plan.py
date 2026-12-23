@@ -372,6 +372,18 @@ class RecoveryPlanTests(unittest.TestCase):
         ))
         self.assertTrue(any("fees contains duplicate rows" in item for item in plan.blockers))
 
+    def test_tampered_account_open_event_is_blocked(self):
+        self.coordinator.accounting.open_account("acct-1", "100000.00")
+        with self.coordinator._session() as db:
+            db.execute("DROP TRIGGER accounting_events_no_update")
+            db.execute(
+                "UPDATE accounting_events SET payload=? WHERE event_type='ACCOUNT_OPENED'",
+                ('{"initial_cash":"99999.00"}',),
+            )
+        plan = self.plan()
+        self.assertTrue(any("会计开户事件与初始资金不一致" in item
+                            for item in plan.blockers))
+
     def test_cross_ledger_orphan_accounting_fill_is_blocked(self):
         self.coordinator.accounting.open_account("acct-1", "100000.00")
         with self.coordinator._session() as db:
