@@ -309,3 +309,8 @@ A dedicated BrokerOrderTerminalReportVerifier now verifies broker-signed ORDERS 
 The lifecycle coordinator performs a preliminary verification and then re-reads source authorization and verifies the signed report again after acquiring its SQLite write lock, before releasing any remaining reservation. Existing PAPER verifiers remain supported as test/legacy adapters; a signed envelope without a complete verifier receipt is rejected. Existing lifecycle databases receive additive nullable columns; historical reports remain unverified.
 
 **Boundary:** the second verification narrows the local revocation window but cannot make an external trust registry and SQLite commit one distributed atomic transaction. Production still requires a linearizable/lease-backed trust service, explicit revocation semantics, trusted time, approved asymmetric signature backend, KMS/HSM, external immutable evidence retention, broker-specific integration and independent review. No production broker access or live order authority is enabled.
+
+
+## Additional G-001/G-013 review — terminal receipt cross-audit
+
+The internal account audit now cross-checks each persisted signed terminal ORDERS report against its append-only lifecycle confirmation event. It recomputes the raw-envelope digest and compares key ID, trust-registry version and verification timestamp across the report row and the immutable event payload. A regression test alters the stored trust version after bypassing the SQLite update trigger and confirms that the account audit returns MISMATCH and locks the account. Historical unsigned PAPER terminal reports remain valid only as explicitly unverified legacy evidence with NULL receipt metadata.
