@@ -19,6 +19,26 @@ from typing import Callable, Sequence
 from .data_quality import DatasetQualityEvidence
 
 
+def _positive_timeout(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError("timeout必须为有限正数")
+    try:
+        result = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("timeout必须为有限正数") from None
+    if not math.isfinite(result) or result <= 0:
+        raise ValueError("timeout必须为有限正数")
+    return result
+
+
+def _canonical_identifier(value: object, name: str, *, limit: int = 256) -> str:
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or len(value) > limit
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{name}必须为规范化的非空字符串")
+    return value
+
+
 def _digest(value: object, name: str) -> str:
     if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
         raise ValueError(f"{name}必须为64位小写SHA-256")
@@ -74,9 +94,7 @@ class ResearchCandidate:
 
     def __post_init__(self) -> None:
         for name in ("candidate_id", "version"):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip() or len(value) > 128:
-                raise ValueError(f"{name}无效")
+            _canonical_identifier(getattr(self, name), name, limit=128)
         _digest(self.artifact_sha256, "artifact_sha256")
         _digest(self.evidence_sha256, "evidence_sha256")
         _probability(self.p_value, "p_value")
@@ -194,9 +212,7 @@ class ResearchAdmissionLedger:
     def __init__(self, database: str | Path, *, verifier: Callable[..., bool], timeout: float = 10.0):
         if not callable(verifier):
             raise ValueError("必须注入独立审批签名验证器")
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
-            raise ValueError("timeout必须为正数")
-        self.database, self.verifier, self.timeout = str(database), verifier, float(timeout)
+        self.database, self.verifier, self.timeout = str(database), verifier, _positive_timeout(timeout)
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS research_admissions(
@@ -245,10 +261,15 @@ class ResearchAdmissionLedger:
         instant = now.astimezone(timezone.utc)
         approval_rows = []
         for approval in approvals:
-            for name, value in (("approver_id", approval.approver_id), ("nonce", approval.nonce),
-                                ("signature", approval.signature)):
-                if not isinstance(value, str) or not value.strip() or len(value) > 8192:
-                    raise PermissionError(f"{name}无效")
+            for name, value, limit in (
+                ("approver_id", approval.approver_id, 256),
+                ("nonce", approval.nonce, 256),
+                ("signature", approval.signature, 8192),
+            ):
+                try:
+                    _canonical_identifier(value, name, limit=limit)
+                except ValueError as exc:
+                    raise PermissionError(f"{name}无效") from exc
             if not isinstance(approval.issued_at, datetime) or not isinstance(approval.expires_at, datetime):
                 raise PermissionError("审批时间无效")
             if approval.issued_at.tzinfo is None or approval.expires_at.tzinfo is None:
