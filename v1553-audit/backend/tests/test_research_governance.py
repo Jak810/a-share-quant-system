@@ -173,7 +173,7 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
     def test_unsealed_or_insufficient_inventory_cannot_be_attested(self):
         with tempfile.TemporaryDirectory() as directory:
             registry = AppendOnlyExperimentRegistry(Path(directory) / "experiments.sqlite3")
-            with self.assertRaises(KeyError):
+            with self.assertRaises(PermissionError):
                 attest_sealed_experiment_family(
                     registry, "missing", [candidate()], signer_id="signer",
                     signer=lambda **payload: "signature",
