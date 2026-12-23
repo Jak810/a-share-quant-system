@@ -781,5 +781,66 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             self.assertTrue(any(item[0] == "terminal_ok" for item in results))
 
 
+    def test_execution_evidence_insert_failure_rolls_back_every_ledger(self):
+        import sqlite3
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                """CREATE TRIGGER fail_execution_evidence_insert
+                   BEFORE INSERT ON execution_report_evidence
+                   BEGIN SELECT RAISE(ABORT, 'injected execution evidence failure'); END"""
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected execution evidence failure"):
+            self.post(fill_id="execution-evidence-failure")
+
+        self.assertEqual(self.c.orders.get_order(self.order.order_id).status, "ACKNOWLEDGED")
+        self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 0)
+        held = self.c.budget.get_reservation(self.res.reservation_id)
+        self.assertEqual(held.status, "OPEN")
+        self.assertEqual(held.remaining, Decimal("250"))
+        self.assertEqual(held.committed, Decimal("0"))
+        self.assertEqual(self.c.accounting.snapshot("acct").cash, Decimal("100000"))
+        self.assertEqual(self.c.accounting.snapshot("acct").positions, {})
+        with self.c._session() as db:
+            for table in (
+                "fills", "lifecycle_fills", "unified_fill_commits",
+                "execution_report_evidence", "fill_portfolio_risk_evidence",
+                "fill_snapshot_nonces",
+            ):
+                self.assertEqual(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM budget_events WHERE event_type='UNIFIED_FILL_COMMITTED'"
+            ).fetchone()[0], 0)
+
+    def test_portfolio_evidence_insert_failure_rolls_back_execution_evidence_and_books(self):
+        import sqlite3
+        with sqlite3.connect(self.db) as db:
+            db.execute(
+                """CREATE TRIGGER fail_portfolio_evidence_insert
+                   BEFORE INSERT ON fill_portfolio_risk_evidence
+                   BEGIN SELECT RAISE(ABORT, 'injected portfolio evidence failure'); END"""
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected portfolio evidence failure"):
+            self.post(fill_id="portfolio-evidence-failure")
+
+        self.assertEqual(self.c.orders.get_order(self.order.order_id).status, "ACKNOWLEDGED")
+        self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 0)
+        held = self.c.budget.get_reservation(self.res.reservation_id)
+        self.assertEqual(held.status, "OPEN")
+        self.assertEqual(held.remaining, Decimal("250"))
+        self.assertEqual(held.committed, Decimal("0"))
+        self.assertEqual(self.c.accounting.snapshot("acct").cash, Decimal("100000"))
+        self.assertEqual(self.c.accounting.snapshot("acct").positions, {})
+        with self.c._session() as db:
+            for table in (
+                "fills", "lifecycle_fills", "unified_fill_commits",
+                "execution_report_evidence", "fill_portfolio_risk_evidence",
+                "fill_snapshot_nonces",
+            ):
+                self.assertEqual(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM budget_events WHERE event_type='UNIFIED_FILL_COMMITTED'"
+            ).fetchone()[0], 0)
+
+
 if __name__ == '__main__':
     unittest.main()
