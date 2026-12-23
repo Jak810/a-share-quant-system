@@ -202,6 +202,18 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 fill_snapshot_verifier=AcceptTestSnapshot(),
                 execution_report_verifier=AcceptTestExecutionReport())
 
+    def test_unified_coordinator_rejects_sqlite_uri_and_non_path_inputs(self):
+        for value in ("file::memory:", "file:shared-memory?mode=memory&cache=shared"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "SQLite URI"):
+                UnifiedFillCoordinator(value, risk_revaluation_service=make_service(),
+                    fill_snapshot_verifier=AcceptTestSnapshot(),
+                    execution_report_verifier=AcceptTestExecutionReport())
+        for value in (None, 42, True):
+            with self.subTest(value=value), self.assertRaisesRegex(TypeError, "str或Path"):
+                UnifiedFillCoordinator(value, risk_revaluation_service=make_service(),
+                    fill_snapshot_verifier=AcceptTestSnapshot(),
+                    execution_report_verifier=AcceptTestExecutionReport())
+
     def test_unified_coordinator_canonicalizes_one_shared_database_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             supplied = Path(tmp) / "nested" / ".." / "shared.sqlite3"
