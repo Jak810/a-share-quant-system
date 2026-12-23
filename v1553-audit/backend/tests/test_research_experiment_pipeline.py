@@ -148,7 +148,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             started_at=started,
         )
         executed = []
-        moments = iter((NOW, NOW + timedelta(minutes=1)))
+        moments = iter((started, NOW))
         with self.assertRaisesRegex(RuntimeError, "禁止重复执行"):
             self.recorder.run_experiment(
                 "candidate-1", execute=lambda: executed.append(True) or {"sharpe": 1.0},
