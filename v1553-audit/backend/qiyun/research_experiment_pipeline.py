@@ -91,7 +91,12 @@ class ResearchExperimentRecorder:
             context = dict(execution_context)
         if (len(context) > 16 or any(
                 not isinstance(key, str) or not key or len(key) > 64
+                or any(ord(char) < 32 or ord(char) == 127 for char in key)
                 or not isinstance(value, (str, int, float, bool, type(None)))
+                or (isinstance(value, str) and (
+                    len(value) > 512
+                    or any(ord(char) < 32 or ord(char) == 127 for char in value)
+                ))
                 for key, value in context.items()
         )):
             raise ValueError("execution_context仅允许有限数量的标量元数据字段")
