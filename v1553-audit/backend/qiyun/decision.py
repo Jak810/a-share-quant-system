@@ -180,7 +180,7 @@ class DecisionPipeline:
             return deny("当前版本未实现自动执行授权，禁止进入自动交易阶段")
         if stage in {AuthorizationStage.PAPER, AuthorizationStage.MANUAL_LIVE} and self.risk_policy is None:
             return deny("交易候选流程缺少中央风险政策快照，拒绝使用分散默认参数")
-        if stage == AuthorizationStage.MANUAL_LIVE and not self.risk_policy.fully_approved:
+        if stage == AuthorizationStage.MANUAL_LIVE and not self.risk_policy.live_approved:
             return deny("MANUAL_LIVE缺少已批准且生效的中央风险政策快照")
         if not isinstance(stage, AuthorizationStage):
             return deny("授权阶段无效")
