@@ -861,6 +861,19 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(result['counts']['lifecycle_fills'], 1)
         self.assertEqual(result['counts']['accounting_fills'], 1)
 
+    def test_internal_audit_detects_accounting_price_fee_and_timestamp_tampering(self):
+        self.post()
+        with self.c._session() as db:
+            db.execute(
+                "UPDATE accounting_fills SET price='999.99' WHERE fill_id='f1'"
+            )
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any(
+            "成交价格/费用/执行时间" in item for item in result["differences"]
+        ))
+
     def test_internal_audit_locks_account_when_portfolio_risk_evidence_is_missing(self):
         self.post()
         with self.c._session() as db:
