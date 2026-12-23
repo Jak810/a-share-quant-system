@@ -187,7 +187,7 @@ Source head: `4d9e248375d9f9ee8e654741f52c7a96211f741e`.
 - Regression coverage confirms a sealed family refuses new runner execution and does not create a misleading STARTED event.
 - Exact-head PR security/acceptance: SUCCESS — **908 backend tests passed**. PR archive validation: SUCCESS. Push archive validation: SUCCESS; push security/acceptance is completing.
 
-This is a preflight guard, not an atomic cross-database seal barrier. The caller must still quiesce every runner before sealing; a race between the open-family check and a concurrent seal can cause a trial to execute but fail inventory registration. The two registries remain separate SQLite databases. No completeness or production atomicity claim is made.
+This preflight guard was superseded by the atomic active-run slot described in the later active-run/seal coordination section. The same inventory database now serializes begin-run and seal for recorder-integrated trials; cross-database atomicity and universal runner migration remain open.
 
 ## 2026-12-24 — Atomic active-run leases close the family-seal race
 
@@ -201,3 +201,15 @@ Exact source head: `f9f08b95e18300a4a2975ee76f661a81dd9e55f2`.
 - Exact-head PR security/acceptance: SUCCESS — **915 backend tests passed**; PR archive validation: SUCCESS. Push security/acceptance is completing; push archive validation: SUCCESS.
 
 Scope: this closes the seal race for trials that use `ResearchExperimentRecorder` and the append-only inventory database. It does not make the separate algorithm-registry and inventory SQLite commits a single cross-database transaction. A mirror failure retains the active slot and blocks sealing until recovery succeeds. Process-liveness verification remains external. Other research runners are not all migrated.
+
+## 2026-12-24 — Active-run schema migration verified
+
+Exact source head: `a332e7acc3dab33f86cd438d682a979f9787e050`.
+
+- Added a migration regression test for databases created with the earlier active-run table shape (before the `active` state column). Initialization adds the state column and installs the one-way lifecycle triggers before new runs are accepted.
+- The migrated database successfully acquires, completes and audits a run using the same STARTED/COMPLETED lifecycle.
+- Exact-head push and PR security/acceptance: SUCCESS — **916 backend tests passed**.
+- Exact-head push and PR archive validation: SUCCESS.
+- Python compileall, dependency consistency, pip-audit and production wheel build/content checks passed.
+
+Documentation correction: the earlier sealed-family preflight guard has been superseded for recorder-integrated runs by the atomic active-run slot in the inventory database. The local begin/seal race is now serialized; cross-database algorithm/inventory atomicity and universal runner migration remain open.
