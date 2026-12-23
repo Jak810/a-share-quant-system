@@ -63,7 +63,8 @@ class ResearchExperimentRecorder:
         self, candidate_id: str, *, family_id: str, experiment_id: str,
         dataset_sha256: str, dataset_cutoff: datetime, config_sha256: str,
         artifact_sha256: str, created_by: str, started_at: datetime,
-    ) -> None:
+        execution_context: Mapping | None = None,
+    ) -> bool:
         candidate = self.algorithm_registry.get(candidate_id)
         if candidate.family != family_id or candidate.code_sha256 != artifact_sha256:
             raise ValueError("实验开始事件与已登记候选或代码摘要不一致")
