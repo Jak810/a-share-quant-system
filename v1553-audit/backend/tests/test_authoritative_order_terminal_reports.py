@@ -74,6 +74,87 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
             self.assertEqual(budget.get_reservation(order.reservation_id).status, "CANCELLED")
             self.assertEqual(len(ledger.list_events(order.order_id)), 4)
 
+    def test_signed_terminal_report_receipt_is_persisted_with_report(self):
+        import hashlib
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, _, order = self._setup(tmp)
+            raw = b"paper-test-signed-ORDERS-envelope"
+
+            class ReceiptVerifier:
+                calls = 0
+
+                def is_source_authorized(self, account_id, source_id):
+                    return account_id == "acct" and source_id == "broker-primary"
+
+                def verify_with_receipt(self, **kwargs):
+                    self.calls += 1
+                    return SimpleNamespace(
+                        envelope_sha256=hashlib.sha256(raw).hexdigest(),
+                        key_id="orders-test-key",
+                        registry_version=31,
+                        verified_at=datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc),
+                    )
+
+            verifier = ReceiptVerifier()
+            reporting = OrderLifecycleLedger(
+                db, authoritative_report_verifier=verifier,
+                clock=lambda: datetime.now(timezone.utc).timestamp())
+            result = reporting.apply_authoritative_terminal_report(
+                order.order_id, source_id="broker-primary", source_sequence=1,
+                status="CANCELLED", cumulative_filled_quantity=0,
+                as_of=self.as_of, nonce="receipt-terminal-nonce",
+                signature="verified-test-signature", signed_envelope=raw)
+            self.assertEqual(result.status, "CANCELLED")
+            self.assertEqual(verifier.calls, 2)
+            with reporting._session() as conn:
+                row = conn.execute(
+                    """SELECT signed_envelope,envelope_sha256,broker_key_id,
+                              trust_registry_version,broker_verified_at
+                       FROM lifecycle_authoritative_reports"""
+                ).fetchone()
+            self.assertEqual(row["signed_envelope"], raw)
+            self.assertEqual(row["envelope_sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(row["broker_key_id"], "orders-test-key")
+            self.assertEqual(row["trust_registry_version"], 31)
+            self.assertEqual(row["broker_verified_at"], "2026-12-23T12:00:00+00:00")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 0)
+
+    def test_terminal_report_rechecks_trust_under_write_lock_before_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, _, order = self._setup(tmp)
+
+            class RevokesBetweenChecks:
+                calls = 0
+
+                def is_source_authorized(self, account_id, source_id):
+                    return True
+
+                def verify_with_receipt(self, **kwargs):
+                    self.calls += 1
+                    if self.calls == 2:
+                        raise PermissionError("broker key revoked before commit")
+                    return object()
+
+            verifier = RevokesBetweenChecks()
+            reporting = OrderLifecycleLedger(
+                db, authoritative_report_verifier=verifier,
+                clock=lambda: datetime.now(timezone.utc).timestamp())
+            with self.assertRaisesRegex(PermissionError, "revoked"):
+                reporting.apply_authoritative_terminal_report(
+                    order.order_id, source_id="broker-primary", source_sequence=1,
+                    status="CANCELLED", cumulative_filled_quantity=0,
+                    as_of=self.as_of, nonce="revoked-terminal-nonce",
+                    signature="verified-test-signature", signed_envelope=b"raw-envelope")
+            self.assertEqual(verifier.calls, 2)
+            self.assertEqual(reporting.get_order(order.order_id).status, "CANCEL_PENDING")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+            with reporting._session() as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT COUNT(*) FROM lifecycle_authoritative_reports"
+                ).fetchone()[0], 0)
+
     def test_missing_or_invalid_verifier_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             db, _, _, order = self._setup(tmp)
