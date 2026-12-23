@@ -1,0 +1,381 @@
+"""Read-only, fail-closed recovery planning for quarantined execution reports.
+
+This module never writes ledgers, consumes authorization nonces, resolves
+quarantine, releases reservations, or unlocks accounts. Local SQLite access is
+opened in read-only mode. Successful test verifiers do not constitute production
+broker trust roots, authenticated human identity, KMS/HSM, WORM, or HA controls.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+from typing import Protocol
+from urllib.parse import quote
+
+from .reconciliation_importer import (
+    ReconciliationAuthorizationEnvelope,
+    ReconciliationImportScope,
+)
+from .reconciliation_security import (
+    AuthorizationSignatureVerifier,
+    authorization_digest,
+    verify_authorization_signature,
+)
+
+
+_REQUIRED_SNAPSHOT_COVERAGE = (
+    "cash", "positions", "orders", "open_orders", "fees",
+    "reservations", "risk_budgets",
+)
+_PRODUCTION_BLOCKERS = (
+    "生产券商信任根及密钥撤销/轮换服务未接入",
+    "生产KMS/HSM签名与授权密钥生命周期未接入",
+    "双审批人尚无独立身份提供方与真实自然人认证",
+    "WORM原始证据归档及保留策略未部署",
+    "跨主机事务协调、fencing及HA故障恢复未验收",
+    "独立全账户复核与单独双人解锁流程未实现",
+)
+
+
+class BrokerAccountSnapshotVerifier(Protocol):
+    def verify_with_receipt(self, *, snapshot: bytes, account_id: str):
+        """Verify broker signature/source identity and return an independent receipt."""
+
+
+@dataclass(frozen=True)
+class RecoveryPlan:
+    plan_digest: str
+    quarantine_id: int
+    account_id: str
+    order_id: str
+    fill_id: str
+    evidence_digest: str
+    signed_envelope_digest: str | None
+    broker_snapshot_digest: str | None
+    authorization_digest: str | None
+    ledger_fingerprint: str
+    ledger_impact_preview: dict
+    evidence_refs: tuple[str, ...]
+    blockers: tuple[str, ...]
+    executable: bool = False
+
+
+def _canonical_json(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def _sha256(data: bytes) -> str:
+    return sha256(data).hexdigest()
+
+
+def _aware(value: object, field: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field}必须为带时区ISO-8601时间")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"{field}必须为带时区ISO-8601时间") from None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{field}必须为带时区ISO-8601时间")
+    return parsed.astimezone(timezone.utc)
+
+
+def _read_only_connection(database: str | Path) -> sqlite3.Connection:
+    path = Path(database).resolve()
+    # URI-encode the absolute path so reserved characters cannot alter URI options.
+    uri = "file:" + quote(path.as_posix(), safe="/:") + "?mode=ro"
+    db = sqlite3.connect(uri, uri=True, timeout=5)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA query_only=ON")
+    return db
+
+
+def _ledger_fingerprint(db: sqlite3.Connection, account_id: str) -> tuple[str, dict]:
+    tables = (
+        ("accounting_accounts", "account_id"),
+        ("accounting_lots", "account_id"),
+        ("accounting_fills", "account_id"),
+        ("lifecycle_orders", "account_id"),
+        ("lifecycle_fills", "order_id"),
+        ("reservations", "account_id"),
+        ("fills", "reservation_id"),
+        ("budget_limits", "account_id"),
+        ("execution_report_quarantine", "account_id"),
+        ("unified_fill_commits", "order_id"),
+        ("reconciliation_locks", "account_id"),
+        ("risk_control_locks", "account_id"),
+    )
+    present = {r[0] for r in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    )}
+    material = {}
+    counts = {}
+    for table, key in tables:
+        if table not in present:
+            material[table] = {"missing": True}
+            counts[table] = 0
+            continue
+        columns = {r[1] for r in db.execute(f'PRAGMA table_info("{table}")')}
+        if key not in columns:
+            material[table] = {"missing_key": key}
+            counts[table] = 0
+            continue
+        if table == "lifecycle_fills":
+            rows = db.execute(
+                "SELECT lf.* FROM lifecycle_fills lf JOIN lifecycle_orders lo "
+                "ON lo.order_id=lf.order_id WHERE lo.account_id=? ORDER BY lf.fill_id",
+                (account_id,),
+            ).fetchall()
+        elif table == "fills":
+            rows = db.execute(
+                "SELECT f.* FROM fills f JOIN reservations r "
+                "ON r.reservation_id=f.reservation_id WHERE r.account_id=? ORDER BY f.fill_id",
+                (account_id,),
+            ).fetchall()
+        elif table == "unified_fill_commits":
+            rows = db.execute(
+                "SELECT * FROM unified_fill_commits WHERE order_id IN "
+                "(SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id",
+                (account_id,),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                f'SELECT * FROM "{table}" WHERE "{key}"=? ORDER BY rowid',
+                (account_id,),
+            ).fetchall()
+        material[table] = [dict(row) for row in rows]
+        counts[table] = len(rows)
+    return _sha256(_canonical_json(material)), counts
+
+
+def prepare_recovery_plan(
+    *, database: str | Path, quarantine_id: int,
+    scope: ReconciliationImportScope,
+    authorization_envelope: ReconciliationAuthorizationEnvelope | None,
+    authorization_verifier: AuthorizationSignatureVerifier | None,
+    broker_snapshot: bytes | None,
+    snapshot_verifier: BrokerAccountSnapshotVerifier | None,
+    now: datetime,
+    max_snapshot_age_seconds: int = 60,
+) -> RecoveryPlan:
+    """Build a deterministic read-only plan; it cannot authorize or execute recovery."""
+    if isinstance(quarantine_id, bool) or not isinstance(quarantine_id, int) or quarantine_id <= 0:
+        raise ValueError("quarantine_id必须为正整数")
+    if not isinstance(scope, ReconciliationImportScope):
+        raise TypeError("scope必须为ReconciliationImportScope")
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now必须为带时区datetime")
+    if (isinstance(max_snapshot_age_seconds, bool)
+            or not isinstance(max_snapshot_age_seconds, int)
+            or not 1 <= max_snapshot_age_seconds <= 3600):
+        raise ValueError("max_snapshot_age_seconds必须为1至3600的整数")
+
+    blockers = list(_PRODUCTION_BLOCKERS)
+    evidence_refs: list[str] = []
+    snapshot_digest = None
+    auth_digest = None
+    signed_digest = None
+    preview = {}
+    row_data = None
+
+    with _read_only_connection(database) as db:
+        row = db.execute(
+            """SELECT quarantine_id,fill_id,account_id,order_id,source_id,
+                      broker_execution_id,source_sequence,cumulative_filled_quantity,
+                      report_sha256,evidence_payload,evidence_payload_sha256,
+                      signed_envelope,signed_envelope_sha256
+               FROM execution_report_quarantine WHERE quarantine_id=?""",
+            (quarantine_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError("指定隔离成交记录不存在")
+        row_data = dict(row)
+        fingerprint, counts = _ledger_fingerprint(db, scope.account_id)
+        preview["ledger_counts"] = counts
+        preview["current_ledger_fingerprint"] = fingerprint
+        preview["would_add_fill_quantity"] = None
+        preview["would_book_price"] = None
+        preview["would_book_fees"] = None
+        preview["would_release_reservation"] = False
+        preview["would_unlock_account"] = False
+        preview["ledger_writes_performed"] = False
+
+    if row_data["account_id"] != scope.account_id or row_data["order_id"] != scope.order_id:
+        blockers.append("隔离记录与请求账户/订单不匹配")
+    if row_data["source_id"] != scope.broker_source_id:
+        blockers.append("隔离记录与请求券商来源不匹配")
+
+    raw = row_data["evidence_payload"]
+    raw_digest = row_data["evidence_payload_sha256"]
+    report = None
+    if not isinstance(raw, bytes) or not raw or not isinstance(raw_digest, str):
+        blockers.append("隔离成交缺少原始规范化报告字节或摘要")
+    elif _sha256(raw) != raw_digest or raw_digest != row_data["report_sha256"] or raw_digest != scope.evidence_digest:
+        blockers.append("隔离成交报告摘要、内容或授权范围不一致")
+    else:
+        evidence_refs.append("quarantine:" + str(quarantine_id) + ":payload:" + raw_digest)
+        try:
+            report = json.loads(raw.decode("utf-8"))
+            if not isinstance(report, dict) or _canonical_json(report) != raw:
+                raise ValueError("报告不是规范JSON")
+        except Exception:
+            blockers.append("隔离成交报告不是可验证的规范JSON")
+            report = None
+
+    if report is not None:
+        bindings = {
+            "account_id": row_data["account_id"],
+            "order_id": row_data["order_id"],
+            "source_id": row_data["source_id"],
+            "broker_execution_id": row_data["broker_execution_id"],
+            "source_sequence": row_data["source_sequence"],
+            "cumulative_filled_quantity": row_data["cumulative_filled_quantity"],
+        }
+        for field, expected in bindings.items():
+            if report.get(field) != expected:
+                blockers.append("原始成交报告与隔离记录字段不一致:" + field)
+        try:
+            quantity = report["quantity"]
+            if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+                raise ValueError
+            if quantity > row_data["cumulative_filled_quantity"]:
+                raise ValueError
+            price = report["price"]
+            fees = report["fees"]
+            if not isinstance(price, str) or not isinstance(fees, str):
+                raise ValueError
+            if _aware(report["executed_at"], "executed_at") > _aware(now.isoformat(), "now"):
+                raise ValueError
+            preview["would_add_fill_quantity"] = quantity
+            preview["would_book_price"] = price
+            preview["would_book_fees"] = fees
+        except Exception:
+            blockers.append("成交数量、价格、费用或执行时间字段无效")
+
+    envelope = row_data["signed_envelope"]
+    envelope_digest = row_data["signed_envelope_sha256"]
+    if not isinstance(envelope, bytes) or not envelope:
+        blockers.append("隔离记录缺少原始券商签名信封")
+    elif _sha256(envelope) != envelope_digest:
+        blockers.append("原始券商签名信封摘要不匹配")
+    else:
+        signed_digest = envelope_digest
+        evidence_refs.append("quarantine:" + str(quarantine_id) + ":signed-envelope:" + signed_digest)
+
+    if authorization_envelope is None or authorization_verifier is None:
+        blockers.append("缺少绑定本恢复计划摘要的独立双人签名授权验证")
+    elif report is not None:
+        try:
+            authorization_envelope.validate_scope(
+                scope, requested_quantity=preview["would_add_fill_quantity"], now=now
+            )
+            auth_digest = verify_authorization_signature(
+                envelope=authorization_envelope, verifier=authorization_verifier
+            )
+            evidence_refs.append("authorization:" + auth_digest)
+        except Exception:
+            blockers.append("双人授权签名、身份、范围或有效期验证失败")
+
+    snapshot_payload = None
+    if not isinstance(broker_snapshot, bytes) or not broker_snapshot:
+        blockers.append("缺少券商签名的完整账户快照")
+    else:
+        snapshot_digest = _sha256(broker_snapshot)
+        try:
+            snapshot_payload = json.loads(broker_snapshot.decode("utf-8"))
+            if not isinstance(snapshot_payload, dict) or _canonical_json(snapshot_payload) != broker_snapshot:
+                raise ValueError
+        except Exception:
+            blockers.append("券商账户快照不是规范JSON")
+            snapshot_payload = None
+        if snapshot_verifier is None or not callable(getattr(snapshot_verifier, "verify_with_receipt", None)):
+            blockers.append("缺少独立券商账户快照签名验证器及receipt")
+        else:
+            try:
+                receipt = snapshot_verifier.verify_with_receipt(
+                    snapshot=broker_snapshot, account_id=scope.account_id
+                )
+                verified_at = _aware(getattr(receipt, "verified_at", None), "verified_at")
+                if (getattr(receipt, "snapshot_sha256", None) != snapshot_digest
+                        or not getattr(receipt, "key_id", None)
+                        or not isinstance(getattr(receipt, "registry_version", None), int)
+                        or isinstance(getattr(receipt, "registry_version", None), bool)
+                        or verified_at > now.astimezone(timezone.utc)):
+                    raise PermissionError
+                evidence_refs.append("broker-snapshot:" + snapshot_digest)
+                evidence_refs.append("broker-verifier-receipt:" + snapshot_digest)
+            except Exception:
+                blockers.append("券商账户快照独立验证receipt缺失、异常或绑定不匹配")
+
+    if snapshot_payload is not None:
+        try:
+            if snapshot_payload.get("account_id") != scope.account_id:
+                raise ValueError("account_id")
+            if snapshot_payload.get("source_id") != scope.broker_source_id:
+                raise ValueError("source_id")
+            if (snapshot_payload.get("stream_namespace") != scope.stream_namespace
+                    or snapshot_payload.get("stream_id") != scope.stream_id
+                    or str(snapshot_payload.get("stream_epoch")) != scope.stream_epoch):
+                raise ValueError("stream fencing")
+            observed = _aware(snapshot_payload.get("observed_at"), "observed_at")
+            age = (now.astimezone(timezone.utc) - observed).total_seconds()
+            if age < -5 or age > max_snapshot_age_seconds:
+                raise ValueError("snapshot stale")
+            coverage = snapshot_payload.get("coverage")
+            if not isinstance(coverage, list) or set(coverage) != set(_REQUIRED_SNAPSHOT_COVERAGE):
+                raise ValueError("coverage incomplete")
+            for field in ("cash", "positions", "orders", "open_orders", "fees", "reservations", "risk_budgets"):
+                if field not in snapshot_payload:
+                    raise ValueError(field)
+            if not isinstance(snapshot_payload["positions"], list) or not isinstance(snapshot_payload["orders"], list):
+                raise ValueError("account books")
+            matching_orders = [item for item in snapshot_payload["orders"]
+                               if isinstance(item, dict) and item.get("order_id") == scope.order_id]
+            if len(matching_orders) != 1:
+                raise ValueError("order missing/duplicate")
+            order = matching_orders[0]
+            if report is not None and (
+                order.get("instrument") != report.get("instrument")
+                or order.get("side") != report.get("side")
+                or order.get("quantity") != report.get("quantity")
+            ):
+                raise ValueError("order terms mismatch")
+            preview["broker_snapshot_observed_at"] = observed.isoformat()
+            preview["broker_order_status"] = order.get("status")
+        except Exception as exc:
+            blockers.append("券商账户快照不完整、过期或与订单不匹配:" + str(exc))
+
+    plan_material = {
+        "quarantine_id": quarantine_id,
+        "account_id": scope.account_id,
+        "order_id": scope.order_id,
+        "fill_id": row_data["fill_id"],
+        "evidence_digest": raw_digest,
+        "signed_envelope_digest": signed_digest,
+        "broker_snapshot_digest": snapshot_digest,
+        "authorization_digest": auth_digest,
+        "ledger_fingerprint": preview["current_ledger_fingerprint"],
+        "ledger_impact_preview": preview,
+        "evidence_refs": evidence_refs,
+        "blockers": sorted(set(blockers)),
+        "executable": False,
+    }
+    digest = _sha256(_canonical_json(plan_material))
+    return RecoveryPlan(
+        plan_digest=digest, quarantine_id=quarantine_id,
+        account_id=scope.account_id, order_id=scope.order_id,
+        fill_id=row_data["fill_id"], evidence_digest=str(raw_digest or ""),
+        signed_envelope_digest=signed_digest,
+        broker_snapshot_digest=snapshot_digest,
+        authorization_digest=auth_digest,
+        ledger_fingerprint=preview["current_ledger_fingerprint"],
+        ledger_impact_preview=preview,
+        evidence_refs=tuple(evidence_refs),
+        blockers=tuple(sorted(set(blockers))),
+        executable=False,
+    )
