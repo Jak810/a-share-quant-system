@@ -1,10 +1,14 @@
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import tempfile
+import sqlite3
 import unittest
 import multiprocessing
 from qiyun.global_research import (AlgorithmDiscovery, DatasetManifest, GlobalAlgorithmDiscoveryInbox,
     ResearchExperimentQueue)
+from qiyun.algorithm_research import AlgorithmResearchRegistry
+from qiyun.experiment_registry import AppendOnlyExperimentRegistry
+from qiyun.research_experiment_pipeline import ResearchExperimentRecorder
 from qiyun.public_research_sources import CrossrefDiscoveryConnector, ArxivDiscoveryConnector, GitHubRepositoryDiscoveryConnector
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
@@ -146,6 +150,72 @@ class GlobalResearchTests(unittest.TestCase):
         self.assertEqual(claims.count('job-race'), 1)
         self.assertEqual(claims.count(None), 1)
         self.assertEqual(self.queue.get('job-race').status, 'SUCCEEDED')
+
+    def _experiment_recorder(self):
+        root = Path(self.tmp.name)
+        algorithm = AlgorithmResearchRegistry(root / "algorithm.sqlite3")
+        algorithm.register(
+            candidate_id="candidate-queue", name="queue strategy", family="momentum",
+            source_uri="https://example.org/queue-paper", source_license="MIT",
+            discovered_by="researcher-a", discovered_at=NOW - timedelta(days=2),
+        )
+        algorithm.record_implementation(
+            "candidate-queue", code_sha256=H, implementer_id="engineer-a",
+            implemented_at=NOW - timedelta(days=1),
+        )
+        inventory = AppendOnlyExperimentRegistry(root / "inventory.sqlite3")
+        return ResearchExperimentRecorder(algorithm, inventory)
+
+    def test_queue_can_mirror_successful_runner_attempt_into_family_inventory(self):
+        recorder = self._experiment_recorder()
+        self.queue.enqueue(
+            job_id="job-recorded", candidate_id="candidate-queue",
+            dataset=self.manifest(), config={"window": 20}, seed=42,
+            created_at=NOW,
+        )
+        def runner(**kwargs):
+            import hashlib
+            return {
+                "dataset_sha256": kwargs["dataset"].content_sha256,
+                "config_sha256": hashlib.sha256(b'{"window":20}').hexdigest(),
+                "dataset_cutoff": kwargs["dataset"].cutoff.isoformat(),
+                "seed": kwargs["seed"],
+                "metrics": {"observations": 250, "fold_count": 5,
+                    "oos_sharpe": 0.7, "max_drawdown": 0.12,
+                    "total_return": 0.15, "turnover": 0.4, "cost_bps": 8.0},
+            }
+        done = self.queue.run_one(
+            worker_id="worker-recorded", runner=runner, now=NOW,
+            experiment_recorder=recorder,
+        )
+        self.assertEqual(done.status, "SUCCEEDED")
+        self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 1)
+        event = self.queue.events("job-recorded")[-1]
+        self.assertEqual(event["action"], "SUCCEEDED")
+        self.assertEqual(len(event["payload"]["research_experiment_id"]), 64)
+
+    def test_queue_records_runner_failure_in_family_inventory(self):
+        recorder = self._experiment_recorder()
+        self.queue.enqueue(
+            job_id="job-recorded-failure", candidate_id="candidate-queue",
+            dataset=self.manifest(), config={"window": 20}, seed=43,
+            created_at=NOW,
+        )
+        def runner(**kwargs):
+            raise RuntimeError("synthetic queue runner failure")
+        done = self.queue.run_one(
+            worker_id="worker-recorded", runner=runner, now=NOW,
+            experiment_recorder=recorder,
+        )
+        self.assertEqual(done.status, "FAILED")
+        self.assertEqual(recorder.verify_family_inventory_parity("momentum"), 1)
+        with sqlite3.connect(recorder.inventory_registry.database) as db:
+            row = db.execute(
+                "SELECT canonical_json FROM experiment_inventory WHERE family_id=?",
+                ("momentum",),
+            ).fetchone()
+        import json
+        self.assertEqual(json.loads(row[0])["outcome"], "FAILED")
 
     def test_empty_queue_returns_none(self):
         self.assertIsNone(self.queue.run_one(worker_id='worker', runner=lambda **_: {}, now=NOW))
