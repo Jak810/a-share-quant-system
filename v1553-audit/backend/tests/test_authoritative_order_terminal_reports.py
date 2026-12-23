@@ -249,6 +249,43 @@ class AuthoritativeOrderTerminalReportTests(unittest.TestCase):
             with sqlite3_connect(db) as conn:
                 self.assertEqual(conn.execute("SELECT locked FROM reconciliation_locks WHERE account_id='acct'").fetchone()[0], 1)
 
+    def test_terminal_report_checks_order_counter_against_sum_of_individual_fills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, budget, ledger, order = self._setup(tmp)
+            # Simulate a corrupted denormalized counter: a terminal report must
+            # not release risk merely because the counter matches the report.
+            with sqlite3_connect(db) as conn:
+                conn.execute(
+                    "UPDATE lifecycle_orders SET filled_quantity=1 WHERE order_id=?",
+                    (order.order_id,),
+                )
+                conn.commit()
+            with self.assertRaisesRegex(ValueError, "逐笔成交账本不一致"):
+                self._apply(ledger, order, cumulative=1, nonce="counter-ledger-mismatch")
+            self.assertEqual(ledger.get_order(order.order_id).status, "CANCEL_PENDING")
+            self.assertEqual(budget.get_state("acct", "ACCOUNT", "*").reserved, 30)
+            with sqlite3_connect(db) as conn:
+                self.assertEqual(conn.execute(
+                    "SELECT locked FROM reconciliation_locks WHERE account_id='acct'"
+                ).fetchone()[0], 1)
+
+    def test_terminal_report_audit_cross_checks_report_with_order_and_fill_sum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, _, ledger, order = self._setup(tmp)
+            self._apply(ledger, order)
+            self.assertEqual(ledger.audit_authoritative_reports("acct")["status"], "PASS")
+            with sqlite3_connect(db) as conn:
+                conn.execute(
+                    "UPDATE lifecycle_orders SET filled_quantity=1 WHERE order_id=?",
+                    (order.order_id,),
+                )
+                conn.commit()
+            audit = ledger.audit_authoritative_reports("acct")
+            self.assertEqual(audit["status"], "MISMATCH")
+            self.assertTrue(audit["locked"])
+            self.assertTrue(any("累计成交量与订单/逐笔成交账本不一致" in item
+                                for item in audit["differences"]))
+
     def test_unknown_order_with_unposted_broker_fill_stays_frozen(self):
         with tempfile.TemporaryDirectory() as tmp:
             db, budget, ledger, order = self._setup(tmp)
