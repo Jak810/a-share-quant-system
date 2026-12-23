@@ -134,12 +134,23 @@ class BrokerTrustTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.verify(registry=unavailable)
 
+        class BrokenRegistry:
+            def snapshot(self, **kwargs):
+                raise TimeoutError("registry unavailable")
+
+        with self.assertRaisesRegex(PermissionError, "lookup failed"):
+            self.verify(registry=BrokenRegistry())
+
     def test_signature_backend_must_return_literal_true(self):
         for value in (False, 1, None):
             with self.subTest(value=value), self.assertRaises(PermissionError):
                 self.verify(backend=SignatureBackend(value))
 
-    def test_boolean_schema_version_is_rejected(self):\n        with self.assertRaisesRegex(ValueError, "schema"):\n            self.verify(envelope=make_envelope(schema_version=True))\n\n    def test_future_report_and_wrong_environment_rejected(self):
+    def test_boolean_schema_version_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "schema"):
+            self.verify(envelope=make_envelope(schema_version=True))
+
+    def test_future_report_and_wrong_environment_rejected(self):
         with self.assertRaisesRegex(ValueError, "future"):
             self.verify(envelope=make_envelope(issued_at="2026-12-23T12:01:00Z"))
         with self.assertRaisesRegex(PermissionError, "scope"):
