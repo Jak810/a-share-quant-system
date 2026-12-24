@@ -462,8 +462,11 @@ class UnifiedFillCoordinator:
                     # or execution time that the older cross-book comparison missed.
                     if (committed_payload.get("price") != accounting_detail["price"]
                             or committed_payload.get("fees") != accounting_detail["fees"]
-                            or committed_payload.get("executed_at") != accounting_detail["executed_at"]):
-                        differences.append(f"成交价格/费用/执行时间在统一提交与会计账本之间不一致:{commit['fill_id']}")
+                            or committed_payload.get("executed_at") != accounting_detail["executed_at"]
+                            or committed_payload.get("realized_pnl") != accounting_detail["realized_pnl"]):
+                        differences.append(
+                            f"成交价格/费用/执行时间/单笔已实现盈亏在统一提交与会计账本之间不一致:{commit['fill_id']}"
+                        )
                 budget_reservation_map = {r["fill_id"]: r["reservation_id"] for r in budget_fills}
                 lifecycle_reservation_map = {r["fill_id"]: r["reservation_id"] for r in fills}
                 if budget_reservation_map != lifecycle_reservation_map:
