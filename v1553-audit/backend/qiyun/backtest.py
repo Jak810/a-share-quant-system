@@ -134,6 +134,7 @@ class EventBacktester:
         # earlier than the bar's close timestamp.
         schedule: dict[tuple[str, datetime], list[BacktestOrder]] = {}
         rejected: dict[str, int] = {}
+        pending_sells: dict[str, list[BacktestOrder]] = {}
 
         def reject(reason: str) -> None:
             rejected[reason] = rejected.get(reason, 0) + 1
@@ -168,15 +169,21 @@ class EventBacktester:
             for bar in by_day[session_date]:
                 if not bar.suspended:
                     marks[bar.code] = bar.close
-                for order in schedule.get((bar.code, bar.timestamp), []):
+                due_orders = list(schedule.get((bar.code, bar.timestamp), []))
+                due_orders.extend(pending_sells.pop(bar.code, []))
+                retry_sells: list[BacktestOrder] = []
+                for order in due_orders:
                     if bar.suspended:
                         reject("suspended")
+                        if order.side == Side.SELL:
+                            retry_sells.append(order)
                         continue
                     if order.side == Side.BUY and bar.limit_up:
                         reject("limit_up_buy_blocked")
                         continue
                     if order.side == Side.SELL and bar.limit_down:
                         reject("limit_down_sell_blocked")
+                        retry_sells.append(order)
                         continue
                     slip = self.fees.slippage_bps / 10000
                     fill_price = bar.open * (1 + slip if order.side == Side.BUY else 1 - slip)
@@ -191,11 +198,18 @@ class EventBacktester:
                                   "insufficient_cash" if "现金不足" in msg else
                                   "insufficient_sellable")
                         reject(reason)
+                        if order.side == Side.SELL and reason == "t_plus_one":
+                            retry_sells.append(order)
                         continue
                     total_fees += fee
                     total_slippage_cost += order.quantity * abs(fill_price - bar.open)
                     trades.append(BacktestTrade(order.order_id, order.code, order.side,
                                                 order.quantity, fill_price, fee, bar.timestamp))
+                if retry_sells:
+                    pending_sells.setdefault(bar.code, []).extend(retry_sells)
+
+            if pending_sells:
+                reject("sell_pending_at_end", sum(len(items) for items in pending_sells.values()))
 
             held = {lot.code for lot in ledger.lots}
             if held:
