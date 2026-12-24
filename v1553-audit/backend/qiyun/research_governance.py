@@ -314,7 +314,9 @@ def verify_experiment_family_attestation(
     """Verify signed inventory completeness and exact candidate/p-value binding."""
     if not isinstance(attestation, ExperimentFamilyAttestation) or not callable(verifier):
         raise PermissionError("必须提供有效的实验族完整性证明和独立验证器")
-    instant = now.astimezone(timezone.utc) if isinstance(now, datetime) and now.tzinfo else None
+    instant = (now.astimezone(timezone.utc)
+               if isinstance(now, datetime) and now.tzinfo is not None
+               and now.utcoffset() is not None else None)
     if instant is None:
         raise ValueError("now必须为带时区时间")
     issued = attestation.issued_at.astimezone(timezone.utc)
