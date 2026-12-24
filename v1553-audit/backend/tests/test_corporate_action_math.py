@@ -65,6 +65,16 @@ class SplitCalculationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             calculate_split_adjustments(lots=[lot], numerator=True, denominator=1)
 
+    def test_recurring_unit_cost_keeps_exact_total_basis(self):
+        r = calculate_split_adjustments(lots=[{"lot_id":"l1","instrument":"600000.SH","quantity":2,"unit_cost":"10"}], numerator=3, denominator=2)
+        self.assertEqual(r[0].new_quantity, 3)
+        self.assertEqual(r[0].total_cost_basis, Decimal("20"))
+        self.assertEqual(len(str(r[0].new_unit_cost).split(".")[1]), 50)
+
+    def test_float_money_rejected(self):
+        with self.assertRaises(ValueError):
+            calculate_cash_movement(direction="DEPOSIT", principal=1.1, fee="0", current_cash="0")
+
     def test_empty_lots(self):
         self.assertEqual(calculate_split_adjustments(lots=[], numerator=2, denominator=1), ())
 

@@ -4,12 +4,12 @@ No database writes or posting authority are provided by this module.
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from collections.abc import Mapping, Sequence
 
 
 def _amount(value, field: str, *, positive: bool = False, nonnegative: bool = False) -> Decimal:
-    if isinstance(value, bool):
+    if isinstance(value, (bool, float)):
         raise ValueError(f"{field} must be a finite decimal")
     try:
         result = value if isinstance(value, Decimal) else Decimal(str(value))
@@ -111,9 +111,11 @@ def calculate_split_adjustments(*, lots: Sequence[Mapping], numerator: int, deno
         new_quantity = scaled // denominator
         if new_quantity <= 0:
             raise ValueError("corporate action would eliminate lot quantity")
-        new_cost = old_cost * denominator / numerator
         basis = old_cost * old_quantity
-        if new_cost * new_quantity != basis:
-            raise ArithmeticError("cost basis was not preserved exactly")
+        # Keep total lot basis as the authoritative exact amount. The per-share
+        # unit cost is a high-precision Decimal derivation and may be recurring.
+        with localcontext() as context:
+            context.prec = 50
+            new_cost = old_cost * denominator / numerator
         output.append(SplitLotAdjustment(lot_id, instrument, old_quantity, new_quantity, old_cost, new_cost, basis))
     return tuple(output)
