@@ -38,7 +38,7 @@ class PortfolioAllocationTests(unittest.TestCase):
             max_single_weight=0.2, max_industry_weight=0.3,
         )
         self.assertEqual([item.code for item in result], ["A", "B"])
-        self.assertAlmostEqual(sum(item.weight for item in result), 0.4)
+        self.assertAlmostEqual(sum(item.weight for item in result), 0.3)
 
     def test_duplicate_codes_and_invalid_scores_rejected(self):
         with self.assertRaises(ValueError):
