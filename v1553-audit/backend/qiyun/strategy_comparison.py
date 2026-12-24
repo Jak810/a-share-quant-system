@@ -11,7 +11,8 @@ from datetime import date
 from math import isfinite
 from typing import Callable, Sequence
 
-from .backtest import EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import BacktestOrder, EventBacktester, FeeSchedule, HistoricalBar
+from .ledger import Side
 from .signals import (
     close_breakout_orders,
     mean_reversion_orders,
@@ -47,6 +48,60 @@ def _metrics(start: date, end: date, report) -> StrategyPeriodMetrics:
         report.total_fees, report.total_slippage_cost,
         tuple(sorted(report.rejected_orders.items())),
     )
+
+
+def _strategy_state(
+    name: str,
+    history: Sequence[HistoricalBar],
+    *,
+    sma_fast: int,
+    sma_slow: int,
+    momentum_lookback: int,
+    mean_reversion_lookback: int,
+    mean_reversion_entry_z: float,
+    mean_reversion_exit_z: float,
+    breakout_entry_lookback: int,
+    breakout_exit_lookback: int,
+) -> bool | None:
+    """Return the strategy's active/flat state at the last completed bar."""
+    closes = [bar.close for bar in history]
+    if name == "sma_crossover":
+        if len(closes) < sma_slow:
+            return None
+        fast = sum(closes[-sma_fast:]) / sma_fast
+        slow = sum(closes[-sma_slow:]) / sma_slow
+        return fast > slow
+    if name == "time_series_momentum":
+        if len(closes) <= momentum_lookback:
+            return None
+        return closes[-1] > closes[-momentum_lookback - 1]
+    if name == "mean_reversion":
+        if len(closes) < mean_reversion_lookback:
+            return None
+        from math import sqrt
+        active = False
+        for index in range(mean_reversion_lookback - 1, len(closes)):
+            window = closes[index - mean_reversion_lookback + 1:index + 1]
+            mean = sum(window) / mean_reversion_lookback
+            variance = sum((value - mean) ** 2 for value in window) / mean_reversion_lookback
+            if variance == 0:
+                continue
+            zscore = (closes[index] - mean) / sqrt(variance)
+            active = (zscore <= -mean_reversion_entry_z if not active
+                      else zscore < mean_reversion_exit_z)
+        return active
+    if name == "close_breakout":
+        first_index = max(breakout_entry_lookback, breakout_exit_lookback)
+        if len(closes) <= first_index:
+            return None
+        active = False
+        for index in range(first_index, len(closes)):
+            prior_high = max(closes[index - breakout_entry_lookback:index])
+            prior_low = min(closes[index - breakout_exit_lookback:index])
+            active = (closes[index] > prior_high if not active
+                      else closes[index] >= prior_low)
+        return active
+    raise ValueError(f"unsupported baseline strategy: {name}")
 
 
 def run_baseline_strategy_comparison(
@@ -120,6 +175,15 @@ def run_baseline_strategy_comparison(
             bars, entry_lookback=breakout_entry_lookback,
             exit_lookback=breakout_exit_lookback, quantity=quantity)),
     )
+    state_parameters = dict(
+        sma_fast=sma_fast, sma_slow=sma_slow,
+        momentum_lookback=momentum_lookback,
+        mean_reversion_lookback=mean_reversion_lookback,
+        mean_reversion_entry_z=mean_reversion_entry_z,
+        mean_reversion_exit_z=mean_reversion_exit_z,
+        breakout_entry_lookback=breakout_entry_lookback,
+        breakout_exit_lookback=breakout_exit_lookback,
+    )
     periods = (
         (first_date, train_end, True),
         (train_end, validation_end, False),
@@ -130,12 +194,40 @@ def run_baseline_strategy_comparison(
         orders = generate()
         results = []
         for start, end, include_start in periods:
-            eligible = tuple(
+            eligible = [
                 order for order in orders
                 if (order.signal_at.date() >= start if include_start
                     else order.signal_at.date() > start)
                 and order.signal_at.date() < end
-            )
+            ]
+            # Each partition has a fresh ledger. Seed that ledger from the
+            # strategy state known at its last pre-partition completed bar.
+            # For the first partition, seed at the first bar with a defined
+            # indicator state; no state is guessed before warm-up is complete.
+            if include_start:
+                anchor_index = next((
+                    index for index in range(len(bars))
+                    if _strategy_state(name, bars[:index + 1], **state_parameters) is not None
+                ), None)
+            else:
+                anchor_index = max(
+                    (index for index, bar in enumerate(bars)
+                     if bar.timestamp.date() <= start),
+                    default=None,
+                )
+            if anchor_index is not None:
+                anchor_history = bars[:anchor_index + 1]
+                active = _strategy_state(name, anchor_history, **state_parameters)
+                anchor = bars[anchor_index]
+                if active is True:
+                    eligible.append(BacktestOrder(
+                        order_id=f"segment-seed-{name}-{start.isoformat()}",
+                        code=anchor.code,
+                        side=Side.BUY,
+                        quantity=quantity,
+                        signal_at=anchor.timestamp,
+                        source="segment-state-seed",
+                    ))
             visible_bars = tuple(bar for bar in bars if bar.timestamp.date() < end)
             report = EventBacktester(initial_cash, fees).run(visible_bars, eligible)
             results.append(_metrics(start, end, report))
