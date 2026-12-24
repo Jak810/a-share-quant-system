@@ -309,7 +309,7 @@ class UnifiedFillCoordinator:
                 "cash_delta":str(event.cash_delta),"cash_before":str(cash_before),"cash_after":str(cash_after),
                 "instrument":event.instrument,"quantity_delta":event.quantity_delta,
                 "terms":json.loads(event._terms_json),"request_sha256":request_digest,
-                "approver_ids":[item.approver_id for item in approvals],
+                "initiator_id":initiator_id,"approver_ids":[item.approver_id for item in approvals],
                 "approval_nonces":[item.nonce for item in approvals]}
             cursor = db.execute("INSERT INTO accounting_events(account_id,fill_id,event_type,payload) VALUES(?,NULL,'PAPER_ACCOUNTING_EVENT_POSTED',?)",
                                 (event.account_id,json.dumps(payload,sort_keys=True,separators=(",",":"))))
@@ -468,15 +468,34 @@ class UnifiedFillCoordinator:
                             "FROM accounting_approval_nonces WHERE event_id=? ORDER BY approver_id",
                             (payload["event_id"],),
                         ).fetchall()
+                        approval_times_valid = True
+                        for approval_row in nonce_rows:
+                            try:
+                                approved_at = datetime.fromisoformat(approval_row["approved_at"])
+                                expires_at = datetime.fromisoformat(approval_row["expires_at"])
+                                if (approved_at.tzinfo is None or approved_at.utcoffset() is None
+                                        or expires_at.tzinfo is None or expires_at.utcoffset() is None
+                                        or expires_at <= approved_at
+                                        or expires_at - approved_at > timedelta(minutes=15)):
+                                    approval_times_valid = False
+                            except (TypeError, ValueError):
+                                approval_times_valid = False
+                        initiator_id = payload.get("initiator_id")
+                        approver_ids = payload.get("approver_ids", [])
+                        approval_nonces = payload.get("approval_nonces", [])
                         if (len(nonce_rows) != 2
-                                or {row["nonce"] for row in nonce_rows} != set(payload["approval_nonces"])
-                                or {row["approver_id"] for row in nonce_rows} != set(payload["approver_ids"])
-                                or any(row["request_sha256"] != payload["request_sha256"]
+                                or {row["nonce"] for row in nonce_rows} != set(approval_nonces)
+                                or {row["approver_id"] for row in nonce_rows} != set(approver_ids)
+                                or any(row["account_id"] != account_id
+                                       or row["request_sha256"] != payload["request_sha256"]
                                        or not row["approved_at"] or not row["expires_at"]
                                        or not isinstance(row["signature"], bytes) or not row["signature"]
                                        for row in nonce_rows)
-                                or len(set(payload["approver_ids"])) != 2
-                                or len(set(payload["approval_nonces"])) != 2):
+                                or not approval_times_valid
+                                or len(set(approver_ids)) != 2
+                                or len(set(approval_nonces)) != 2
+                                or (initiator_id is not None and initiator_id in set(approver_ids))
+                                or payload["request_sha256"] != payload["canonical_payload_sha256"]):
                             differences.append(f"资金事件双人审批nonce账本不一致:{payload.get('event_id')}")
                     except Exception:
                         differences.append("资金事件或双人审批nonce证据不可解析")

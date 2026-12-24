@@ -501,6 +501,21 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
                 db.execute("DELETE FROM accounting_approval_nonces WHERE event_id=?",(event.event_id,))
         self.assertEqual(self.c.audit_account("acct")["status"],"PASS")
 
+    def test_cash_event_audit_detects_tampered_approval_time_and_initiator(self):
+        import sqlite3
+        event, approvals = self._make_paper_cash_event()
+        self._post_paper_cash_event(event, approvals)
+        with sqlite3.connect(self.db) as db:
+            db.execute("DROP TRIGGER accounting_approval_nonces_no_update")
+            db.execute(
+                "UPDATE accounting_approval_nonces SET approved_at=? WHERE event_id=?",
+                ("2099-01-01T00:00:00+00:00", event.event_id),
+            )
+        audit = self.c.audit_account("acct")
+        self.assertEqual(audit["status"], "MISMATCH")
+        self.assertTrue(audit["locked"])
+        self.assertTrue(any("双人审批nonce账本不一致" in item for item in audit["differences"]))
+
     def test_cash_event_source_verifier_must_return_literal_true(self):
         event, approvals = self._make_paper_cash_event()
         with self.assertRaisesRegex(PermissionError,"来源签名"):
