@@ -361,6 +361,28 @@ class SealedExperimentRegistryAttestationTests(unittest.TestCase):
                 )
 
 
+class ExperimentFamilyAttestationExpiryTests(unittest.TestCase):
+    def test_family_attestation_lifetime_is_capped_at_fifteen_minutes(self):
+        with self.assertRaisesRegex(ValueError, "不得超过15分钟"):
+            ExperimentFamilyAttestation(
+                family_id="expiry-test", inventory_sha256="e" * 64,
+                experiment_count=1, candidate_set_sha256="c" * 64,
+                runner_barrier_sha256="f" * 64, signer_id="auditor",
+                issued_at=NOW, expires_at=NOW + timedelta(minutes=15, seconds=1),
+                signature="signed",
+            )
+
+    def test_exact_fifteen_minute_family_attestation_is_valid(self):
+        proof = ExperimentFamilyAttestation(
+            family_id="expiry-test", inventory_sha256="e" * 64,
+            experiment_count=1, candidate_set_sha256="c" * 64,
+            runner_barrier_sha256="f" * 64, signer_id="auditor",
+            issued_at=NOW, expires_at=NOW + timedelta(minutes=15),
+            signature="signed",
+        )
+        self.assertEqual(proof.expires_at - proof.issued_at, timedelta(minutes=15))
+
+
 class ResearchRankingTests(unittest.TestCase):
     def test_corrects_entire_family_and_ranks_only_fully_eligible_candidates(self):
         items = [candidate("a", p_value=0.001), candidate("b", p_value=0.02),
