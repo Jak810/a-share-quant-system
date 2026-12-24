@@ -273,7 +273,7 @@ class UnifiedFillCoordinator:
                         )
                         if (event_payload.get("fill_id") != commit_row["fill_id"]
                                 or event_payload.get("order_id") != commit_row["order_id"]
-                                or any(event_payload.get(key) != receipt.get(key) for key in bound_fields)):
+                                or any(key in receipt and event_payload.get(key) != receipt.get(key) for key in bound_fields)):
                             differences.append(
                                 f"不可变会计入账事件与统一成交回执字段不一致:{commit_row['fill_id']}"
                             )
