@@ -155,6 +155,8 @@ class AccountingEventEnvelope:
         if len(terms_json.encode("utf-8")) > _MAX_TERMS_BYTES:
             raise ValueError("terms exceed size limit")
         if self.event_type in {"CASH_DEPOSIT", "CASH_WITHDRAWAL"}:
+            if self.instrument is not None or self.quantity_delta != 0:
+                raise ValueError("cash movement cannot change instrument quantity")
             principal_raw, fee_raw = frozen_terms.get("principal"), frozen_terms.get("fee")
             if not isinstance(principal_raw, str) or not isinstance(fee_raw, str):
                 raise ValueError("cash movement requires decimal-string principal and fee terms")
@@ -170,7 +172,7 @@ class AccountingEventEnvelope:
             if cash != expected_delta or (self.event_type == "CASH_DEPOSIT" and cash <= 0):
                 raise ValueError("cash movement delta does not match principal and fee")
         if self.event_type == "CASH_DIVIDEND":
-            if self.instrument is None:
+            if self.instrument is None or self.quantity_delta != 0:
                 raise ValueError("cash dividend requires an instrument")
             quantity = _positive_int(frozen_terms.get("eligible_quantity"), "terms.eligible_quantity")
             decimal_terms = {}
@@ -183,16 +185,16 @@ class AccountingEventEnvelope:
             gross = decimal_terms["gross_amount"]
             withholding = decimal_terms["withholding_amount"]
             net = decimal_terms["net_amount"]
-            if per_share < 0 or gross < 0 or withholding < 0 or net < 0:
+            if per_share < 0 or gross <= 0 or withholding < 0 or net < 0:
                 raise ValueError("cash dividend amounts must be nonnegative")
             with localcontext() as context:
                 context.prec = 512
                 expected_gross = per_share * quantity
                 expected_net = gross - withholding
-            if gross != expected_gross or net != expected_net or cash != net or cash <= 0:
+            if gross != expected_gross or net != expected_net or cash != net or cash < 0:
                 raise ValueError("cash dividend amounts do not reconcile")
         if self.event_type in {"SPLIT", "REVERSE_SPLIT", "BONUS_SHARES"}:
-            if self.instrument is None or cash != 0:
+            if self.instrument is None or cash != 0 or self.quantity_delta != 0:
                 raise ValueError("share corporate action requires an instrument and zero cash_delta")
             _positive_int(frozen_terms.get("numerator"), "terms.numerator")
             _positive_int(frozen_terms.get("denominator"), "terms.denominator")

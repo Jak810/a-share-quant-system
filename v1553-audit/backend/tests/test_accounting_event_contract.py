@@ -89,6 +89,23 @@ class AccountingEventEnvelopeTests(unittest.TestCase):
             event(event_type="CASH_DIVIDEND", instrument="600000.SH",
                   cash_delta=Decimal("20"), terms={})
 
+
+    def test_dividend_all_withholding_can_reconcile_to_zero_net_cash(self):
+        item = event(
+            event_type="CASH_DIVIDEND", instrument="600000.SH",
+            cash_delta=Decimal("0"),
+            terms={"eligible_quantity": 100, "gross_per_share": "0.25",
+                   "gross_amount": "25.00", "withholding_amount": "25.00",
+                   "net_amount": "0.00"},
+        )
+        self.assertEqual(item.cash_delta, Decimal("0"))
+
+    def test_cash_events_cannot_smuggle_position_changes(self):
+        with self.assertRaisesRegex(ValueError, "cannot change instrument quantity"):
+            event(instrument="600000.SH")
+        with self.assertRaisesRegex(ValueError, "cannot change instrument quantity"):
+            event(quantity_delta=100)
+
     def test_unsupported_action_types_are_not_accepted(self):
         for action in ("RIGHTS_SUBSCRIPTION", "MERGER_CONVERSION", "DELISTING_SETTLEMENT"):
             with self.subTest(action=action), self.assertRaises(ValueError):
