@@ -1,7 +1,8 @@
 import math
 import unittest
 
-from qiyun.multiple_testing import (_winner_oos_rank_fraction, probability_of_backtest_overfitting,\n                                    adjust_p_values)
+from qiyun.multiple_testing import (_winner_oos_rank_fraction, probability_of_backtest_overfitting,
+                                    adjust_p_values)
 
 
 class MultipleTestingCorrectionTests(unittest.TestCase):
