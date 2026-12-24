@@ -99,8 +99,8 @@ class BacktestCorporateAction:
                 or not isinstance(self.code, str) or not self.code.strip()
                 or not isinstance(self.source, str) or not self.source.strip()):
             raise ValueError("公司行为标识、证券代码和来源不能为空")
-        if (not isinstance(self.effective_date, date)
-                or not isinstance(self.payable_date, date)
+        if (type(self.effective_date) is not date
+                or type(self.payable_date) is not date
                 or self.payable_date < self.effective_date):
             raise ValueError("公司行为effective date或payable date无效")
         if (isinstance(self.split_numerator, bool) or not isinstance(self.split_numerator, int)
@@ -110,13 +110,19 @@ class BacktestCorporateAction:
             raise ValueError("送转股比例必须为正整数比率")
         if (isinstance(self.cash_dividend_per_share, bool)
                 or not isinstance(self.cash_dividend_per_share, (int, float))
-                or not isfinite(self.cash_dividend_per_share)
-                or self.cash_dividend_per_share < 0
                 or isinstance(self.withholding_rate, bool)
-                or not isinstance(self.withholding_rate, (int, float))
-                or not isfinite(self.withholding_rate)
-                or not 0 <= self.withholding_rate <= 1):
+                or not isinstance(self.withholding_rate, (int, float))):
             raise ValueError("现金分红或代扣比例无效")
+        try:
+            dividend = float(self.cash_dividend_per_share)
+            withholding = float(self.withholding_rate)
+        except (OverflowError, TypeError, ValueError):
+            raise ValueError("现金分红或代扣比例无效") from None
+        if (not isfinite(dividend) or dividend < 0
+                or not isfinite(withholding) or not 0 <= withholding <= 1):
+            raise ValueError("现金分红或代扣比例无效")
+        object.__setattr__(self, "cash_dividend_per_share", dividend)
+        object.__setattr__(self, "withholding_rate", withholding)
 
 
 @dataclass(frozen=True)
@@ -168,6 +174,8 @@ class EventBacktester:
         order_ids = [o.order_id for o in orders]
         if len(set(order_ids)) != len(order_ids):
             raise ValueError("重复订单ID，拒绝回测")
+        if any(not isinstance(action, BacktestCorporateAction) for action in corporate_actions):
+            raise ValueError("公司行为必须使用BacktestCorporateAction")
         action_ids = [a.action_id for a in corporate_actions]
         if len(set(action_ids)) != len(action_ids):
             raise ValueError("duplicate corporate action id")
@@ -213,8 +221,6 @@ class EventBacktester:
 
         action_schedule: dict[date, list[BacktestCorporateAction]] = {}
         for action in corporate_actions:
-            if not isinstance(action, BacktestCorporateAction):
-                raise ValueError("公司行为必须使用BacktestCorporateAction")
             if action.code not in codes:
                 raise ValueError("公司行为证券缺少历史行情")
             if not any(
