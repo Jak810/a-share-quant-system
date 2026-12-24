@@ -119,6 +119,36 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "缺少持久化STARTED事件"):
             self.recorder.verify_family_inventory_parity("momentum")
 
+    def test_inventory_parity_binds_started_at_to_durable_start_event(self):
+        started = NOW - timedelta(minutes=5)
+        self.recorder.start_experiment(
+            "candidate-1", family_id="momentum", experiment_id="tampered-start-time",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, artifact_sha256=H, created_by="runner-a",
+            started_at=started,
+        )
+        self.recorder.record_completed(
+            "candidate-1", family_id="momentum", experiment_id="tampered-start-time",
+            dataset_sha256=B, dataset_cutoff=NOW - timedelta(hours=1),
+            config_sha256=C, result={"sharpe": 1.0}, outcome="SUCCEEDED",
+            artifact_sha256=H, created_by="runner-a", started_at=started,
+            finished_at=NOW,
+        )
+        with sqlite3.connect(self.inventory.database) as db:
+            db.execute("DROP TRIGGER experiment_inventory_no_update")
+            row = db.execute(
+                "SELECT canonical_json FROM experiment_inventory WHERE experiment_id=?",
+                ("tampered-start-time",),
+            ).fetchone()
+            payload = json.loads(row[0])
+            payload["started_at"] = (started + timedelta(seconds=1)).isoformat()
+            db.execute(
+                "UPDATE experiment_inventory SET canonical_json=? WHERE experiment_id=?",
+                (json.dumps(payload, sort_keys=True, separators=(",", ":")), "tampered-start-time"),
+            )
+        with self.assertRaisesRegex(PermissionError, "库存与算法研究记录不一致"):
+            self.recorder.verify_family_inventory_parity("momentum")
+
     def test_inventory_parity_rejects_incomplete_durable_start_event(self):
         started = NOW - timedelta(minutes=5)
         self.recorder.start_experiment(
