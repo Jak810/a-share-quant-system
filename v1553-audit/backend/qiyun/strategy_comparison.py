@@ -311,7 +311,7 @@ def run_baseline_strategy_comparison(
                         order_id=f"segment-seed-{name}-{start.isoformat()}",
                         code=anchor.code,
                         side=Side.BUY,
-                        quantity=quantity,
+                        quantity=risk_config.lot_size,
                         signal_at=anchor.timestamp,
                         source="segment-state-seed",
                     ))
