@@ -44,6 +44,38 @@ class BacktestTests(unittest.TestCase):
         report = self.engine.run(bars, orders)
         self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 1)
 
+    def test_blocked_sell_retries_until_next_tradable_session(self):
+        # Buy 100 shares, signal a sell, hit a limit-down session, then
+        # recover automatically on the next tradable session without a new signal.
+        bars = [
+            bar(1, 10, 10),
+            bar(2, 10, 10),
+            bar(3, 9, 9, limit_down=True),
+            bar(4, 8.5, 8.5),
+            bar(5, 8, 8),
+        ]
+        orders = [
+            order("b1", Side.BUY, 1),
+            order("s1", Side.SELL, 2),
+        ]
+        report = self.engine.run(bars, orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 1)
+        self.assertEqual(report.trades[0].side, Side.BUY)
+        self.assertEqual(report.trades[1].side, Side.SELL)
+        self.assertEqual(report.trades[1].order_id, "s1")
+        self.assertEqual(report.trades[1].executed_at, dt(4))
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+        self.assertEqual(report.closed_trade_count, 1)
+
+    def test_blocked_sell_remains_explicitly_pending_when_history_ends(self):
+        bars = [bar(1), bar(2), bar(3, limit_down=True)]
+        orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 2)]
+        report = self.engine.run(bars, orders)
+        self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 1)
+        self.assertEqual(report.rejected_orders["sell_pending_at_end"], 1)
+        self.assertEqual(report.trade_count, 1)
+
     def test_suspension_rejects_fill(self):
         report = self.engine.run([bar(1), bar(2, suspended=True)], [order("b1", Side.BUY, 1)])
         self.assertEqual(report.rejected_orders["suspended"], 1)
