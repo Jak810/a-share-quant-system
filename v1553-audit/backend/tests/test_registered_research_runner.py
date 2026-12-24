@@ -108,7 +108,7 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
                 recorder=recorder, candidate_id="sma-candidate",
                 family_id="baseline", run_id="durable-batch",
                 dataset_sha256="b" * 64,
-                dataset_cutoff=datetime(2025, 2, 8, tzinfo=timezone.utc),
+                dataset_cutoff=datetime(2025, 2, 10, tzinfo=timezone.utc),
                 artifact_sha256=artifact, created_by="test",
                 clock=lambda: next(moments),
             )
