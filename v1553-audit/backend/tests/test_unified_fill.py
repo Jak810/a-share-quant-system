@@ -907,6 +907,17 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(result['counts']['lifecycle_fills'], 1)
         self.assertEqual(result['counts']['accounting_fills'], 1)
 
+    def test_internal_audit_detects_initial_cash_and_balance_tampering(self):
+        self.post()
+        with self.c._session() as db:
+            db.execute(
+                "UPDATE accounting_accounts SET initial_cash='90000',cash='88995' WHERE account_id='acct'"
+            )
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("现金或持仓无法" in item for item in result["differences"]))
+
     def test_internal_audit_detects_account_cash_tampering_against_receipts(self):
         self.post()
         with self.c._session() as db:

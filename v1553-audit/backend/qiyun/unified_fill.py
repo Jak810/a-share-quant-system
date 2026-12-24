@@ -239,9 +239,19 @@ class UnifiedFillCoordinator:
                 # receipts rather than trusting mutable accounting aggregates/lots.
                 try:
                     if acct is not None:
-                        expected_cash = Decimal(acct["initial_cash"])
-                        if not expected_cash.is_finite() or expected_cash <= 0:
-                            raise ValueError("invalid initial cash")
+                        opening_rows = db.execute(
+                            "SELECT payload FROM accounting_events WHERE account_id=? AND event_type='ACCOUNT_OPENED' ORDER BY event_id",
+                            (account_id,),
+                        ).fetchall()
+                        if len(opening_rows) != 1:
+                            raise ValueError("missing or duplicate account-open event")
+                        opening_payload = json.loads(opening_rows[0]["payload"])
+                        expected_cash = Decimal(opening_payload["initial_cash"])
+                        recorded_initial_cash = Decimal(acct["initial_cash"])
+                        if (not expected_cash.is_finite() or expected_cash <= 0
+                                or not recorded_initial_cash.is_finite()
+                                or expected_cash != recorded_initial_cash):
+                            raise ValueError("account initial cash does not match immutable opening event")
                         order_map = {row["order_id"]: row for row in orders}
                         expected_positions: dict[str, int] = {}
                         for commit_row in commit_rows:
