@@ -1,7 +1,39 @@
 import math
 import unittest
 
-from qiyun.multiple_testing import _winner_oos_rank_fraction, probability_of_backtest_overfitting
+from qiyun.multiple_testing import (_winner_oos_rank_fraction, probability_of_backtest_overfitting,\n                                    adjust_p_values)
+
+
+class MultipleTestingCorrectionTests(unittest.TestCase):
+    def test_bonferroni_controls_familywise_error(self):
+        result = adjust_p_values({"a": 0.01, "b": 0.03, "c": 0.20},
+                                 method="bonferroni", alpha=0.05)
+        values = {item.hypothesis: item for item in result.hypotheses}
+        self.assertEqual(result.family_size, 3)
+        self.assertAlmostEqual(values["a"].adjusted_p_value, 0.03)
+        self.assertAlmostEqual(values["b"].adjusted_p_value, 0.09)
+        self.assertTrue(values["a"].significant)
+        self.assertFalse(values["b"].significant)
+
+    def test_benjamini_hochberg_is_monotone_and_order_independent(self):
+        first = adjust_p_values({"c": 0.04, "a": 0.01, "b": 0.03})
+        second = adjust_p_values({"b": 0.03, "c": 0.04, "a": 0.01})
+        self.assertEqual(first, second)
+        values = {item.hypothesis: item.adjusted_p_value for item in first.hypotheses}
+        self.assertAlmostEqual(values["a"], 0.03)
+        self.assertAlmostEqual(values["b"], 0.045)
+        self.assertAlmostEqual(values["c"], 0.04)
+        ordered = [item.adjusted_p_value for item in first.hypotheses]
+        self.assertEqual(ordered, sorted(ordered))
+
+    def test_correction_rejects_incomplete_or_invalid_inputs(self):
+        for bad in ({}, {"a": True}, {"a": float("nan")}, {"a": 1.1}, {"": 0.1}):
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                adjust_p_values(bad)
+        with self.assertRaises(ValueError):
+            adjust_p_values({"a": 0.1}, method="holm")
+        with self.assertRaises(ValueError):
+            adjust_p_values({"a": 0.1}, alpha=True)
 
 
 class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
