@@ -329,7 +329,7 @@ class UnifiedFillCoordinator:
                         "accounting_accounts", "accounting_lots", "accounting_fills", "unified_fill_commits",
                         "fill_portfolio_risk_evidence", "execution_report_evidence", "execution_report_quarantine",
                         "execution_report_quarantine_resolutions", "accounting_event_posts",
-                        "accounting_approval_nonces", "lifecycle_authoritative_reports", "lifecycle_events"}
+                        "accounting_approval_nonces", "accounting_event_source_evidence", "lifecycle_authoritative_reports", "lifecycle_events"}
             missing = sorted(required - exists)
             if missing:
                 differences.append("缺少账本表:" + ",".join(missing))
