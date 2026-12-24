@@ -136,8 +136,8 @@ class EventBacktester:
         rejected: dict[str, int] = {}
         pending_sells: dict[str, list[BacktestOrder]] = {}
 
-        def reject(reason: str) -> None:
-            rejected[reason] = rejected.get(reason, 0) + 1
+        def reject(reason: str, count: int = 1) -> None:
+            rejected[reason] = rejected.get(reason, 0) + count
 
         codes = {b.code for b in bars}
         for order in orders:
@@ -208,9 +208,6 @@ class EventBacktester:
                 if retry_sells:
                     pending_sells.setdefault(bar.code, []).extend(retry_sells)
 
-            if pending_sells:
-                reject("sell_pending_at_end", sum(len(items) for items in pending_sells.values()))
-
             held = {lot.code for lot in ledger.lots}
             if held:
                 # A suspended holding retains its last valid close; a never-priced
@@ -221,6 +218,9 @@ class EventBacktester:
             equity.append((session_date, asset))
             peak = max(peak, asset)
             max_dd = max(max_dd, (peak - asset) / peak if peak else 0.0)
+
+        if pending_sells:
+            reject("sell_pending_at_end", sum(len(items) for items in pending_sells.values()))
 
         held = {lot.code for lot in ledger.lots}
         final_asset = ledger.snapshot({c: marks[c] for c in held}).total_asset if held else ledger.cash
