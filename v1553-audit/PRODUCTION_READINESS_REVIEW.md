@@ -321,3 +321,13 @@ The internal PAPER audit now rebuilds cash from account initial cash plus every 
 Exact tested head `1864dc1c91f79517a4aa396ece165683911200df`: push and PR security/acceptance passed **982 backend tests**; push and PR archive validation passed; dependency audit found no known vulnerabilities, Python compilation passed, production wheel built and all 72 wheel entries verified.
 
 This remains an internal PAPER consistency check, not independent broker cash/position reconciliation. Corporate actions, external cash movements and production opening-position imports need separately governed source events. Live trading and reconciliation recovery importer remain disabled.
+
+## Receipt-bound cash, position and FIFO cost audit — 2026-12-24
+
+The internal PAPER audit now binds opening cash to the immutable account-open event, rebuilds cash and net instrument quantities from immutable unified-fill receipts, and compares them with account cash and aggregate FIFO lots. Every remaining FIFO lot must map to a valid immutable BUY receipt; lot ID, instrument, trade date, unit cost and quantity ceiling are checked against that receipt. Mismatches lock the account.
+
+Regression coverage includes account cash, opening cash, FIFO quantity and unit-cost tampering. The full-sell test now establishes inventory through a real unified BUY fill and sells it on the next trading day.
+
+Exact tested head `59b3c3e4fff026f5d859e5430130619b3ce53ad2`: push and PR security/acceptance passed **984 backend tests**; push and PR archive validation passed; pip-audit found no known vulnerabilities, compile passed, production wheel built and all 72 entries verified.
+
+This is internal single-database PAPER consistency, not independent broker reconciliation. Corporate actions, external cash movements and governed production opening-position imports remain open. Live trading and reconciliation recovery importer remain disabled.
