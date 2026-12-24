@@ -516,6 +516,17 @@ def prepare_recovery_plan(
     max_snapshot_age_seconds: int = 60,
 ) -> RecoveryPlan:
     """Build a deterministic read-only plan; it cannot authorize or execute recovery."""
+    if not isinstance(database, (str, Path)):
+        raise TypeError("database必须为str或Path")
+    raw_database = str(database)
+    if (not raw_database or raw_database != raw_database.strip()
+            or raw_database == ":memory:" or raw_database.startswith("file:")
+            or "\\x00" in raw_database):
+        raise ValueError("恢复计划只接受规范的持久化SQLite文件路径")
+    database_path = Path(raw_database).expanduser().resolve()
+    if not database_path.is_file():
+        raise FileNotFoundError("恢复计划数据库文件不存在")
+    database = database_path
     if isinstance(quarantine_id, bool) or not isinstance(quarantine_id, int) or quarantine_id <= 0:
         raise ValueError("quarantine_id必须为正整数")
     if not isinstance(scope, ReconciliationImportScope):
