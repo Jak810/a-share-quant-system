@@ -145,8 +145,9 @@ def risk_review(candidate: CandidateInput) -> AgentOpinion:
 def review_candidate(candidate: CandidateInput, now: datetime,
                      min_score: float = 65.0) -> ResearchDecision:
     """Independent analyst/skeptic/risk review; risk veto always dominates."""
-    if not 0 <= min_score <= 100:
-        raise ValueError("min_score必须在0到100之间")
+    if (isinstance(min_score, bool) or not isinstance(min_score, (int, float))
+            or not isfinite(min_score) or not 0 <= min_score <= 100):
+        raise ValueError("min_score必须为0到100之间的有限数值")
     opinions = (analyst_review(candidate), skeptic_review(candidate, now), risk_review(candidate))
     refs = tuple(dict.fromkeys(ref for op in opinions for ref in op.evidence_refs))
     score = opinions[0].score
