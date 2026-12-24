@@ -82,9 +82,11 @@ def run_sma_parameter_grid(
     slows = tuple(slow_windows)
     if not fasts or not slows:
         raise ValueError("参数网格不能为空")
-    combos = tuple(product(fasts, slows))
-    if len(combos) > max_combinations:
+    if len(fasts) * len(slows) > max_combinations:
         raise ValueError("参数组合超过max_combinations上限")
+    if len(set(fasts)) != len(fasts) or len(set(slows)) != len(slows):
+        raise ValueError("参数网格不得包含重复窗口")
+    combos = tuple(product(fasts, slows))
     for fast, slow in combos:
         if any(isinstance(x, bool) or not isinstance(x, int) for x in (fast, slow)):
             raise ValueError("均线参数必须为整数且不得为布尔值")
