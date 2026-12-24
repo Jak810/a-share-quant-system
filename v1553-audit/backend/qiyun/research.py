@@ -25,9 +25,11 @@ class FactorEvidence:
             raise ValueError("因子证据必须包含名称、来源和批次ID")
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("因子时间戳必须带时区")
-        if not isfinite(self.value) or not -1 <= self.value <= 1:
+        if (isinstance(self.value, bool) or not isinstance(self.value, (int, float))
+                or not isfinite(self.value) or not -1 <= self.value <= 1):
             raise ValueError("因子值必须是-1到1之间的有限数")
-        if not isfinite(self.weight) or not 0 <= self.weight <= 1:
+        if (isinstance(self.weight, bool) or not isinstance(self.weight, (int, float))
+                or not isfinite(self.weight) or not 0 <= self.weight <= 1):
             raise ValueError("因子权重必须在0到1之间")
         if not self.rationale.strip():
             raise ValueError("因子证据必须说明理由")
