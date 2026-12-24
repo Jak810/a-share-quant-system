@@ -327,3 +327,13 @@ This hardens the single-file atomic PAPER posting foundation. It does not implem
 - 拆股/合股/送股要求证券和整数比例；权利发行、并购转换、退市结算等未定义语义的事件类型fail-closed拒绝。
 - 精确源码头 `56926b37233021cdbfb75d4fad8b3d64642e8db5`：后端1,020项测试通过；四项Push/PR安全验收及归档验证成功；依赖一致性、编译、生产wheel构建通过；pip-audit无已知漏洞；74项wheel内容验证通过。
 - 未关闭：没有可用现金/预留现金校验、数据库入账、双人审批nonce持久化、身份认证、来源密钥治理、持仓/FIFO原子调整或账务重放审计。
+
+
+## 2026-12-24 — Atomic PAPER cash events
+
+- Implemented a shared-database atomic writer for cash deposits, withdrawals and cash dividends.
+- Durable append-only journals now retain event receipts, raw signed source evidence, two approver signatures/timestamps and consumed nonces.
+- Exact idempotent retries return the original receipt; source payload conflicts, duplicate/stale source sequences, invalid approvals, reused nonces, locked accounts and cash overdrafts fail closed.
+- Internal audit replays cash-changing events and unified fills in event order, checks the account cash aggregate, and cross-checks source/approval evidence.
+- Exact tested source head `3b50f1b369ec1e866ecef97e5525ded24304b2dd`: 1,029 backend tests passed; push security/acceptance and archive validation succeeded; dependency, security, compile, wheel and 74-entry checks passed.
+- Still open: production identity/key governance, externally trusted provider onboarding, independent dividend entitlement/record-date evidence, share corporate-action FIFO lot transformation and replay, cash reservation/withdrawal policy integration, WORM, multi-host recovery coordination, broker sandbox and domestic market-data credentials.

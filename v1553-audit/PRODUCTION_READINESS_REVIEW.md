@@ -386,3 +386,14 @@ The pure event contract now binds cash-movement terms to the exact cash delta: d
 Exact source head `56926b37233021cdbfb75d4fad8b3d64642e8db5`: all four push/PR security and archive workflows passed; **1,020 backend tests passed**; dependency consistency, compile and production wheel build passed; pip-audit reported no known vulnerabilities; all 74 wheel entries verified.
 
 These are validations of proposed event data only. They do not check available/reserved cash, post entries, enforce durable nonce consumption, authenticate human approvers or providers, or replay cash and FIFO positions. No posting authority is enabled.
+
+
+## 2026-12-24 — PAPER cash-event writer implemented
+
+The unified coordinator now supports atomic PAPER posting for deposits, withdrawals and cash dividends. One SQLite `BEGIN IMMEDIATE` transaction writes the append-only accounting event, updates cash, stores an idempotency receipt and signed source evidence, and consumes two distinct approval nonces. It rejects source-identity conflicts, stale source sequences, invalid/expired approvals, future-dated events, locked accounts and cash overdrafts. Dividend quantity is checked against the current PAPER lots.
+
+The internal audit now replays fills and cash events in event order and verifies the account cash total, event receipt binding, original source payload digest and dual-approval nonce journal. The source evidence, event receipts and approval nonce rows have immutable triggers.
+
+Exact tested source head `3b50f1b369ec1e866ecef97e5525ded24304b2dd`: 1,029 backend tests passed; all push security/acceptance and archive workflows succeeded; dependency consistency, pip-audit, compilation, wheel build and 74 wheel entries verified.
+
+**Not production ready:** this is a single-host PAPER SQLite implementation. The source/approval verifiers are injected interfaces; no production identity provider, KMS/HSM, provider onboarding, independent entitlement source, WORM or HA/fencing is certified. Share corporate actions remain blocked because FIFO lot transformation/replay is not implemented. Broker sandbox and domestic market-data integration still require external accounts/credentials and separate production isolation.

@@ -132,3 +132,14 @@ The current pure contract deliberately accepts only cash deposits, cash withdraw
 - Rights, merger/conversion, delisting settlement and manual correction event types remain rejected until their independent source, entitlement, conversion and cash semantics are specified.
 
 These checks validate internal arithmetic and event shape only. They do not prove entitlement, calculate available cash after reservations, settle tax, perform corporate-action lot allocation, or authorize posting. The future writer must perform all entitlement/source checks and exact account-state validation inside the same transaction as the event insert and cash/position updates.
+
+
+## 10. Implemented atomic PAPER cash-event writer
+
+The event contract is now consumed by `UnifiedFillCoordinator.post_accounting_event` for only three event classes: `CASH_DEPOSIT`, `CASH_WITHDRAWAL` and `CASH_DIVIDEND`.
+
+The method requires a trusted source-key allowlist and an injected source verifier returning literal `True`; it requires two distinct non-initiator approvals bound to the exact canonical event digest, each with a distinct nonce and a maximum 15-minute validity period. The transaction uses `BEGIN IMMEDIATE`, checks source idempotency/conflicts and optional monotonic source sequence, checks account locks and current cash, verifies dividend quantity against current PAPER lots, then atomically writes the accounting event, updates cash, persists an idempotency receipt, persists raw source bytes/signature, and consumes both approval nonces with their signed approval evidence. Exact duplicate source events return the original receipt; conflicting content and nonce replay are rejected.
+
+The internal account audit replays fill and cash events in event-ID order, checks the final cash aggregate, and cross-checks event receipts, source evidence digest and approval nonce evidence. SQLite triggers protect the new receipt, source-evidence and nonce journals against ordinary UPDATE/DELETE.
+
+**Explicit limits:** share corporate actions remain disabled at the writer because split/reverse-split/bonus handling must transform FIFO lots and be replayed against immutable fills. The writer does not establish record-date entitlement, tax policy, cash-reservation policy or independent provider truth. Injected verifiers are not a production identity provider or key-management service. This remains a single-host PAPER SQLite reference implementation, not production/HA or broker reconciliation.

@@ -494,3 +494,27 @@ No code was changed and no new tests were run for this inventory note. It record
 - 拆股/合股/送股事件要求证券标识、正整数比例，且不得混入现金变化或未计算的持仓数量变化。权利发行、合并、退市结算等未完成语义定义的类型明确拒绝。
 - 精确源码头 `56926b37233021cdbfb75d4fad8b3d64642e8db5`：Push/PR安全验收和Push/PR归档验证四项工作流全部成功；完整后端 **1,020项测试通过**；依赖一致性、编译和生产wheel构建通过；pip-audit未发现已知漏洞；74项wheel内容验证通过。
 - 仍是纯契约验证，不执行账务写入、不校验可用现金/预留资金、不持久化审批nonce、不认证真实身份/外部来源，也不重放现金和FIFO持仓账本。所有实际入账仍待统一原子写入器和完整审计。
+
+
+## 2026-12-24 — Atomic PAPER cash-event posting and durable dual approval
+
+Implemented in `UnifiedFillCoordinator.post_accounting_event`:
+
+- Cash deposits, withdrawals and cash dividends are now posted through a single `BEGIN IMMEDIATE` SQLite transaction against the same shared PAPER database as the accounting/fill ledgers.
+- The transaction atomically writes the append-only accounting event, updates account cash, stores the idempotency receipt, persists original signed source bytes/signature, and consumes both approval nonces with the approval identities, signatures and validity timestamps.
+- Source identity is unique by namespace + source event ID; exact retries return the prior receipt, while changed payload under the same source identity is rejected.
+- Optional source sequence values must increase monotonically per account/source namespace. Duplicate or stale sequence values fail closed.
+- Both approvers must be distinct and different from the initiator, approve the exact canonical event digest, pass the injected verifier, and use distinct durable nonces. Approval lifetime is capped at 15 minutes.
+- Source verifier must return literal `True`; trusted source key allowlist is required. Event timestamps cannot be future-dated.
+- Withdrawals cannot reduce ledger cash below zero; dividend eligible quantity must equal the current PAPER lot quantity for the instrument.
+- Share actions (split/reverse split/bonus), rights, merger and delisting events remain blocked from posting until FIFO lot transformation and replay are implemented.
+
+Audit integration:
+- Internal account audit replays unified fills and cash events in event-ID order and compares the result with the account cash balance.
+- It cross-checks event receipts, original source payload SHA-256, signer/signature evidence and exactly two immutable approval nonce receipts per posted event.
+- Source evidence, event receipts and approval nonce journals are protected by SQLite no-update/no-delete triggers.
+- Added regression tests for successful deposit, exact idempotent retry, conflicting source identity, reused nonce, overdraft, invalid verifier result, dividend position entitlement, monotonic source sequence, approval expiry, immutable evidence and transaction rollback.
+
+Exact tested source head: `3b50f1b369ec1e866ecef97e5525ded24304b2dd`. Push security/acceptance and archive validation passed; **1,029 backend tests passed**; dependency consistency, pip-audit, compilation, production wheel build and all **74 wheel entries** passed.
+
+Scope remains PAPER/single-host SQLite. Injected verifiers are trust boundaries, not a production identity provider or KMS/HSM. This does not establish external source truth, multi-host/HA atomicity, independent broker reconciliation, tax policy or WORM storage. Corporate-action share-lot mutation is not enabled. No live trading authority or recovery importer is enabled.
