@@ -414,6 +414,37 @@ class RecoveryPlanTests(unittest.TestCase):
         ))
         self.assertTrue(any("fees contains duplicate rows" in item for item in plan.blockers))
 
+    def test_snapshot_rejects_duplicate_logical_fee_ids_with_different_amounts(self):
+        plan = self.plan(broker_snapshot=self.snapshot(
+            fees=[
+                {"fee_id": "fee-1", "amount": "1.00"},
+                {"fee_id": "fee-1", "amount": "2.00"},
+            ],
+        ))
+        self.assertTrue(any("fees contains duplicate logical identities" in item
+                            for item in plan.blockers))
+
+    def test_snapshot_rejects_reservation_arithmetic_overcommit(self):
+        plan = self.plan(broker_snapshot=self.snapshot(
+            reservations=[{
+                "reservation_id": "res-1", "amount": "100",
+                "remaining": "60", "committed": "50", "status": "OPEN",
+            }],
+        ))
+        self.assertTrue(any("reservation remaining plus committed exceeds amount" in item
+                            for item in plan.blockers))
+
+    def test_snapshot_rejects_risk_budget_overcommit(self):
+        plan = self.plan(broker_snapshot=self.snapshot(
+            risk_budgets=[{
+                "scope": "ACCOUNT", "scope_key": "acct-1",
+                "limit_amount": "100", "reserved_amount": "70",
+                "committed_amount": "40",
+            }],
+        ))
+        self.assertTrue(any("risk budget reserved plus committed exceeds limit" in item
+                            for item in plan.blockers))
+
     def test_tampered_account_open_event_is_blocked(self):
         self.coordinator.accounting.open_account("acct-1", "100000.00")
         with self.coordinator._session() as db:
