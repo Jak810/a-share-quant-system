@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from hashlib import sha256
 import json
 from collections.abc import Mapping
@@ -14,9 +14,6 @@ from typing import Callable
 _EVENT_TYPES = {
     "CASH_DEPOSIT", "CASH_WITHDRAWAL", "CASH_DIVIDEND",
     "SPLIT", "REVERSE_SPLIT", "BONUS_SHARES",
-    "RIGHTS_SUBSCRIPTION", "RIGHTS_EXPIRY",
-    "MERGER_CONVERSION", "DELISTING_SETTLEMENT",
-    "MANUAL_CORRECTION",
 }
 _MAX_SOURCE_BYTES = 1_000_000
 _MAX_TERMS_BYTES = 65_536
@@ -157,12 +154,43 @@ class AccountingEventEnvelope:
         terms_json = json.dumps(_thaw_json(frozen_terms), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
         if len(terms_json.encode("utf-8")) > _MAX_TERMS_BYTES:
             raise ValueError("terms exceed size limit")
-        if self.event_type == "CASH_DEPOSIT" and cash <= 0:
-            raise ValueError("cash deposit must have a positive cash_delta")
-        if self.event_type == "CASH_WITHDRAWAL" and cash >= 0:
-            raise ValueError("cash withdrawal must have a negative cash_delta")
-        if self.event_type == "CASH_DIVIDEND" and (cash <= 0 or self.instrument is None):
-            raise ValueError("cash dividend requires positive cash_delta and an instrument")
+        if self.event_type in {"CASH_DEPOSIT", "CASH_WITHDRAWAL"}:
+            principal_raw, fee_raw = frozen_terms.get("principal"), frozen_terms.get("fee")
+            if not isinstance(principal_raw, str) or not isinstance(fee_raw, str):
+                raise ValueError("cash movement requires decimal-string principal and fee terms")
+            principal = _decimal(principal_raw, "terms.principal")
+            fee = _decimal(fee_raw, "terms.fee")
+            if principal <= 0 or fee < 0:
+                raise ValueError("cash movement principal/fee is outside the permitted range")
+            with localcontext() as context:
+                context.prec = 512
+                expected_delta = principal - fee if self.event_type == "CASH_DEPOSIT" else -(principal + fee)
+            if self.event_type == "CASH_DEPOSIT" and fee > principal:
+                raise ValueError("cash deposit fee cannot exceed principal")
+            if cash != expected_delta or (self.event_type == "CASH_DEPOSIT" and cash <= 0):
+                raise ValueError("cash movement delta does not match principal and fee")
+        if self.event_type == "CASH_DIVIDEND":
+            if self.instrument is None:
+                raise ValueError("cash dividend requires an instrument")
+            quantity = _positive_int(frozen_terms.get("eligible_quantity"), "terms.eligible_quantity")
+            decimal_terms = {}
+            for key in ("gross_per_share", "gross_amount", "withholding_amount", "net_amount"):
+                raw = frozen_terms.get(key)
+                if not isinstance(raw, str):
+                    raise ValueError(f"cash dividend requires decimal-string {key}")
+                decimal_terms[key] = _decimal(raw, f"terms.{key}")
+            per_share = decimal_terms["gross_per_share"]
+            gross = decimal_terms["gross_amount"]
+            withholding = decimal_terms["withholding_amount"]
+            net = decimal_terms["net_amount"]
+            if per_share < 0 or gross < 0 or withholding < 0 or net < 0:
+                raise ValueError("cash dividend amounts must be nonnegative")
+            with localcontext() as context:
+                context.prec = 512
+                expected_gross = per_share * quantity
+                expected_net = gross - withholding
+            if gross != expected_gross or net != expected_net or cash != net or cash <= 0:
+                raise ValueError("cash dividend amounts do not reconcile")
         if self.event_type in {"SPLIT", "REVERSE_SPLIT", "BONUS_SHARES"}:
             if self.instrument is None or cash != 0:
                 raise ValueError("share corporate action requires an instrument and zero cash_delta")

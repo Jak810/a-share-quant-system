@@ -17,6 +17,7 @@ def event(**changes):
         source_namespace="bank-feed", source_event_id="bank-event-1",
         currency="CNY", effective_at=NOW - timedelta(minutes=1), created_at=NOW,
         source_payload=b'{"amount":"100.00"}', cash_delta=Decimal("100.00"),
+        terms={"principal": "100.00", "fee": "0.00"},
     )
     fields.update(changes)
     return AccountingEventEnvelope(**fields)
@@ -56,11 +57,42 @@ class AccountingEventEnvelopeTests(unittest.TestCase):
             event(event_type="SPLIT", cash_delta=Decimal("0"),
                   instrument="600000.SH", terms={"numerator": True, "denominator": 1})
 
-    def test_event_semantics_reject_wrong_cash_sign_or_missing_instrument(self):
+    def test_cash_movement_terms_bind_exact_principal_fee_and_delta(self):
+        withdrawal = event(
+            event_type="CASH_WITHDRAWAL", cash_delta=Decimal("-102.50"),
+            terms={"principal": "100.00", "fee": "2.50"},
+        )
+        self.assertEqual(withdrawal.cash_delta, Decimal("-102.50"))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            event(cash_delta=Decimal("99.99"))
+        with self.assertRaisesRegex(ValueError, "fee cannot exceed"):
+            event(cash_delta=Decimal("0"), terms={"principal": "1", "fee": "2"})
+
+    def test_dividend_terms_reconcile_entitlement_gross_withholding_and_net(self):
+        item = event(
+            event_type="CASH_DIVIDEND", instrument="600000.SH",
+            cash_delta=Decimal("20.00"),
+            terms={"eligible_quantity": 100, "gross_per_share": "0.25",
+                   "gross_amount": "25.00", "withholding_amount": "5.00",
+                   "net_amount": "20.00"},
+        )
+        self.assertEqual(item.cash_delta, Decimal("20.00"))
+        with self.assertRaisesRegex(ValueError, "do not reconcile"):
+            event(
+                event_type="CASH_DIVIDEND", instrument="600000.SH",
+                cash_delta=Decimal("19.00"),
+                terms={"eligible_quantity": 100, "gross_per_share": "0.25",
+                       "gross_amount": "25.00", "withholding_amount": "5.00",
+                       "net_amount": "20.00"},
+            )
         with self.assertRaises(ValueError):
-            event(cash_delta=Decimal("-100"))
-        with self.assertRaises(ValueError):
-            event(event_type="CASH_DIVIDEND", instrument=None)
+            event(event_type="CASH_DIVIDEND", instrument="600000.SH",
+                  cash_delta=Decimal("20"), terms={})
+
+    def test_unsupported_action_types_are_not_accepted(self):
+        for action in ("RIGHTS_SUBSCRIPTION", "MERGER_CONVERSION", "DELISTING_SETTLEMENT"):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                event(event_type=action)
 
     def test_event_type_requires_a_supported_string(self):
         with self.assertRaises(ValueError):
