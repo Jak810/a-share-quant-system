@@ -471,6 +471,15 @@ class RecoveryPlanTests(unittest.TestCase):
         plan = self.plan()
         self.assertTrue(any("跨账本成交ID不一致" in item for item in plan.blockers))
 
+    def test_recovery_planner_requires_an_existing_persistent_database_file(self):
+        for invalid in (":memory:", "file:shared?mode=memory&cache=shared", " "):
+            with self.subTest(database=invalid), self.assertRaises(ValueError):
+                self.plan(database=invalid)
+        with self.assertRaises(TypeError):
+            self.plan(database=None)
+        with self.assertRaises(FileNotFoundError):
+            self.plan(database=str(Path(self.tmp.name) / "missing.sqlite3"))
+
     def test_unknown_quarantine_id_is_not_guessed(self):
         with self.assertRaises(KeyError):
             self.plan(quarantine_id=999999)
