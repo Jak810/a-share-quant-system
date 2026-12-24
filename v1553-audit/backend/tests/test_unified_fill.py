@@ -426,7 +426,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self._post_paper_cash_event(event, approvals)
         second, second_approvals = self._make_paper_cash_event(
             event_id="cash-2", source_event_id="source-2", event_type="CASH_WITHDRAWAL",
-            cash_delta="-100001", terms={"principal":"100000", "fee":"1"})
+            cash_delta="-100102", terms={"principal":"100101", "fee":"1"})
         from qiyun.accounting_event_contract import DualApprovalEvidence
         reused = tuple(DualApprovalEvidence(
             approver_id=item.approver_id, request_sha256=second.canonical_payload_sha256,
