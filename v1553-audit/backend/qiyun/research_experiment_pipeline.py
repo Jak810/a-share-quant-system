@@ -486,6 +486,8 @@ class ResearchExperimentRecorder:
             raise ValueError("started_at必须带时区")
         if finished_at.tzinfo is None or finished_at.utcoffset() is None:
             raise ValueError("finished_at必须带时区")
+        if dataset_cutoff > started_at:
+            raise ValueError("实验数据截止时间不得晚于实验开始时间，防止研究前视偏差")
         if finished_at < started_at:
             raise ValueError("finished_at不得早于started_at")
         if not isinstance(outcome, str) or outcome not in {"SUCCEEDED", "FAILED", "ABANDONED", "EXCLUDED"}:
