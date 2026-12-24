@@ -313,3 +313,11 @@ The internal PAPER ledger audit now compares each accounting fill's `realized_pn
 Exact source head `151f14d22b2b5ea2038da22a7d4a9c478553df11`: push and PR security/acceptance passed **980 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit (no known vulnerabilities), Python compilation, production wheel build and 72-entry wheel verification passed.
 
 This is an internal cross-ledger invariant, not independent broker reconciliation or production certification. The recovery importer remains disabled; no quarantined fill is booked, no recovery nonce is consumed, no UNKNOWN reservation is released and no account is unlocked. PR #2 remains Draft/Open/unmerged.
+
+## Cash and net-position reconstruction from immutable receipts — 2026-12-24
+
+The internal PAPER audit now rebuilds cash from account initial cash plus every immutable unified-fill receipt, using the associated lifecycle order side and the receipt's quantity, price and fees. It also rebuilds net instrument quantities and compares them with the aggregate FIFO lot book. A mismatch locks the account. Regression tests cover cash tampering and FIFO lot quantity tampering; the full-sell lifecycle test now creates its opening inventory through a real unified buy fill and sells it on the next day.
+
+Exact tested head `1864dc1c91f79517a4aa396ece165683911200df`: push and PR security/acceptance passed **982 backend tests**; push and PR archive validation passed; dependency audit found no known vulnerabilities, Python compilation passed, production wheel built and all 72 wheel entries verified.
+
+This remains an internal PAPER consistency check, not independent broker cash/position reconciliation. Corporate actions, external cash movements and production opening-position imports need separately governed source events. Live trading and reconciliation recovery importer remain disabled.
