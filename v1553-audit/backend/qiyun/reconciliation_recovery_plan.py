@@ -766,6 +766,51 @@ def prepare_recovery_plan(
                     if field == "open_orders":
                         raise ValueError("open order missing/duplicate")
                     raise ValueError(field + " contains duplicate rows")
+            # Validate natural identities and monetary invariants, not merely
+            # byte-for-byte duplicate rows. Two rows with the same fee/reservation
+            # key but altered amounts are still a duplicate logical record.
+            identity_fields = {
+                "fees": ("fee_id",),
+                "reservations": ("reservation_id",),
+                "risk_budgets": ("scope", "scope_key"),
+            }
+            for field, keys in identity_fields.items():
+                identities = []
+                for item in snapshot_payload[field]:
+                    values = tuple(item.get(key) for key in keys)
+                    if any(not isinstance(value, str) or not value or value != value.strip()
+                           or any(ord(char) < 32 or ord(char) == 127 for char in value)
+                           for value in values):
+                        raise ValueError(field + " contains missing or malformed identity")
+                    identities.append(values)
+                if len(identities) != len(set(identities)):
+                    raise ValueError(field + " contains duplicate logical identities")
+
+            def snapshot_amount(value, field, *, positive=False):
+                if isinstance(value, bool):
+                    raise ValueError(field + " amount is invalid")
+                amount = Decimal(str(value))
+                if (not amount.is_finite() or (amount <= 0 if positive else amount < 0)):
+                    raise ValueError(field + " amount is invalid")
+                return amount
+
+            for fee in snapshot_payload["fees"]:
+                snapshot_amount(fee.get("amount"), "fee")
+            for reservation in snapshot_payload["reservations"]:
+                amount = snapshot_amount(reservation.get("amount"), "reservation", positive=True)
+                remaining = snapshot_amount(reservation.get("remaining"), "reservation")
+                committed = snapshot_amount(reservation.get("committed"), "reservation")
+                if remaining + committed > amount:
+                    raise ValueError("reservation remaining plus committed exceeds amount")
+                if not isinstance(reservation.get("status"), str) or not reservation["status"]:
+                    raise ValueError("reservation status is invalid")
+            for budget in snapshot_payload["risk_budgets"]:
+                maximum = snapshot_amount(budget.get("limit_amount"), "risk budget")
+                reserved = snapshot_amount(budget.get("reserved_amount"), "risk budget")
+                committed = snapshot_amount(budget.get("committed_amount"), "risk budget")
+                if reserved + committed > maximum:
+                    raise ValueError("risk budget reserved plus committed exceeds limit")
+
             position_ids = []
             for position in snapshot_payload["positions"]:
                 if not isinstance(position, dict):
