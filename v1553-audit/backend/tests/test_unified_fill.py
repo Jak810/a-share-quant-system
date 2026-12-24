@@ -434,8 +434,12 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             signature=item.signature) for item,old in zip(second_approvals,approvals))
         with self.assertRaisesRegex(ValueError,"nonce已被消费"):
             self._post_paper_cash_event(second,reused)
+        overdraft, overdraft_approvals = self._make_paper_cash_event(
+            event_id="cash-overdraft", source_event_id="source-overdraft",
+            event_type="CASH_WITHDRAWAL", cash_delta="-100102",
+            terms={"principal":"100101", "fee":"1"})
         with self.assertRaisesRegex(ValueError,"现金为负"):
-            self._post_paper_cash_event(second,second_approvals)
+            self._post_paper_cash_event(overdraft,overdraft_approvals)
         self.assertEqual(self.c.accounting.snapshot("acct").cash,Decimal("100100"))
 
     def test_cash_event_source_conflict_and_invalid_approval_fail_closed(self):
