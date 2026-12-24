@@ -120,7 +120,7 @@ def run_sma_parameter_grid(
             eligible = [o for o in all_orders
                         if (o.signal_at.date() >= start if index == 0 else o.signal_at.date() > start)
                         and o.signal_at.date() < end]
-            visible_bars = [bar for bar in bars if bar.timestamp.date() <= end]
+            visible_bars = [bar for bar in bars if bar.timestamp.date() < end]
             if not visible_bars:
                 raise ValueError("区间内没有可用行情")
             report = EventBacktester(initial_cash, fees).run(visible_bars, eligible)
