@@ -190,6 +190,34 @@ class SQLiteMarketStore:
             ))
         return tuple(bars)
 
+    def audit_dataset(
+        self, codes: Sequence[str], start: date, end: date, *,
+        source: str, adjustment_basis: str,
+        expected_observations,
+        source_lineage_verified: bool,
+        corporate_actions_point_in_time: bool,
+        trading_calendar_verified: bool,
+        future_available_at_count: int,
+    ):
+        """Audit a selected store snapshot against an explicit expected panel.
+
+        The expected panel must come from verified exchange sessions and
+        point-in-time security lifecycles. External attestations are mandatory
+        inputs; the store does not manufacture them.
+        """
+        from .data_quality import audit_market_bars
+        bars = self.load_bars(codes, start, end, source=source,
+                              adjustment_basis=adjustment_basis)
+        if not bars:
+            raise ValueError("指定范围内没有行情数据")
+        return audit_market_bars(
+            bars, expected_observations=expected_observations,
+            source_lineage_verified=source_lineage_verified,
+            corporate_actions_point_in_time=corporate_actions_point_in_time,
+            trading_calendar_verified=trading_calendar_verified,
+            future_available_at_count=future_available_at_count,
+        )
+
     def is_open_day(self, exchange: str, day: date, source: str) -> bool | None:
         if (exchange not in {"SSE", "SZSE", "BSE"} or type(day) is not date
                 or not isinstance(source, str) or not source or source != source.strip()
