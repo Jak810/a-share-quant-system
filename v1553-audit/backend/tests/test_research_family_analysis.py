@@ -6,7 +6,7 @@ import unittest
 from qiyun.algorithm_research import AlgorithmResearchRegistry
 from qiyun.experiment_registry import AppendOnlyExperimentRegistry
 from qiyun.research_experiment_pipeline import ResearchExperimentRecorder
-from qiyun.research_family_analysis import analyze_sealed_research_family
+from qiyun.research_family_analysis import analyze_sealed_research_family, analyze_recorded_research_family
 
 
 NOW = datetime(2026, 12, 24, 9, tzinfo=timezone.utc)
@@ -36,7 +36,19 @@ class SealedResearchFamilyAnalysisTests(unittest.TestCase):
                 "candidate", family_id="sma", experiment_id=f"trial-{index}",
                 dataset_sha256=B, dataset_cutoff=NOW - timedelta(days=3),
                 config_sha256=f"{index + 1:064x}",
-                result={"candidate_id": "candidate", "outcome": "SUCCEEDED"},
+                result={
+                    "candidate_id": "candidate", "outcome": "SUCCEEDED",
+                    "validation": {
+                        "observation_dates": [
+                            (date(2025, 1, 1) + timedelta(days=j)).isoformat()
+                            for j in range(8)
+                        ],
+                        "daily_returns": [
+                            (index + 1) * (j - 3.5) * 0.001
+                            for j in range(8)
+                        ],
+                    },
+                },
                 outcome="SUCCEEDED", artifact_sha256=H, created_by="test",
                 started_at=started, finished_at=started + timedelta(minutes=1),
                 allow_unstarted_legacy=True,
@@ -68,6 +80,17 @@ class SealedResearchFamilyAnalysisTests(unittest.TestCase):
         self.assertEqual(result.successful_experiment_ids, tuple(sorted(self.p_values)))
         self.assertEqual(result.correction.family_size, 4)
         self.assertEqual(result.correction.method, "benjamini_hochberg")
+        self.assertEqual(result.pbo.candidate_count, 4)
+        self.assertEqual(result.pbo.observation_count, 8)
+        self.assertEqual(result.observation_start, self.dates[0])
+        self.assertEqual(result.observation_end, self.dates[-1])
+
+    def test_reads_validation_returns_directly_from_sealed_experiment_records(self):
+        self.inventory.seal("sma", now=NOW + timedelta(hours=1))
+        result = analyze_recorded_research_family(
+            self.recorder, family_id="sma", p_values=self.p_values,
+        )
+        self.assertEqual(result.successful_experiment_ids, tuple(sorted(self.p_values)))
         self.assertEqual(result.pbo.candidate_count, 4)
         self.assertEqual(result.pbo.observation_count, 8)
         self.assertEqual(result.observation_start, self.dates[0])
