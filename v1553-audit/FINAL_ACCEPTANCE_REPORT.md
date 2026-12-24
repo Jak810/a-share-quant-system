@@ -441,3 +441,22 @@ This hardens the single-file atomic PAPER posting foundation. It does not implem
 - TradeObservation拒绝bool伪装数值、无效时间对象和非法分区类型；权重提案入口拒绝bool权重/步长、非有限数值、非正整数或bool样本阈值，并验证存储对象及策略标识。
 - 精确源码头：Push/PR安全验收均通过，完整后端989项测试通过；Push/PR归档验证均通过；依赖审计无已知漏洞，Python编译、生产wheel构建及72项内容检查通过。
 - 追加式SQLite触发器属于应用内防误改约束，不等于外部WORM/防管理员篡改存储；策略权重调整仍只是研究建议，不自动改变线上权重或授予交易权限。
+
+
+## 2026-12-24 — Research runner and accounting-scope inventory (audit, not acceptance)
+
+A targeted source inventory confirmed the following repository-owned execution surfaces:
+
+- `ResearchExperimentQueue.run_one` is the governed queued-run entrypoint. Its default configuration requires a concrete `ResearchExperimentRecorder` before a job is claimed; lease recovery also requires an injected worker-liveness authority.
+- `ResearchExperimentRecorder.run_experiment` is the durable STARTED/completion wrapper, and `run_backtest` is the governed wrapper around the research-only `EventBacktester`.
+- `EventBacktester.run` remains a low-level engine method. It does not itself enforce experiment registration; callers requiring family-wide multiple-testing evidence must use the recorder wrapper.
+- `ResearchExperimentQueue(require_experiment_recorder=False)` remains an explicit compatibility escape hatch. It is exercised by compatibility tests. A complete deployment-level inventory proving that no external/custom caller selects this mode has not been established; therefore full runner migration is **not certified**.
+- The experiment recorder mirrors into separate algorithm and family-inventory SQLite stores. Its parity check is point-in-time and is not a cross-database atomic barrier.
+
+Accounting scope was also checked against the current persistent PAPER ledger schema and module inventory:
+
+- The ledger currently establishes accounts through `ACCOUNT_OPENED` and posts fills through the unified fill transaction/event path.
+- No dedicated governed cash-deposit/withdrawal, dividend, split/reverse-split, rights issue, merger, delisting cash-out or other corporate-action posting API was identified in the audited accounting module inventory.
+- The existing fill-based cash/position reconstruction must not be bypassed by ad-hoc SQL or by inserting unmodeled events. Until a unified event model, replay/audit semantics, idempotency keys, source evidence and tests are implemented, external cash movements and corporate actions remain unsupported in the PAPER accounting ledger.
+
+No code was changed and no new tests were run for this inventory note. It records verified scope and unresolved work; it is not an acceptance claim. The reconciliation importer remains disabled, live trading remains disabled, and PR #2 remains Draft/Open/unmerged.

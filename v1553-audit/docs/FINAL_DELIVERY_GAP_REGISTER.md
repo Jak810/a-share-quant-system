@@ -284,3 +284,20 @@ This hardens the single-file atomic PAPER posting foundation. It does not implem
 - 策略观察证据新增禁止UPDATE/DELETE触发器；拒绝bool伪装PnL数值、无效时间/分区；权重提案严格校验有限数值、正整数样本阈值和策略标识。
 - 精确头后端989项测试通过；Push/PR安全验收、Push/PR归档验证均成功；pip-audit无已知漏洞，编译、生产wheel及72项内容检查通过。
 - 该SQLite追加式约束不等于外部WORM；策略适应仍只生成研究建议，不自动改变实盘权重或取得交易权限。
+
+
+## 2026-12-24 — Research runner and accounting-scope audit
+
+**Verified repository entrypoints**
+- Governed queued execution: `ResearchExperimentQueue.run_one`; recorder required by default before queue claim.
+- Durable execution wrapper: `ResearchExperimentRecorder.run_experiment`.
+- Governed backtest wrapper: `ResearchExperimentRecorder.run_backtest`.
+- Low-level engine: `EventBacktester.run`; not self-governing and must not be treated as a complete family-inventory entrypoint.
+- Compatibility escape hatch: `require_experiment_recorder=False` remains in the public queue constructor and is used by compatibility tests. We have not proven that no deployment/custom caller can select it. Full runner migration and family completeness therefore remain open.
+
+**Accounting gaps confirmed**
+- Current ledger records account opening and unified fills; no governed APIs were found in the audited module inventory for deposits/withdrawals or corporate actions (dividends, splits, rights issues, mergers, delistings).
+- Adding those events safely requires one coherent event schema and atomic writer, stable source/idempotency identity, provenance and approval policy, cash/position/cost-basis replay, and corresponding `audit_account` reconstruction and tamper tests. Do not seed balances or mutate accounting tables directly.
+- External cash movement, corporate-action processing and production opening-position import remain blocked pending that design and independent source evidence.
+
+**Scope limitation:** this is a targeted repository/module audit, not proof that all third-party or deployment-specific runner callsites have been enumerated. No code or tests changed in this audit note. The recovery commit coordinator remains non-executable; no quarantined fill is imported, no recovery nonce is consumed, no UNKNOWN reservation is released, and no account is unlocked.
