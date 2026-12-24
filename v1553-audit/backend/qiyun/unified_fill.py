@@ -464,7 +464,7 @@ class UnifiedFillCoordinator:
                                 or not source_evidence["signature"]):
                             differences.append(f"资金事件来源证据绑定不一致:{payload.get('event_id')}")
                         nonce_rows = db.execute(
-                            "SELECT nonce,approver_id,request_sha256,approved_at,expires_at,signature "
+                            "SELECT nonce,account_id,approver_id,request_sha256,approved_at,expires_at,signature "
                             "FROM accounting_approval_nonces WHERE event_id=? ORDER BY approver_id",
                             (payload["event_id"],),
                         ).fetchall()
