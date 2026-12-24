@@ -906,7 +906,6 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
     def test_internal_audit_detects_per_fill_realized_pnl_tampering(self):
         self.post()
         with self.c._session() as db:
-            db.execute("DROP TRIGGER accounting_fills_no_update")
             db.execute("UPDATE accounting_fills SET realized_pnl='123.45' WHERE fill_id='f1'")
             db.execute("UPDATE accounting_accounts SET realized_pnl='123.45' WHERE account_id='acct'")
         result = self.c.audit_account("acct")
