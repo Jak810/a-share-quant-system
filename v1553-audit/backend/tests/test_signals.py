@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 
 from qiyun.backtest import EventBacktester, FeeSchedule, HistoricalBar
 from qiyun.ledger import Side
-from qiyun.signals import (sma_crossover_orders, time_series_momentum_orders,\n                           mean_reversion_orders, close_breakout_orders)
+from qiyun.signals import (sma_crossover_orders, time_series_momentum_orders,
+                           mean_reversion_orders, close_breakout_orders)
 
 
 UTC = timezone.utc
