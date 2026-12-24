@@ -892,6 +892,24 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(result['counts']['lifecycle_fills'], 1)
         self.assertEqual(result['counts']['accounting_fills'], 1)
 
+    def test_internal_audit_detects_account_cash_tampering_against_receipts(self):
+        self.post()
+        with self.c._session() as db:
+            db.execute("UPDATE accounting_accounts SET cash='90000' WHERE account_id='acct'")
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("现金余额" in item for item in result["differences"]))
+
+    def test_internal_audit_detects_fifo_lot_quantity_tampering_against_receipts(self):
+        self.post()
+        with self.c._session() as db:
+            db.execute("UPDATE accounting_lots SET quantity=99 WHERE account_id='acct'")
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("净持仓" in item for item in result["differences"]))
+
     def test_internal_audit_detects_account_realized_pnl_tampering(self):
         self.post()
         with self.c._session() as db:

@@ -235,6 +235,59 @@ class UnifiedFillCoordinator:
                 except Exception:
                     differences.append("会计账户或成交明细已实现盈亏不可解析")
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
+                # Rebuild cash and net quantities from immutable unified-fill
+                # receipts rather than trusting mutable accounting aggregates/lots.
+                try:
+                    if acct is not None:
+                        expected_cash = Decimal(acct["initial_cash"])
+                        if not expected_cash.is_finite() or expected_cash <= 0:
+                            raise ValueError("invalid initial cash")
+                        order_map = {row["order_id"]: row for row in orders}
+                        expected_positions: dict[str, int] = {}
+                        for commit_row in commit_rows:
+                            payload = json.loads(commit_row["result_json"])
+                            order_row = order_map.get(commit_row["order_id"])
+                            if order_row is None:
+                                raise ValueError("missing order")
+                            qty = payload.get("quantity")
+                            if isinstance(qty, bool) or not isinstance(qty, int) or qty <= 0:
+                                raise ValueError("invalid receipt quantity")
+                            price = Decimal(payload["price"])
+                            fees = Decimal(payload["fees"])
+                            if not price.is_finite() or price <= 0 or not fees.is_finite() or fees < 0:
+                                raise ValueError("invalid receipt monetary values")
+                            gross = price * qty
+                            symbol = order_row["instrument"]
+                            if order_row["side"] == "BUY":
+                                expected_cash -= gross + fees
+                                expected_positions[symbol] = expected_positions.get(symbol, 0) + qty
+                            elif order_row["side"] == "SELL":
+                                expected_cash += gross - fees
+                                expected_positions[symbol] = expected_positions.get(symbol, 0) - qty
+                                if expected_positions[symbol] < 0:
+                                    raise ValueError("negative reconstructed position")
+                            else:
+                                raise ValueError("invalid order side")
+                        expected_positions = {symbol: qty for symbol, qty in expected_positions.items() if qty}
+                        recorded_cash = Decimal(acct["cash"])
+                        if not recorded_cash.is_finite() or expected_cash != recorded_cash:
+                            differences.append("会计账户现金余额与不可变成交回执重建结果不一致")
+                        lot_rows = db.execute(
+                            "SELECT instrument,quantity FROM accounting_lots WHERE account_id=?",
+                            (account_id,),
+                        ).fetchall()
+                        lot_positions: dict[str, int] = {}
+                        for lot_row in lot_rows:
+                            if isinstance(lot_row["quantity"], bool) or not isinstance(lot_row["quantity"], int):
+                                raise ValueError("invalid lot quantity")
+                            lot_positions[lot_row["instrument"]] = (
+                                lot_positions.get(lot_row["instrument"], 0) + lot_row["quantity"]
+                            )
+                        lot_positions = {symbol: qty for symbol, qty in lot_positions.items() if qty}
+                        if lot_positions != expected_positions:
+                            differences.append("FIFO持仓批次数量与不可变成交回执重建的净持仓不一致")
+                except Exception:
+                    differences.append("现金或持仓无法依据不可变成交回执完整重建")
                 portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 execution_rows = db.execute("SELECT fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,nonce,executed_at,signed_envelope,broker_envelope_sha256,broker_key_id,trust_registry_version,broker_verified_at FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 terminal_rows = db.execute("""SELECT report_id,order_id,account_id,source_id,source_sequence,status,
