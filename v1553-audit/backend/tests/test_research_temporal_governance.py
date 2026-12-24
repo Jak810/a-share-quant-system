@@ -43,6 +43,16 @@ class ResearchTemporalGovernanceTests(unittest.TestCase):
         result = review_candidate(item, NOW)
         self.assertNotEqual(result.status, "veto")
 
+    def test_boolean_factor_value_and_weight_are_rejected(self):
+        base = dict(
+            factor="momentum", source="vendor:snapshot", observed_at=NOW,
+            batch_id="batch-001", rationale="valid source evidence",
+        )
+        with self.assertRaisesRegex(ValueError, "因子值"):
+            FactorEvidence(value=True, weight=1.0, **base)
+        with self.assertRaisesRegex(ValueError, "因子权重"):
+            FactorEvidence(value=0.5, weight=True, **base)
+
     def test_invalid_max_age_is_fail_closed(self):
         item = candidate()
         from qiyun.research import skeptic_review
