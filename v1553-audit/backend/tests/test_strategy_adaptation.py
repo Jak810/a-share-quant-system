@@ -45,4 +45,37 @@ class StrategyAdaptationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TradeObservation("y", "s", "risk_on", self.now, float("nan"), "src")
 
+    def test_boolean_pnl_and_partition_type_rejected(self):
+        with self.assertRaises(ValueError):
+            TradeObservation("bool-pnl", "s", "risk_on", self.now, True, "src")
+        with self.assertRaises(ValueError):
+            TradeObservation("bad-partition", "s", "risk_on", self.now, 1.0, "src", None)
+
+    def test_strategy_evidence_is_append_only(self):
+        self.add("e1", 10)
+        with self.assertRaises(Exception):
+            self.store._db.execute(
+                "UPDATE strategy_observations SET net_pnl=999 WHERE event_id='e1'"
+            )
+        with self.assertRaises(Exception):
+            self.store._db.execute(
+                "DELETE FROM strategy_observations WHERE event_id='e1'"
+            )
+        self.assertEqual(self.store.performance("s1", "risk_on", "train").net_pnl, 10)
+
+    def test_weight_proposal_rejects_boolean_and_invalid_sample_thresholds(self):
+        for kwargs in (
+            {"current_weight": True},
+            {"max_step": True},
+            {"min_train": True},
+            {"min_test": 0},
+            {"min_train": 1.5},
+        ):
+            with self.subTest(kwargs=kwargs):
+                values = {"current_weight": 0.5}
+                values.update(kwargs)
+                with self.assertRaises(ValueError):
+                    propose_regime_weight(self.store, "s1", "risk_on", **values)
+
+
 if __name__ == "__main__": unittest.main()
