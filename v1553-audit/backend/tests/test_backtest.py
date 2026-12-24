@@ -105,6 +105,18 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(report.trade_count, 1)
         self.assertEqual(report.rejected_orders["t_plus_one"], 1)
 
+    def test_t_plus_one_sell_retries_on_next_session(self):
+        # Buy and sell are both signalled on day 1. The day-2 sell is blocked
+        # by T+1, retained, and filled on day 3 without another signal.
+        orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 1)]
+        report = self.engine.run([bar(1), bar(2), bar(3)], orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.rejected_orders["t_plus_one"], 1)
+        self.assertEqual(report.trades[-1].order_id, "s1")
+        self.assertEqual(report.trades[-1].executed_at, dt(3))
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+
     def test_fees_reduce_final_asset(self):
         bars = [bar(1), bar(2, 10, 10), bar(3, 11, 11), bar(4, 11, 11)]
         orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 3)]
