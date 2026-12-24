@@ -230,3 +230,13 @@ Exact tested source head: `74ff1ba40477e83f2b14bc7ec143b85483f952f9`.
 - Exact-head push and PR security/acceptance passed **957 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 This hardens the single-file atomic PAPER posting foundation. It does not implement or enable the quarantined-fill recovery importer; the recovery commit protocol remains non-executable, and no nonce is consumed, no reservation is released and no account is unlocked.
+
+
+## 2026-12-24 研究时点、签名时效与持久化队列边界加固
+
+- 精确源码验收头：`9c1d533fee8d0704d761c80147ad651d5d26e148`。
+- 研究候选证据增加严格类型与不可变容器校验：因子值/权重拒绝布尔值和非有限数；候选评估时点、因子观测时点及审查时点执行前视偏差检查；无效因子有效期和评分阈值fail-closed。
+- 实验族签名证明有效期限制为最多15分钟；验证时要求审查时间具有真实UTC offset，拒绝无效时区对象。
+- 全球研究队列拒绝`:memory:`及SQLite URI等非持久化别名，并规范化数据库绝对路径，确保队列状态落在明确的持久化文件中。
+- 精确头Push/PR安全验收均通过，完整后端测试**973项通过**；Push/PR归档验证均通过。compileall通过，pip-audit未发现已知漏洞，生产wheel构建成功，72项wheel内容检查通过。
+- 此次仅强化研究治理、证据和持久化队列边界；不代表所有外部Runner已迁移，不证明上游实验族完整性已独立认证，也不关闭跨数据库恢复原子协调、多主机HA/fencing、真实境内行情与券商沙盒等生产缺口。PR #2仍保持Draft/Open，实盘交易与对账恢复导入器继续关闭。
