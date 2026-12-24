@@ -283,13 +283,42 @@ class UnifiedFillCoordinator:
                         if not recorded_cash.is_finite() or expected_cash != recorded_cash:
                             differences.append("会计账户现金余额与不可变成交回执重建结果不一致")
                         lot_rows = db.execute(
-                            "SELECT instrument,quantity FROM accounting_lots WHERE account_id=?",
+                            "SELECT lot_id,source_fill_id,instrument,quantity,unit_cost,bought_on "
+                            "FROM accounting_lots WHERE account_id=?",
                             (account_id,),
                         ).fetchall()
+                        receipt_by_fill = {row["fill_id"]: row for row in commit_rows}
                         lot_positions: dict[str, int] = {}
                         for lot_row in lot_rows:
                             if isinstance(lot_row["quantity"], bool) or not isinstance(lot_row["quantity"], int):
                                 raise ValueError("invalid lot quantity")
+                            source_commit = receipt_by_fill.get(lot_row["source_fill_id"])
+                            source_order = order_map.get(source_commit["order_id"]) if source_commit is not None else None
+                            if source_commit is None or source_order is None or source_order["side"] != "BUY":
+                                differences.append(
+                                    f"FIFO持仓批次缺少有效的不可变买入来源:{lot_row['lot_id']}"
+                                )
+                            else:
+                                source_payload = json.loads(source_commit["result_json"])
+                                source_quantity = source_payload["quantity"]
+                                expected_lot_id = sha256(
+                                    f"{account_id}|{lot_row['source_fill_id']}".encode()
+                                ).hexdigest()
+                                expected_unit_cost = (
+                                    Decimal(source_payload["price"]) * source_quantity
+                                    + Decimal(source_payload["fees"])
+                                ) / source_quantity
+                                expected_bought_on = datetime.fromisoformat(
+                                    source_payload["executed_at"]
+                                ).date().isoformat()
+                                if (lot_row["lot_id"] != expected_lot_id
+                                        or lot_row["instrument"] != source_order["instrument"]
+                                        or lot_row["bought_on"] != expected_bought_on
+                                        or Decimal(lot_row["unit_cost"]) != expected_unit_cost
+                                        or lot_row["quantity"] > source_quantity):
+                                    differences.append(
+                                        f"FIFO批次成本/身份与不可变买入回执不一致:{lot_row['lot_id']}"
+                                    )
                             lot_positions[lot_row["instrument"]] = (
                                 lot_positions.get(lot_row["instrument"], 0) + lot_row["quantity"]
                             )

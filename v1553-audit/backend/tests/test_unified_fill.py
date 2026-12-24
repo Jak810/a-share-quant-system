@@ -927,6 +927,15 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertTrue(result["locked"])
         self.assertTrue(any("现金余额" in item for item in result["differences"]))
 
+    def test_internal_audit_detects_fifo_lot_unit_cost_tampering_against_receipts(self):
+        self.post()
+        with self.c._session() as db:
+            db.execute("UPDATE accounting_lots SET unit_cost='9.99' WHERE account_id='acct'")
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("FIFO批次成本/身份" in item for item in result["differences"]))
+
     def test_internal_audit_detects_fifo_lot_quantity_tampering_against_receipts(self):
         self.post()
         with self.c._session() as db:
