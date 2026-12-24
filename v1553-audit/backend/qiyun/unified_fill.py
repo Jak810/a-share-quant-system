@@ -223,7 +223,17 @@ class UnifiedFillCoordinator:
                 reservations = db.execute("SELECT * FROM reservations WHERE account_id=?", (account_id,)).fetchall()
                 fills = db.execute("SELECT lf.fill_id,lf.order_id,lf.quantity,lf.risk_amount,lo.instrument,lo.side,lo.reservation_id FROM lifecycle_fills lf JOIN lifecycle_orders lo ON lo.order_id=lf.order_id WHERE lo.account_id=? ORDER BY lf.fill_id", (account_id,)).fetchall()
                 budget_fills = db.execute("SELECT f.fill_id,f.risk_amount,f.reservation_id,r.account_id FROM fills f JOIN reservations r ON r.reservation_id=f.reservation_id WHERE r.account_id=? ORDER BY f.fill_id", (account_id,)).fetchall()
-                accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side,price,fees,executed_at FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                accounting_fills = db.execute("SELECT fill_id,quantity,instrument,side,price,fees,executed_at,realized_pnl FROM accounting_fills WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
+                try:
+                    if acct is not None:
+                        recorded_realized = Decimal(acct["realized_pnl"])
+                        fill_realized = [Decimal(row["realized_pnl"]) for row in accounting_fills]
+                        if (not recorded_realized.is_finite()
+                                or not all(value.is_finite() for value in fill_realized)
+                                or sum(fill_realized, Decimal("0")) != recorded_realized):
+                            differences.append("会计账户已实现盈亏与全部成交明细汇总不一致")
+                except Exception:
+                    differences.append("会计账户或成交明细已实现盈亏不可解析")
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
                 portfolio_rows = db.execute("SELECT fill_id,snapshot_sha256,portfolio_risk_sha256,portfolio_risk_valid FROM fill_portfolio_risk_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
                 execution_rows = db.execute("SELECT fill_id,account_id,order_id,source_id,broker_execution_id,source_sequence,cumulative_filled_quantity,report_sha256,nonce,executed_at,signed_envelope,broker_envelope_sha256,broker_key_id,trust_registry_version,broker_verified_at FROM execution_report_evidence WHERE account_id=? ORDER BY fill_id", (account_id,)).fetchall()
