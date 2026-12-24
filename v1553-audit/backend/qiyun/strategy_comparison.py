@@ -13,6 +13,7 @@ from typing import Callable, Sequence
 
 from .backtest import BacktestOrder, EventBacktester, FeeSchedule, HistoricalBar
 from .ledger import Side
+from .models import MAX_ORDER_SHARES, RiskConfig
 from .signals import (
     close_breakout_orders,
     mean_reversion_orders,
@@ -31,6 +32,7 @@ class StrategyPeriodMetrics:
     total_fees: float
     total_slippage_cost: float
     rejected_orders: tuple[tuple[str, int], ...]
+    entry_quantities: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -47,7 +49,78 @@ def _metrics(start: date, end: date, report) -> StrategyPeriodMetrics:
         start, end, report.net_return, report.max_drawdown, report.trade_count,
         report.total_fees, report.total_slippage_cost,
         tuple(sorted(report.rejected_orders.items())),
+        tuple(trade.quantity for trade in report.trades if trade.side == Side.BUY),
     )
+
+
+def _risk_size_orders(
+    orders,
+    bars: Sequence[HistoricalBar],
+    *,
+    initial_cash: float,
+    fees: FeeSchedule,
+    stop_distance_pct: float,
+    risk_config: RiskConfig,
+) -> tuple[BacktestOrder, ...]:
+    """Size long entries from risk budget, single-name/exposure caps and cash."""
+    bars_by_signal = {(bar.code, bar.timestamp): bar for bar in bars}
+    ordered = sorted(orders, key=lambda item: (item.signal_at, item.code, item.order_id))
+    output: list[BacktestOrder] = []
+    active_quantity = 0
+    for order in ordered:
+        if order.side == Side.BUY:
+            if active_quantity:
+                continue
+            signal_bar = bars_by_signal.get((order.code, order.signal_at))
+            if signal_bar is None:
+                raise ValueError("买入信号缺少对应的已完成K线")
+            reference_price = signal_bar.close
+            slippage = fees.slippage_bps / 10000
+            estimated_fill = reference_price * (1 + slippage)
+            per_share_risk = estimated_fill * stop_distance_pct
+            risk_budget = initial_cash * risk_config.risk_per_trade
+            single_name_room = initial_cash * risk_config.max_single_name
+            total_exposure_room = initial_cash * risk_config.max_total_exposure
+            if not all(isfinite(value) and value > 0 for value in (
+                estimated_fill, per_share_risk, risk_budget,
+                single_name_room, total_exposure_room,
+            )):
+                raise ValueError("风险仓位计算参数无效")
+            by_risk = int(risk_budget / per_share_risk)
+            by_single = int(single_name_room / estimated_fill)
+            by_exposure = int(total_exposure_room / estimated_fill)
+            max_shares = min(MAX_ORDER_SHARES, by_risk, by_single, by_exposure)
+            max_units = max_shares // risk_config.lot_size
+
+            # Enforce actual minimum commission and fees, not only a linear
+            # percentage approximation, before accepting the whole-lot size.
+            low, high = 0, max_units
+            while low < high:
+                middle = (low + high + 1) // 2
+                shares = middle * risk_config.lot_size
+                fee = fees.calculate(Side.BUY, shares, estimated_fill)
+                total_cost = shares * estimated_fill + fee
+                if isfinite(total_cost) and total_cost <= initial_cash:
+                    low = middle
+                else:
+                    high = middle - 1
+            active_quantity = low * risk_config.lot_size
+            if active_quantity < risk_config.lot_size:
+                active_quantity = 0
+                continue
+            output.append(BacktestOrder(
+                order.order_id, order.code, order.side, active_quantity,
+                order.signal_at, order.source,
+            ))
+        elif order.side == Side.SELL:
+            if active_quantity <= 0:
+                continue
+            output.append(BacktestOrder(
+                order.order_id, order.code, order.side, active_quantity,
+                order.signal_at, order.source,
+            ))
+            active_quantity = 0
+    return tuple(output)
 
 
 def _strategy_state(
@@ -112,7 +185,8 @@ def run_baseline_strategy_comparison(
     test_end: date,
     initial_cash: float,
     fees: FeeSchedule,
-    quantity: int = 100,
+    stop_distance_pct: float,
+    risk_config: RiskConfig | None = None,
     sma_fast: int = 5,
     sma_slow: int = 20,
     momentum_lookback: int = 20,
@@ -146,8 +220,14 @@ def run_baseline_strategy_comparison(
         raise ValueError("initial_cash必须为有限正数")
     if not isinstance(fees, FeeSchedule):
         raise TypeError("fees必须为FeeSchedule")
-    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0 or quantity % 100:
-        raise ValueError("A股股票基准订单数量必须为正数且为100股整数倍")
+    if (isinstance(stop_distance_pct, bool)
+            or not isinstance(stop_distance_pct, (int, float))
+            or not isfinite(stop_distance_pct) or not 0 < stop_distance_pct < 1):
+        raise ValueError("stop_distance_pct必须为(0, 1)范围内的有限比例")
+    if risk_config is None:
+        risk_config = RiskConfig()
+    if not isinstance(risk_config, RiskConfig):
+        raise TypeError("risk_config必须为RiskConfig")
 
     codes = {bar.code for bar in bars}
     if len(codes) != 1:
@@ -164,16 +244,16 @@ def run_baseline_strategy_comparison(
 
     strategies: tuple[tuple[str, Callable[[], tuple]], ...] = (
         ("sma_crossover", lambda: sma_crossover_orders(
-            bars, fast_window=sma_fast, slow_window=sma_slow, quantity=quantity)),
+            bars, fast_window=sma_fast, slow_window=sma_slow, quantity=risk_config.lot_size)),
         ("time_series_momentum", lambda: time_series_momentum_orders(
-            bars, lookback=momentum_lookback, quantity=quantity)),
+            bars, lookback=momentum_lookback, quantity=risk_config.lot_size)),
         ("mean_reversion", lambda: mean_reversion_orders(
             bars, lookback=mean_reversion_lookback,
             entry_z=mean_reversion_entry_z, exit_z=mean_reversion_exit_z,
-            quantity=quantity)),
+            quantity=risk_config.lot_size)),
         ("close_breakout", lambda: close_breakout_orders(
             bars, entry_lookback=breakout_entry_lookback,
-            exit_lookback=breakout_exit_lookback, quantity=quantity)),
+            exit_lookback=breakout_exit_lookback, quantity=risk_config.lot_size)),
     )
     state_parameters = dict(
         sma_fast=sma_fast, sma_slow=sma_slow,
@@ -228,6 +308,13 @@ def run_baseline_strategy_comparison(
                         signal_at=anchor.timestamp,
                         source="segment-state-seed",
                     ))
+            eligible = _risk_size_orders(
+                eligible, bars,
+                initial_cash=initial_cash,
+                fees=fees,
+                stop_distance_pct=float(stop_distance_pct),
+                risk_config=risk_config,
+            )
             visible_bars = tuple(bar for bar in bars if bar.timestamp.date() < end)
             report = EventBacktester(initial_cash, fees).run(visible_bars, eligible)
             results.append(_metrics(start, end, report))
