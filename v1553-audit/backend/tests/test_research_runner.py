@@ -118,7 +118,7 @@ class SmaGridResearchTests(unittest.TestCase):
         common = dict(bars=history, train_end=history[15].timestamp.date(),
                       validation_end=history[25].timestamp.date(),
                       test_end=history[-1].timestamp.date(), initial_cash=100000,
-                      fees=FeeSchedule(0, 0))
+                      fees=FeeSchedule(0, 0, 0, 0))
         with self.assertRaises(ValueError):
             run_sma_parameter_grid(**common, fast_windows=(2, 3), slow_windows=(4, 5),
                                    max_combinations=3)
@@ -144,7 +144,7 @@ class SmaGridResearchTests(unittest.TestCase):
             train_end=history[3].timestamp.date(),
             validation_end=history[6].timestamp.date(),
             test_end=history[-1].timestamp.date(),
-            initial_cash=100000, fees=FeeSchedule(0, 0),
+            initial_cash=100000, fees=FeeSchedule(0, 0, 0, 0),
         )
         # Signal occurs on history[2]; its next-session fill is exactly
         # train_end and must not leak into the preceding training partition.
