@@ -200,3 +200,105 @@ class BacktestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CorporateActionBacktestTests(unittest.TestCase):
+    def test_bonus_issue_and_cash_dividend_preserve_economic_value(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(10000, FeeSchedule(0, 0))
+        bars = [
+            bar(1, 10, 10),
+            bar(2, 10, 10),
+            bar(3, 4.75, 4.75),
+            bar(4, 4.75, 4.75),
+        ]
+        orders = [order("buy-1", Side.BUY, 1, qty=1000)]
+        actions = [BacktestCorporateAction(
+            action_id="corp-2026-01", code="600000",
+            effective_date=dt(3).date(), split_numerator=2,
+            split_denominator=1, cash_dividend_per_share=0.5,
+            withholding_rate=0, payable_date=dt(4).date(),
+            source="verified-corporate-action-feed",
+        )]
+        report = engine.run(bars, orders, corporate_actions=actions)
+
+        self.assertEqual(report.trade_count, 1)
+        self.assertAlmostEqual(report.final_asset, 10000)
+        self.assertAlmostEqual(report.equity_curve[1][1], 10000)
+        self.assertAlmostEqual(report.equity_curve[2][1], 10000)
+        self.assertAlmostEqual(report.equity_curve[3][1], 10000)
+
+    def test_dividend_receivable_is_not_spendable_before_payable_date(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(10000, FeeSchedule(0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.5, 9.5), bar(4, 9.5, 9.5)]
+        actions = [BacktestCorporateAction(
+            action_id="div-1", code="600000",
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=1, cash_dividend_per_share=0.5,
+            withholding_rate=0, payable_date=dt(4).date(),
+            source="verified-corporate-action-feed",
+        )]
+        # A second buy on the ex-date must not spend the unpaid receivable.
+        orders = [
+            order("buy-1", Side.BUY, 1, qty=1000),
+            order("buy-2", Side.BUY, 2, qty=100),
+        ]
+        report = engine.run(bars, orders, corporate_actions=actions)
+        self.assertEqual(report.rejected_orders.get("insufficient_cash"), 1)
+        self.assertEqual(report.trades[0].quantity, 1000)
+
+    def test_new_shares_are_not_entitled_to_pre_ex_date_dividend(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(20000, FeeSchedule(0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.5, 9.5), bar(4, 9.5, 9.5)]
+        actions = [BacktestCorporateAction(
+            action_id="div-2", code="600000",
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=1, cash_dividend_per_share=0.5,
+            withholding_rate=0, payable_date=dt(4).date(),
+            source="verified-corporate-action-feed",
+        )]
+        orders = [
+            order("buy-before", Side.BUY, 1, qty=1000),
+            order("buy-ex-date", Side.BUY, 2, qty=100),
+        ]
+        report = engine.run(bars, orders, corporate_actions=actions)
+        # Only the 1,000 shares held before the ex-date receive the dividend.
+        self.assertAlmostEqual(report.final_asset, 20000)
+        self.assertEqual(report.trade_count, 2)
+
+    def test_fractional_post_action_lot_is_rejected(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(2000, FeeSchedule(0, 0))
+        bars = [bar(1), bar(2), bar(3)]
+        actions = [BacktestCorporateAction(
+            action_id="fractional", code="600000",
+            effective_date=dt(3).date(), split_numerator=3,
+            split_denominator=2, cash_dividend_per_share=0,
+            withholding_rate=0, payable_date=dt(3).date(),
+            source="verified-corporate-action-feed",
+        )]
+        orders = [order("buy-101", Side.BUY, 1, qty=100)]
+        with self.assertRaisesRegex(ValueError, "fractional"):
+            engine.run(bars, orders, corporate_actions=actions)
+
+    def test_duplicate_or_missing_effective_session_corporate_action_rejected(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        action = BacktestCorporateAction(
+            action_id="duplicate", code="600000",
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=1, cash_dividend_per_share=0,
+            withholding_rate=0, payable_date=dt(3).date(),
+            source="verified-corporate-action-feed",
+        )
+        engine = EventBacktester(10000, FeeSchedule(0, 0))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            engine.run([bar(1), bar(2), bar(3)], [], corporate_actions=[action, action])
+        with self.assertRaisesRegex(ValueError, "effective date"):
+            engine.run([bar(1), bar(2)], [], corporate_actions=[action])
