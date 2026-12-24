@@ -22,6 +22,7 @@ from .risk_controlled_orders import (
 from .unified_portfolio_risk import assess_unified_portfolio_risk
 
 from .accounting_ledger import PersistentPaperAccountingLedger
+from .accounting_event_contract import AccountingEventEnvelope, verify_dual_approval, verify_source_evidence
 from .order_lifecycle import OrderLifecycleLedger
 from .risk_budget import RiskBudgetLedger
 from .execution_evidence import (ExecutionReport, ExecutionReportVerifier, verify_execution_report, execution_report_payload)
@@ -206,6 +207,82 @@ class UnifiedFillCoordinator:
         finally:
             db.close()
 
+    def post_accounting_event(self, event: AccountingEventEnvelope, *, initiator_id: str,
+                              approvals: tuple, approval_verifier, source_verifier,
+                              trusted_source_key_ids: frozenset[str]) -> dict:
+        """Atomically post a verified PAPER cash event and consume durable approval nonces."""
+        if not isinstance(event, AccountingEventEnvelope):
+            raise TypeError("event必须为AccountingEventEnvelope")
+        if event.event_type not in {"CASH_DEPOSIT", "CASH_WITHDRAWAL", "CASH_DIVIDEND"}:
+            raise PermissionError("该公司行动类型尚无完整FIFO原子过账实现")
+        if event.currency != "CNY":
+            raise ValueError("A股PAPER账务事件当前仅接受CNY")
+        if not verify_source_evidence(event, verifier=source_verifier, trusted_signer_key_ids=trusted_source_key_ids):
+            raise PermissionError("来源签名或可信来源密钥验证失败")
+        request_digest = event.canonical_payload_sha256
+        if not verify_dual_approval(request_sha256=request_digest, initiator_id=initiator_id,
+                                    approvals=approvals, now=datetime.now(timezone.utc),
+                                    verifier=approval_verifier):
+            raise PermissionError("双人审批验证失败或已过期")
+        with self._session() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT event_id,canonical_payload_sha256,ledger_event_id,cash_after "
+                               "FROM accounting_event_posts WHERE source_namespace=? AND source_event_id=?",
+                               (event.source_namespace,event.source_event_id)).fetchone()
+            if prior is not None:
+                if prior["canonical_payload_sha256"] != request_digest:
+                    raise ValueError("同一来源事件身份对应不同内容，拒绝幂等冲突")
+                db.commit()
+                return {"status":"IDEMPOTENT_REPLAY","event_id":prior["event_id"],
+                        "ledger_event_id":prior["ledger_event_id"],"cash_after":Decimal(prior["cash_after"])}
+            if db.execute("SELECT 1 FROM accounting_event_posts WHERE event_id=? OR (account_id=? AND idempotency_key=?)",
+                          (event.event_id,event.account_id,event.idempotency_key)).fetchone():
+                raise ValueError("账务事件ID或来源幂等身份已被其他事件占用")
+            for approval in approvals:
+                if db.execute("SELECT 1 FROM accounting_approval_nonces WHERE nonce=?",(approval.nonce,)).fetchone():
+                    raise ValueError("双人审批nonce已被消费，拒绝重放")
+            account = db.execute("SELECT cash FROM accounting_accounts WHERE account_id=?",(event.account_id,)).fetchone()
+            if account is None:
+                raise KeyError("会计账户不存在")
+            for table in ("reconciliation_locks","risk_control_locks"):
+                lock = db.execute(f"SELECT locked FROM {table} WHERE account_id=?",(event.account_id,)).fetchone()
+                if lock is not None and lock["locked"] == 1:
+                    raise PermissionError("账户已锁定，禁止账务事件入账")
+            cash_before = Decimal(account["cash"])
+            if not cash_before.is_finite() or cash_before < 0:
+                raise ValueError("账户现金余额不可用")
+            if event.event_type == "CASH_DIVIDEND":
+                held = db.execute("SELECT COALESCE(SUM(quantity),0) FROM accounting_lots WHERE account_id=? AND instrument=?",
+                                  (event.account_id,event.instrument)).fetchone()[0]
+                if held != event.terms["eligible_quantity"]:
+                    raise ValueError("分红合资格数量与账本当前持仓不一致")
+            cash_after = cash_before + event.cash_delta
+            if not cash_after.is_finite() or cash_after < 0:
+                raise ValueError("账务事件将导致可用现金为负，拒绝入账")
+            payload = {"event_id":event.event_id,"event_type":event.event_type,
+                "source_namespace":event.source_namespace,"source_event_id":event.source_event_id,
+                "idempotency_key":event.idempotency_key,"canonical_payload_sha256":request_digest,
+                "source_payload_sha256":event.source_payload_sha256,"source_signer_key_id":event.source_signer_key_id,
+                "source_sequence":event.source_sequence,"currency":event.currency,
+                "effective_at":event.effective_at.astimezone(timezone.utc).isoformat(),
+                "created_at":event.created_at.astimezone(timezone.utc).isoformat(),
+                "cash_delta":str(event.cash_delta),"cash_before":str(cash_before),"cash_after":str(cash_after),
+                "instrument":event.instrument,"quantity_delta":event.quantity_delta,
+                "terms":json.loads(event._terms_json),"request_sha256":request_digest,
+                "approver_ids":[item.approver_id for item in approvals],
+                "approval_nonces":[item.nonce for item in approvals]}
+            cursor = db.execute("INSERT INTO accounting_events(account_id,fill_id,event_type,payload) VALUES(?,NULL,'PAPER_ACCOUNTING_EVENT_POSTED',?)",
+                                (event.account_id,json.dumps(payload,sort_keys=True,separators=(",",":"))))
+            ledger_event_id = cursor.lastrowid
+            db.execute("UPDATE accounting_accounts SET cash=? WHERE account_id=?",(str(cash_after),event.account_id))
+            db.execute("INSERT INTO accounting_event_posts(event_id,account_id,source_namespace,source_event_id,idempotency_key,canonical_payload_sha256,ledger_event_id,cash_before,cash_after) VALUES(?,?,?,?,?,?,?,?,?)",
+                (event.event_id,event.account_id,event.source_namespace,event.source_event_id,event.idempotency_key,request_digest,ledger_event_id,str(cash_before),str(cash_after)))
+            for approval in approvals:
+                db.execute("INSERT INTO accounting_approval_nonces(nonce,event_id,account_id,approver_id,request_sha256) VALUES(?,?,?,?,?)",
+                    (approval.nonce,event.event_id,event.account_id,approval.approver_id,request_digest))
+            db.commit()
+            return {"status":"POSTED","event_id":event.event_id,"ledger_event_id":ledger_event_id,
+                    "cash_before":cash_before,"cash_after":cash_after}
     def audit_account(self, account_id: str) -> dict:
         """Cross-check order, fill, budget and accounting books; lock on any mismatch.
 
