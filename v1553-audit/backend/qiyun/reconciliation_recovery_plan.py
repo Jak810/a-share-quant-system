@@ -209,7 +209,7 @@ def _cross_ledger_audit(
     """Read-only reconciliation of fill, order, budget and accounting books."""
     issues: list[str] = []
     account = db.execute(
-        "SELECT initial_cash,cash FROM accounting_accounts WHERE account_id=?",
+        "SELECT initial_cash,cash,realized_pnl FROM accounting_accounts WHERE account_id=?",
         (account_id,),
     ).fetchone()
     if account is None:
@@ -217,10 +217,20 @@ def _cross_ledger_audit(
 
     accounting = {
         row["fill_id"]: row for row in db.execute(
-            "SELECT fill_id,instrument,side,quantity,price,fees,executed_at,payload_sha256 "
+            "SELECT fill_id,instrument,side,quantity,price,fees,executed_at,payload_sha256,realized_pnl "
             "FROM accounting_fills WHERE account_id=?", (account_id,)
         ).fetchall()
     }
+    try:
+        recorded_realized = Decimal(account["realized_pnl"])
+        fill_realized = [Decimal(row["realized_pnl"]) for row in accounting.values()]
+        if (not recorded_realized.is_finite()
+                or not all(value.is_finite() for value in fill_realized)
+                or sum(fill_realized, Decimal("0")) != recorded_realized):
+            issues.append("会计账户已实现盈亏与全部成交明细汇总不一致")
+    except Exception:
+        issues.append("会计账户或成交明细已实现盈亏不可解析")
+
     lifecycle_rows = db.execute(
         "SELECT lf.fill_id,lf.quantity,lf.risk_amount,lf.payload_sha256,lf.order_id,"
         "lo.filled_quantity,lo.instrument,lo.side,lo.reservation_id "
