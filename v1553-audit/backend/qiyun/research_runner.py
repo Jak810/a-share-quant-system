@@ -64,8 +64,11 @@ def run_sma_parameter_grid(
 ) -> tuple[SmaExperimentResult, ...]:
     """Run a bounded grid; rank only by validation return, never test return.
 
-    Windows are [first observed date, train_end], (train_end, validation_end],
-    and (validation_end, test_end]. Every period starts with fresh cash and no
+    Signal-date windows are [first observed date, train_end),
+    (train_end, validation_end), and (validation_end, test_end). Each end
+    boundary is excluded so a signal cannot be counted when its next-session
+    fill would fall outside the measured window. Indicator warm-up bars remain
+    visible before each start. Every period starts with fresh cash and no
     carried positions; this is an isolated signal-quality experiment, not a
     continuous portfolio simulation. The final test is reported but never
     used for ranking.
