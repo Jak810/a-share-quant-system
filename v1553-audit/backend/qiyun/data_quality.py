@@ -41,12 +41,17 @@ class DatasetQualityEvidence:
     trading_calendar_verified: bool
     max_missing_ratio: float = 0.01
     min_security_coverage_ratio: float = 0.98
+    expected_observation_count: int | None = None
 
     def __post_init__(self) -> None:
         if (not isinstance(self.dataset_sha256, str) or len(self.dataset_sha256) != 64
                 or any(c not in "0123456789abcdef" for c in self.dataset_sha256)):
             raise ValueError("dataset_sha256必须为64位小写SHA-256")
         _count(self.observation_count, "observation_count", positive=True)
+        if self.expected_observation_count is not None:
+            _count(self.expected_observation_count, "expected_observation_count", positive=True)
+            if self.expected_observation_count < self.observation_count:
+                raise ValueError("expected_observation_count不得小于实际观测数")
         for name in ("duplicate_observation_count", "missing_observation_count",
                      "invalid_price_volume_count", "timestamp_regression_count",
                      "future_available_at_count"):
@@ -66,7 +71,8 @@ class DatasetQualityEvidence:
 
     @property
     def missing_ratio(self) -> float:
-        return self.missing_observation_count / self.observation_count
+        denominator = self.expected_observation_count or self.observation_count
+        return self.missing_observation_count / denominator
 
     @property
     def blockers(self) -> tuple[str, ...]:
@@ -182,4 +188,5 @@ def audit_market_bars(
         trading_calendar_verified=trading_calendar_verified,
         max_missing_ratio=max_missing_ratio,
         min_security_coverage_ratio=min_security_coverage_ratio,
+        expected_observation_count=len(expected_set),
     )
