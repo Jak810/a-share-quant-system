@@ -2,7 +2,11 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 
 from qiyun.backtest import FeeSchedule, HistoricalBar
-from qiyun.research_runner import run_sma_parameter_grid
+from qiyun.research_runner import run_sma_parameter_grid, run_sma_parameter_grid_from_store
+from qiyun.data_ingest import DataBatch, OHLCVBar
+from qiyun.market_store import SQLiteMarketStore
+import tempfile
+from pathlib import Path
 
 
 def bars_for_days(n=36):
@@ -31,6 +35,36 @@ class SmaGridResearchTests(unittest.TestCase):
         self.assertEqual(sorted(x.validation_rank for x in result), [1, 2, 3, 4])
         self.assertTrue(all(x.test.start > x.validation.start for x in result))
         self.assertTrue(all(x.test.trade_count >= 0 for x in result))
+
+    def test_store_bridge_uses_explicit_source_and_adjustment_and_rejects_missing_code(self):
+        history = bars_for_days()
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SQLiteMarketStore(Path(tmp) / "market.db")
+            normalized = tuple(OHLCVBar(
+                code=bar.code, timestamp=bar.timestamp,
+                open=bar.open, high=max(bar.open, bar.close),
+                low=min(bar.open, bar.close), close=bar.close,
+                volume=100000, amount=1000000, source="verified-test-feed",
+                adjustment_basis="raw", suspended=False,
+                limit_up=False, limit_down=False,
+            ) for bar in history)
+            store.write_batch(DataBatch(normalized, "verified-test-feed", "a" * 64,
+                                         len(normalized), "raw"))
+            kwargs = dict(
+                codes=("600000",), start_date=history[0].timestamp.date(),
+                end_date=history[-1].timestamp.date(), source="verified-test-feed",
+                adjustment_basis="raw", fast_windows=(2,), slow_windows=(5,),
+                train_end=history[15].timestamp.date(),
+                validation_end=history[25].timestamp.date(),
+                test_end=history[-1].timestamp.date(), initial_cash=100000,
+                fees=FeeSchedule(0.0003, 5, 0.0005, 0, 5),
+            )
+            result = run_sma_parameter_grid_from_store(store, **kwargs)
+            self.assertEqual(len(result), 1)
+            with self.assertRaisesRegex(ValueError, "未覆盖请求证券"):
+                run_sma_parameter_grid_from_store(
+                    store, **{**kwargs, "codes": ("600000", "000001")}
+                )
 
     def test_rejects_unbounded_grid_bad_windows_and_bad_dates(self):
         history = bars_for_days()
