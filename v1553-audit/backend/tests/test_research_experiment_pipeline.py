@@ -587,6 +587,22 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             )
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
 
+    def test_start_rejects_dataset_cutoff_after_trial_start(self):
+        with self.assertRaisesRegex(ValueError, "不得晚于实验开始时间"):
+            self.recorder.start_experiment(
+                "candidate-1", family_id="momentum", experiment_id="future-cutoff",
+                dataset_sha256=B, dataset_cutoff=NOW + timedelta(seconds=1),
+                config_sha256=C, artifact_sha256=H, created_by="runner-a",
+                started_at=NOW,
+            )
+        self.assertEqual(self.inventory.list_active_runs("momentum"), ())
+        with sqlite3.connect(self.algorithm.database) as db:
+            row = db.execute(
+                "SELECT 1 FROM research_experiment_starts WHERE experiment_id=?",
+                ("future-cutoff",),
+            ).fetchone()
+        self.assertIsNone(row)
+
     def test_invalid_time_or_outcome_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "outcome"):
             self.record(outcome="UNKNOWN")
