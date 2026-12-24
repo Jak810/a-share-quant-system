@@ -130,16 +130,16 @@ class FeeScheduleBook:
             if end is not None and end < start:
                 raise ValueError("费用生效日期范围无效")
             try:
-                values = {
-                    field: float(item[key])
-                    for field, key in (
-                        ("commission_rate", "commission_rate"),
-                        ("minimum_commission", "minimum_commission_cny"),
-                        ("sell_tax_rate", "stamp_duty_sell_rate"),
-                        ("transfer_rate", "transfer_fee_rate"),
-                        ("slippage_bps", "slippage_bps"),
-                    )
-                }
+                numeric_fields = (
+                    ("commission_rate", "commission_rate"),
+                    ("minimum_commission", "minimum_commission_cny"),
+                    ("sell_tax_rate", "stamp_duty_sell_rate"),
+                    ("transfer_rate", "transfer_fee_rate"),
+                    ("slippage_bps", "slippage_bps"),
+                )
+                if any(isinstance(item[key], bool) for _, key in numeric_fields):
+                    raise ValueError("boolean fee value")
+                values = {field: float(item[key]) for field, key in numeric_fields}
             except (TypeError, ValueError, OverflowError):
                 raise ValueError("费用配置数值无效") from None
             fees = FeeSchedule(**values)
