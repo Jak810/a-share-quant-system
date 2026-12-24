@@ -924,6 +924,25 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertTrue(result["locked"])
         self.assertTrue(any("重复的不可变会计入账事件" in item for item in result["differences"]))
 
+    def test_internal_audit_detects_append_only_cash_chain_tampering(self):
+        self.post()
+        with self.c._session() as db:
+            db.execute("DROP TRIGGER IF EXISTS accounting_events_no_update")
+            row = db.execute(
+                "SELECT event_id,payload FROM accounting_events WHERE account_id='acct' "
+                "AND fill_id='f1' AND event_type='UNIFIED_FILL_POSTED'"
+            ).fetchone()
+            payload = json.loads(row["payload"])
+            payload["cash_before"] = "1"
+            db.execute(
+                "UPDATE accounting_events SET payload=? WHERE event_id=?",
+                (json.dumps(payload, sort_keys=True), row["event_id"]),
+            )
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("现金流水前后衔接" in item for item in result["differences"]))
+
     def test_internal_audit_detects_initial_cash_and_balance_tampering(self):
         self.post()
         with self.c._session() as db:

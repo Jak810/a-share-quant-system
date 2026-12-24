@@ -296,6 +296,46 @@ class UnifiedFillCoordinator:
                                 or expected_cash != recorded_initial_cash):
                             raise ValueError("account initial cash does not match immutable opening event")
                         order_map = {row["order_id"]: row for row in orders}
+                        # Verify the append-only event stream as a sequential cash
+                        # ledger, not merely as isolated receipt snapshots.
+                        running_event_cash = expected_cash
+                        commit_by_fill = {row["fill_id"]: row for row in commit_rows}
+                        for event_row in posting_events:
+                            try:
+                                event_payload = json.loads(event_row["payload"])
+                                fill_id = event_row["fill_id"]
+                                commit_row = commit_by_fill.get(fill_id)
+                                if commit_row is None:
+                                    continue
+                                order_row = order_map.get(commit_row["order_id"])
+                                if order_row is None:
+                                    raise ValueError("missing event order")
+                                quantity = event_payload.get("quantity")
+                                if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+                                    raise ValueError("invalid event quantity")
+                                price = Decimal(event_payload["price"])
+                                fees = Decimal(event_payload["fees"])
+                                cash_before = Decimal(event_payload["cash_before"])
+                                cash_after = Decimal(event_payload["cash_after"])
+                                if (not price.is_finite() or price <= 0 or not fees.is_finite()
+                                        or fees < 0 or not cash_before.is_finite()
+                                        or not cash_after.is_finite()):
+                                    raise ValueError("invalid event cash values")
+                                if order_row["side"] == "BUY":
+                                    calculated_after = running_event_cash - price * quantity - fees
+                                elif order_row["side"] == "SELL":
+                                    calculated_after = running_event_cash + price * quantity - fees
+                                else:
+                                    raise ValueError("invalid event order side")
+                                if cash_before != running_event_cash or cash_after != calculated_after:
+                                    differences.append(
+                                        f"不可变会计事件现金流水前后衔接或金额计算不一致:{fill_id}"
+                                    )
+                                running_event_cash = cash_after
+                            except Exception:
+                                differences.append(
+                                    f"不可变会计事件现金流水载荷不可解析:{event_row['fill_id']}"
+                                )
                         expected_positions: dict[str, int] = {}
                         for commit_row in commit_rows:
                             payload = json.loads(commit_row["result_json"])
