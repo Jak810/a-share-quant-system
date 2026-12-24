@@ -425,3 +425,11 @@ This hardens the single-file atomic PAPER posting foundation. It does not implem
 - 新增重复追加同一成交事件的回归测试，防止append-only事件流重复记录同一成交。
 - 精确测试头`b5ed7333ac2d7867d93a690b9e37b658a5310e61`：Push/PR安全验收均通过，完整后端**985项测试通过**；Push/PR归档验证均通过；pip-audit未发现已知漏洞，编译、生产wheel构建及72项wheel内容验证通过。
 - 此项只证明单机PAPER内部事件与成交回执的一致性，不替代券商独立对账、WORM或生产级不可篡改存储。实盘和隔离成交恢复导入器保持关闭。
+
+## 2026-12-24 不可变会计事件现金流水连续性审计
+
+- 源码与回归测试同批提交：4d1dafc9c9c5de1a785b2e11db8cc961983b37b0。
+- UnifiedFillCoordinator.audit_account()进一步按不可变会计事件ID顺序重放现金流水：首笔事件的cash_before必须等于不可变开户初始现金；每笔买卖的现金变化必须与方向、数量、价格和费用相符；下一笔cash_before必须衔接上一笔cash_after。
+- 新增在测试中模拟绕过append-only触发器并篡改现金流水起始余额的回归测试；审计必须报告现金流水断链并锁定账户。
+- 精确源码头4d1dafc9c9c5de1a785b2e11db8cc961983b37b0：Push/PR安全验收均通过，完整后端986项测试通过；Push/PR归档验证均通过；依赖审计未发现已知漏洞，Python编译、生产wheel构建及72项wheel内容验证通过。
+- 此项继续属于单机PAPER内部账本一致性验证，不构成券商独立对账、WORM或生产认证。实盘与隔离成交恢复导入器保持关闭。

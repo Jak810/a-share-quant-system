@@ -339,3 +339,11 @@ The internal audit now requires exactly one `UNIFIED_FILL_POSTED` append-only ac
 Exact tested head `b5ed7333ac2d7867d93a690b9e37b658a5310e61`: push and PR security/acceptance passed **985 backend tests**; push and PR archive validation passed; pip-audit found no known vulnerabilities, compile passed, production wheel built and all 72 entries verified.
 
 This is a single-database PAPER consistency check, not broker-independent reconciliation, WORM or production-grade tamper-proof storage. Live trading and the reconciliation recovery importer remain disabled.
+
+## Sequential immutable cash-event chain audit — 2026-12-24
+
+The internal PAPER audit now replays UNIFIED_FILL_POSTED events in event-ID order. The first cash_before must equal immutable opening cash; each BUY/SELL cash transition must match quantity, price and fees; and each subsequent cash_before must equal the prior event's cash_after. A regression test bypasses the append-only trigger in a test database, tampers with the event's opening cash, and confirms the audit locks the account.
+
+Exact source head 4d1dafc9c9c5de1a785b2e11db8cc961983b37b0: push and PR security/acceptance passed 986 backend tests; push and PR archive validation passed; dependency audit found no known vulnerabilities, Python compilation passed, production wheel built and all 72 entries verified.
+
+This remains an internal single-database PAPER consistency check, not independent broker reconciliation, WORM or production certification. Live trading and the reconciliation recovery importer remain disabled.
