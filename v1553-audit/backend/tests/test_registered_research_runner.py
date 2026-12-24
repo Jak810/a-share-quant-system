@@ -57,7 +57,7 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
             recorder=recorder, candidate_id="sma-baseline",
             family_id="baseline", run_id="batch-20261224",
             dataset_sha256=dataset,
-            dataset_cutoff=datetime(2025, 2, 8, 8, tzinfo=timezone.utc),
+            dataset_cutoff=datetime(2025, 2, 10, tzinfo=timezone.utc),
             artifact_sha256=artifact, created_by="research-runner",
             clock=lambda: next(moments),
         )
@@ -127,7 +127,7 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
             initial_cash=100000, fees=FeeSchedule(0, 0), recorder=recorder,
             candidate_id="sma", family_id="baseline", run_id="run",
             dataset_sha256="b" * 64,
-            dataset_cutoff=datetime(2025, 2, 8, tzinfo=timezone.utc),
+            dataset_cutoff=datetime(2025, 2, 10, tzinfo=timezone.utc),
             artifact_sha256="a" * 64, created_by="test",
         )
         with self.assertRaises(ValueError):
