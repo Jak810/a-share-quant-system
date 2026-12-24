@@ -58,8 +58,9 @@ class DatasetQualityEvidence:
             _count(getattr(self, name), name)
         for name in ("duplicate_observation_count", "missing_observation_count",
                      "invalid_price_volume_count", "future_available_at_count"):
-            if getattr(self, name) > self.observation_count:
-                raise ValueError(f"{name}不得超过observation_count")
+            limit = (self.expected_observation_count or self.observation_count) if name == "missing_observation_count" else self.observation_count
+            if getattr(self, name) > limit:
+                raise ValueError(f"{name}不得超过对应观测总数")
         if self.timestamp_regression_count >= self.observation_count:
             raise ValueError("timestamp_regression_count不得超过observation_count - 1")
         for name in ("security_coverage_ratio", "max_missing_ratio", "min_security_coverage_ratio"):
