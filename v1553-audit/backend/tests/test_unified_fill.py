@@ -726,23 +726,38 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.c.accounting.open_account(account, "100000")
         for scope, key in (("ACCOUNT", "*"), ("ASSET", "STOCK"), ("STRATEGY", "s1")):
             self.c.budget.configure_limit(account, scope, key, "1000")
-        with self.c._session() as db:
-            db.execute("INSERT INTO accounting_lots(lot_id,account_id,instrument,quantity,unit_cost,bought_on,source_fill_id) VALUES(?,?,?,?,?,?,?)",
-                ("seed-lot", account, "600000.SH", 100, "9", "2026-12-20", "seed-fill"))
+        buy_reservation = reserve_uncontrolled_for_test(self.c.budget, account_id=account, asset_type="STOCK", strategy_id="s1",
+            amount="250", idempotency_key="seed-buy-r1", policy_id="p", policy_version="1", policy_sha256="a"*64)
+        buy_order = create_paper_order_uncontrolled_for_test(self.c.orders, reservation_id=buy_reservation.reservation_id,
+            client_order_id="seed-buy-co1", instrument="600000.SH", side="BUY", quantity=100)
+        self.c.orders.acknowledge(buy_order.order_id, acknowledgement_id="seed-buy-ack")
+        buy_result = self.c.post_fill(order_id=buy_order.order_id, fill_id="seed-buy-fill", quantity=100,
+            risk_amount="101.3000", price="10", fees="1", executed_at=self.when,
+            risk_inputs=risk_inputs(positions=()),
+            fill_snapshot=make_fill_snapshot(account,
+                positions=(RiskPosition("600000.SH", 100, Decimal("10"), Decimal("9"), 0),),
+                nonce="seed-buy-post"),
+            execution_report=make_execution_report(self.db, account_id=account, order_id=buy_order.order_id,
+                instrument="600000.SH", side="BUY", quantity=100, price="10", fees="1",
+                executed_at=self.when, cumulative=100, fill_id="seed-buy-fill"))
+        self.assertEqual(buy_result["order_status"], "FILLED")
         reservation = reserve_uncontrolled_for_test(self.c.budget, account_id=account, asset_type="STOCK", strategy_id="s1",
             amount="30", idempotency_key="sell-r1", policy_id="p", policy_version="1", policy_sha256="a"*64)
         order = create_paper_order_uncontrolled_for_test(self.c.orders, reservation_id=reservation.reservation_id,
             client_order_id="sell-co1", instrument="600000.SH", side="SELL", quantity=100)
         self.c.orders.acknowledge(order.order_id, acknowledgement_id="sell-ack")
         pre = (RiskPosition("600000.SH", 100, Decimal("10"), Decimal("9"), 100),)
+        sell_time = self.when + timedelta(days=1)
         result = self.c.post_fill(order_id=order.order_id, fill_id="sell-fill-1", quantity=100,
-            risk_amount="1.3000", price="10", fees="1", executed_at=self.when,
+            risk_amount="1.3000", price="10", fees="1", executed_at=sell_time,
             risk_inputs=dict(risk_inputs(positions=pre), side="SELL"),
             fill_snapshot=make_fill_snapshot(account, positions=(), nonce="sell-post-empty"),
-            execution_report=make_execution_report(self.db, account_id=account, order_id=order.order_id, instrument="600000.SH", side="SELL", quantity=100, price="10", fees="1", executed_at=self.when, cumulative=100, fill_id="sell-fill-1"))
+            execution_report=make_execution_report(self.db, account_id=account, order_id=order.order_id,
+                instrument="600000.SH", side="SELL", quantity=100, price="10", fees="1",
+                executed_at=sell_time, cumulative=100, fill_id="sell-fill-1"))
         self.assertEqual(result["order_status"], "FILLED")
         self.assertEqual(self.c.accounting.snapshot(account).positions, {})
-        self.assertEqual(self.c.accounting.snapshot(account).cash, Decimal("100999"))
+        self.assertEqual(self.c.accounting.snapshot(account).cash, Decimal("99998"))
         self.assertEqual(self.c.audit_account(account)["status"], "PASS")
 
     def test_fill_persists_immutable_execution_report_evidence(self):
