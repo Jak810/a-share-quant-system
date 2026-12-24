@@ -45,6 +45,8 @@ class SmaGridResearchTests(unittest.TestCase):
             run_sma_parameter_grid(**common, fast_windows=(True,), slow_windows=(5,))
         with self.assertRaises(ValueError):
             run_sma_parameter_grid(**common, fast_windows=(3,), slow_windows=(2,))
+        with self.assertRaises(ValueError):
+            run_sma_parameter_grid(**common, fast_windows=(2, 2), slow_windows=(5,))
 
 
 if __name__ == "__main__":
