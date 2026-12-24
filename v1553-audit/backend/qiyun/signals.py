@@ -67,3 +67,41 @@ def sma_crossover_orders(
                 ))
             previous_state = state
     return tuple(sorted(orders, key=lambda x: (x.signal_at, x.code, x.order_id)))
+
+
+def time_series_momentum_orders(
+    bars: Iterable[HistoricalBar], *, lookback: int = 20, quantity: int = 100,
+    source: str = "time-series-momentum-research",
+) -> tuple[BacktestOrder, ...]:
+    """Long-only time-series momentum regime-change signals from completed closes."""
+    for value, name in ((lookback, "lookback"), (quantity, "quantity")):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"{name}必须为整数")
+    if lookback < 1:
+        raise ValueError("lookback必须为正整数")
+    if quantity <= 0 or quantity % 100:
+        raise ValueError("A股股票基准订单数量必须为正数且为100股整数倍")
+    if not isinstance(source, str) or not source.strip() or source != source.strip():
+        raise ValueError("source必须为规范的非空字符串")
+    grouped: dict[str, list[HistoricalBar]] = defaultdict(list)
+    for bar in bars:
+        if not isinstance(bar, HistoricalBar):
+            raise TypeError("bars只能包含HistoricalBar")
+        grouped[bar.code].append(bar)
+    orders: list[BacktestOrder] = []
+    for code, history in sorted(grouped.items()):
+        history.sort(key=lambda x: x.timestamp)
+        if any(history[i].timestamp == history[i + 1].timestamp for i in range(len(history) - 1)):
+            raise ValueError(f"{code}存在重复交易日K线")
+        previous_state: bool | None = None
+        for index in range(lookback, len(history)):
+            state = history[index].close > history[index - lookback].close
+            if previous_state is not None and state != previous_state:
+                side = Side.BUY if state else Side.SELL
+                signal_bar = history[index]
+                orders.append(BacktestOrder(
+                    order_id=f"tsm-{code}-{signal_bar.timestamp.date().isoformat()}-{side.value.lower()}",
+                    code=code, side=side, quantity=quantity, signal_at=signal_bar.timestamp, source=source,
+                ))
+            previous_state = state
+    return tuple(sorted(orders, key=lambda x: (x.signal_at, x.code, x.order_id)))
