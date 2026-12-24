@@ -615,6 +615,17 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             ).fetchone()
         self.assertIsNone(row)
 
+    def test_naive_dataset_cutoff_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "dataset_cutoff必须带时区"):
+            self.recorder.record_completed(
+                "candidate-1", family_id="momentum", experiment_id="naive-cutoff",
+                dataset_sha256=B, dataset_cutoff=datetime(2026, 12, 24, 8),
+                config_sha256=C, result={"sharpe": 1.0}, outcome="SUCCEEDED",
+                artifact_sha256=H, created_by="runner-a", started_at=NOW,
+                finished_at=NOW + timedelta(minutes=1), allow_unstarted_legacy=True,
+            )
+        self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
+
     def test_invalid_time_or_outcome_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "outcome"):
             self.record(outcome="UNKNOWN")
