@@ -377,3 +377,12 @@ Dual-approval validation requires exactly two distinct approvers, neither equal 
 Exact-head verification on `82c0d1fbe27bb64d997b7951cdf25de37fa8406c`: push/PR security and acceptance plus push/PR archive validation all succeeded; **1,016 backend tests passed**; dependency consistency, compile and production wheel build passed; pip-audit reported no known vulnerabilities; all **74 wheel entries** were verified.
 
 This is a contract/validation layer only. No production identity provider, durable nonce replay store, trusted source-key lifecycle, database event writer, atomic cash/position posting, source-sequence continuity service or accounting replay has been implemented. No approval or source verification result grants posting authority. Live trading and the reconciliation recovery importer remain disabled; PR #2 remains Draft/Open/unmerged.
+
+
+## Accounting event semantic constraints — 2026-12-24
+
+The pure event contract now binds cash-movement terms to the exact cash delta: deposits require decimal-string principal/fee and `cash_delta = principal - fee`; withdrawals require `cash_delta = -(principal + fee)`. Cash movement envelopes cannot also mutate instruments or share quantities. Dividend envelopes bind eligible quantity, gross per-share amount, gross total, withholding, net total and cash delta; gross and net arithmetic must reconcile exactly, while zero-net outcomes are allowed. Split/reverse-split/bonus envelopes require an instrument and positive integer ratio, and cannot carry cash or uncomputed quantity deltas. Rights, merger and delisting event types are explicitly rejected until their semantics are designed.
+
+Exact source head `56926b37233021cdbfb75d4fad8b3d64642e8db5`: all four push/PR security and archive workflows passed; **1,020 backend tests passed**; dependency consistency, compile and production wheel build passed; pip-audit reported no known vulnerabilities; all 74 wheel entries verified.
+
+These are validations of proposed event data only. They do not check available/reserved cash, post entries, enforce durable nonce consumption, authenticate human approvers or providers, or replay cash and FIFO positions. No posting authority is enabled.

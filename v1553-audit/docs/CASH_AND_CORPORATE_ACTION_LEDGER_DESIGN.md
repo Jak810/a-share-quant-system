@@ -120,3 +120,15 @@ The repository now includes `qiyun.accounting_event_contract` as a pure validati
 - Dual approval validation requires exactly two distinct approvers, neither equal to the initiator, both bound to the same request digest, within their approval validity windows, with distinct nonces and independently verified signatures.
 
 This is **not** the event writer described in sections 4–6. The module does not persist event rows, enforce source-sequence continuity, persist consumed approval nonces, authenticate human identities, manage trusted keys, mutate cash/positions/lots, or replay the account ledger. The verifier and allowlist are injected trust boundaries. No posting authority is created by constructing an envelope or validating two approval objects. A future writer must revalidate these contracts inside the same atomic transaction as all accounting changes and must use a durable nonce/idempotency store.
+
+
+## 9. Event semantic validation scope
+
+The current pure contract deliberately accepts only cash deposits, cash withdrawals, cash dividends, splits, reverse splits and bonus-share events:
+
+- Deposit/withdrawal envelopes must carry decimal-string principal and fee terms. Their cash delta must exactly equal principal less fee for a deposit, or the negative sum of principal and fee for a withdrawal. Cash movement events cannot also carry an instrument or share-quantity change.
+- Dividend envelopes bind instrument, eligible quantity, gross per-share amount, gross amount, withholding amount and net amount. The gross amount must equal eligible quantity times gross per share; net must equal gross less withholding; and cash delta must equal net. A zero net amount is allowed. No tax rate or jurisdiction policy is inferred.
+- Split/reverse-split/bonus envelopes require an instrument and positive integer numerator/denominator, and cannot include a cash delta or a precomputed share-quantity delta.
+- Rights, merger/conversion, delisting settlement and manual correction event types remain rejected until their independent source, entitlement, conversion and cash semantics are specified.
+
+These checks validate internal arithmetic and event shape only. They do not prove entitlement, calculate available cash after reservations, settle tax, perform corporate-action lot allocation, or authorize posting. The future writer must perform all entitlement/source checks and exact account-state validation inside the same transaction as the event insert and cash/position updates.
