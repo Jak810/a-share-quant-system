@@ -43,6 +43,27 @@ class ResearchTemporalGovernanceTests(unittest.TestCase):
         result = review_candidate(item, NOW)
         self.assertNotEqual(result.status, "veto")
 
+    def test_candidate_rejects_mutable_or_untyped_evidence(self):
+        valid = candidate()
+        with self.assertRaisesRegex(ValueError, "evidence必须"):
+            CandidateInput(
+                code=valid.code, as_of=valid.as_of,
+                evidence=[valid.evidence[0]], invalidation=valid.invalidation,
+            )
+        with self.assertRaisesRegex(ValueError, "already_held"):
+            CandidateInput(
+                code=valid.code, as_of=valid.as_of, evidence=valid.evidence,
+                invalidation=valid.invalidation, already_held=1,
+            )
+
+    def test_review_threshold_rejects_boolean_and_nan(self):
+        import math
+        item = candidate()
+        with self.assertRaisesRegex(ValueError, "min_score"):
+            review_candidate(item, NOW, min_score=True)
+        with self.assertRaisesRegex(ValueError, "min_score"):
+            review_candidate(item, NOW, min_score=math.nan)
+
     def test_boolean_factor_value_and_weight_are_rejected(self):
         base = dict(
             factor="momentum", source="vendor:snapshot", observed_at=NOW,
