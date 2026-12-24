@@ -384,7 +384,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.c.orders.get_order(self.order.order_id).filled_quantity, 100)
 
     def _make_paper_cash_event(self, *, event_id="cash-1", source_event_id="source-1",
-                               event_type="CASH_DEPOSIT", cash_delta="100", terms=None, instrument=None):
+                               event_type="CASH_DEPOSIT", cash_delta="100", terms=None, instrument=None, source_sequence=None):
         from qiyun.accounting_event_contract import AccountingEventEnvelope, DualApprovalEvidence
         now = datetime.now(timezone.utc)
         if terms is None:
@@ -393,7 +393,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             event_id=event_id, account_id="acct", event_type=event_type,
             source_namespace="test-cash-source", source_event_id=source_event_id,
             currency="CNY", effective_at=now-timedelta(seconds=1), created_at=now,
-            source_payload=b'{"source":"signed-test"}', cash_delta=Decimal(cash_delta),
+            source_payload=b'{"source":"signed-test"}', cash_delta=Decimal(cash_delta), source_sequence=source_sequence,
             instrument=instrument, terms=terms, source_signer_key_id="test-key",
             source_signature=b"source-signature")
         approvals = tuple(DualApprovalEvidence(
@@ -597,6 +597,28 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             self.c.post_accounting_event(event,initiator_id="operator",approvals=approvals,
                 approval_verifier=lambda *_: True,source_verifier=lambda *_: 1,
                 trusted_source_key_ids=frozenset({"test-key"}))
+        self.assertEqual(self.c.accounting.snapshot("acct").cash,Decimal("100000"))
+    def test_cash_event_source_sequence_must_increase_monotonically(self):
+        event, approvals = self._make_paper_cash_event(source_sequence=10)
+        self._post_paper_cash_event(event, approvals)
+        stale, stale_approvals = self._make_paper_cash_event(event_id="cash-stale",
+            source_event_id="source-stale", source_sequence=9)
+        with self.assertRaisesRegex(ValueError,"严格递增"):
+            self._post_paper_cash_event(stale,stale_approvals)
+        newer, newer_approvals = self._make_paper_cash_event(event_id="cash-newer",
+            source_event_id="source-newer", source_sequence=11)
+        self._post_paper_cash_event(newer,newer_approvals)
+        self.assertEqual(self.c.accounting.snapshot("acct").cash,Decimal("100200"))
+
+    def test_cash_event_approval_lifetime_is_bounded(self):
+        from qiyun.accounting_event_contract import DualApprovalEvidence
+        event, approvals = self._make_paper_cash_event()
+        long_lived = tuple(DualApprovalEvidence(approver_id=item.approver_id,
+            request_sha256=event.canonical_payload_sha256, approved_at=item.approved_at,
+            expires_at=item.approved_at+timedelta(minutes=16), nonce=item.nonce,
+            signature=item.signature) for item in approvals)
+        with self.assertRaisesRegex(PermissionError,"不得超过15分钟"):
+            self._post_paper_cash_event(event,long_lived)
         self.assertEqual(self.c.accounting.snapshot("acct").cash,Decimal("100000"))
     def test_atomic_fill_updates_all_books(self):
         result = self.post()
