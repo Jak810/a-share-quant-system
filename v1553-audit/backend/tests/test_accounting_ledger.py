@@ -2,6 +2,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+import sqlite3
 from decimal import Decimal
 from qiyun.accounting_ledger import PersistentPaperAccountingLedger
 
@@ -41,7 +42,7 @@ class PersistentPaperAccountingLedgerTests(unittest.TestCase):
                     ("fill-1", "acct", "600000.SH", "BUY", 100, "10", "1",
                      "2026-12-24T00:00:00+00:00", "a" * 64, "0"),
                 )
-                with self.assertRaisesRegex(Exception, "accounting fills are immutable"):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "accounting fills are immutable"):
                     db.execute("UPDATE accounting_fills SET price='11' WHERE fill_id='fill-1'")
                 with self.assertRaisesRegex(Exception, "accounting fills are immutable"):
                     db.execute("DELETE FROM accounting_fills WHERE fill_id='fill-1'")
