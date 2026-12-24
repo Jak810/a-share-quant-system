@@ -145,3 +145,71 @@ def probability_of_backtest_overfitting(
         below_median_count=below_median,
         median_oos_rank_fraction=median_rank,
     )
+
+
+@dataclass(frozen=True)
+class AdjustedPValue:
+    hypothesis: str
+    raw_p_value: float
+    adjusted_p_value: float
+    significant: bool
+
+
+@dataclass(frozen=True)
+class PValueCorrectionResult:
+    method: str
+    alpha: float
+    family_size: int
+    hypotheses: tuple[AdjustedPValue, ...]
+
+
+def adjust_p_values(
+    p_values: dict[str, Real], *, method: str = "benjamini_hochberg",
+    alpha: float = 0.05,
+) -> PValueCorrectionResult:
+    """Correct p-values across one explicitly supplied research family.
+
+    Supports Bonferroni family-wise error control and Benjamini-Hochberg
+    false-discovery-rate control. The caller must include every tested
+    hypothesis; this function cannot detect omitted strategies or experiments.
+    """
+    if not isinstance(p_values, dict) or not p_values:
+        raise ValueError("必须提供非空的完整假设族p值映射")
+    if method not in {"bonferroni", "benjamini_hochberg"}:
+        raise ValueError("method仅支持bonferroni或benjamini_hochberg")
+    if isinstance(alpha, bool) or not isinstance(alpha, Real):
+        raise ValueError("alpha必须为(0, 1)内的有限实数")
+    alpha_value = float(alpha)
+    if not isfinite(alpha_value) or not 0 < alpha_value < 1:
+        raise ValueError("alpha必须为(0, 1)内的有限实数")
+
+    normalized: list[tuple[str, float]] = []
+    for name, raw in p_values.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("假设名称必须为非空字符串")
+        if isinstance(raw, bool) or not isinstance(raw, Real):
+            raise ValueError(f"{name}的p值必须为有限实数")
+        value = float(raw)
+        if not isfinite(value) or not 0 <= value <= 1:
+            raise ValueError(f"{name}的p值必须位于[0, 1]")
+        normalized.append((name, value))
+
+    ordered = sorted(normalized, key=lambda item: (item[1], item[0]))
+    family_size = len(ordered)
+    adjusted: dict[str, float] = {}
+    if method == "bonferroni":
+        adjusted = {name: min(1.0, value * family_size)
+                    for name, value in ordered}
+    else:
+        running = 1.0
+        for rank in range(family_size, 0, -1):
+            name, value = ordered[rank - 1]
+            running = min(running, value * family_size / rank)
+            adjusted[name] = min(1.0, running)
+
+    rows = tuple(
+        AdjustedPValue(name, value, adjusted[name], adjusted[name] <= alpha_value)
+        for name, value in sorted(normalized,
+                                  key=lambda item: (adjusted[item[0]], item[0]))
+    )
+    return PValueCorrectionResult(method, alpha_value, family_size, rows)
