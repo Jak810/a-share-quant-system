@@ -86,6 +86,26 @@ class UnifiedFillCoordinator:
                 fill_id TEXT NOT NULL UNIQUE, source_id TEXT NOT NULL, observed_at REAL NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY(account_id, nonce))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS accounting_event_posts(
+                event_id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
+                source_namespace TEXT NOT NULL, source_event_id TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL, canonical_payload_sha256 TEXT NOT NULL,
+                ledger_event_id INTEGER NOT NULL UNIQUE, cash_before TEXT NOT NULL, cash_after TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(source_namespace,source_event_id), UNIQUE(account_id,idempotency_key))""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_event_posts_no_update BEFORE UPDATE ON accounting_event_posts
+                BEGIN SELECT RAISE(ABORT,'accounting event posts are immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_event_posts_no_delete BEFORE DELETE ON accounting_event_posts
+                BEGIN SELECT RAISE(ABORT,'accounting event posts are immutable'); END""")
+            db.execute("""CREATE TABLE IF NOT EXISTS accounting_approval_nonces(
+                nonce TEXT PRIMARY KEY, event_id TEXT NOT NULL, account_id TEXT NOT NULL,
+                approver_id TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(event_id) REFERENCES accounting_event_posts(event_id))""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_approval_nonces_no_update BEFORE UPDATE ON accounting_approval_nonces
+                BEGIN SELECT RAISE(ABORT,'accounting approval nonces are immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_approval_nonces_no_delete BEFORE DELETE ON accounting_approval_nonces
+                BEGIN SELECT RAISE(ABORT,'accounting approval nonces are immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_update BEFORE UPDATE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS fill_snapshot_nonces_no_delete BEFORE DELETE ON fill_snapshot_nonces BEGIN SELECT RAISE(ABORT,'fill snapshot evidence is immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS fill_portfolio_risk_evidence(
