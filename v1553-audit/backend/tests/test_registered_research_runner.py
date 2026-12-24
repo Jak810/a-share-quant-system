@@ -1,0 +1,99 @@
+import hashlib
+import json
+import unittest
+from datetime import date, datetime, timedelta, timezone
+
+from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.research_runner import run_registered_sma_parameter_grid
+
+
+class CapturingRecorder:
+    def __init__(self):
+        self.calls = []
+
+    def run_experiment(self, candidate_id, *, execute, clock, **metadata):
+        started = clock()
+        result = execute()
+        finished = clock()
+        self.calls.append({
+            "candidate_id": candidate_id,
+            "metadata": metadata,
+            "started": started,
+            "finished": finished,
+            "result": result,
+        })
+        return result
+
+
+def make_bars():
+    rows = []
+    for i in range(40):
+        close = 10 + (i % 12 if i % 24 < 12 else 12 - i % 12) * 0.2
+        day = date(2025, 1, 1) + timedelta(days=i)
+        rows.append(HistoricalBar(
+            "600000", datetime(day.year, day.month, day.day, 15, tzinfo=timezone.utc),
+            close, close, "unit-test",
+        ))
+    return rows
+
+
+class RegisteredSmaRunnerTests(unittest.TestCase):
+    def test_each_parameter_trial_is_recorded_before_execution_and_ranked(self):
+        recorder = CapturingRecorder()
+        moments = iter((
+            datetime(2026, 12, 24, 9, tzinfo=timezone.utc) + timedelta(seconds=i)
+            for i in range(8)
+        ))
+        dataset = "b" * 64
+        artifact = "a" * 64
+        results = run_registered_sma_parameter_grid(
+            make_bars(), fast_windows=(2, 3), slow_windows=(5, 7),
+            train_end=date(2025, 1, 16), validation_end=date(2025, 1, 26),
+            test_end=date(2025, 2, 9), initial_cash=100000,
+            fees=FeeSchedule(0.0003, 5, 0.0005, 0, 5),
+            recorder=recorder, candidate_id="sma-baseline",
+            family_id="baseline", run_id="batch-20261224",
+            dataset_sha256=dataset,
+            dataset_cutoff=datetime(2025, 2, 8, 8, tzinfo=timezone.utc),
+            artifact_sha256=artifact, created_by="research-runner",
+            clock=lambda: next(moments),
+        )
+        self.assertEqual(len(recorder.calls), 4)
+        self.assertEqual(len(results), 4)
+        self.assertEqual(sorted(item.validation_rank for item in results), [1, 2, 3, 4])
+        ids = [item["metadata"]["experiment_id"] for item in recorder.calls]
+        self.assertEqual(len(set(ids)), 4)
+        for call in recorder.calls:
+            self.assertEqual(call["metadata"]["dataset_sha256"], dataset)
+            self.assertEqual(call["metadata"]["artifact_sha256"], artifact)
+            self.assertEqual(call["result"]["strategy"], "sma_crossover")
+            self.assertIn("train", call["result"])
+            self.assertIn("validation", call["result"])
+            self.assertIn("test", call["result"])
+            self.assertEqual(len(call["metadata"]["config_sha256"]), 64)
+
+    def test_rejects_duplicate_or_oversized_parameter_grid_before_recording(self):
+        recorder = CapturingRecorder()
+        common = dict(
+            bars=make_bars(), train_end=date(2025, 1, 16),
+            validation_end=date(2025, 1, 26), test_end=date(2025, 2, 9),
+            initial_cash=100000, fees=FeeSchedule(0, 0), recorder=recorder,
+            candidate_id="sma", family_id="baseline", run_id="run",
+            dataset_sha256="b" * 64,
+            dataset_cutoff=datetime(2025, 2, 8, tzinfo=timezone.utc),
+            artifact_sha256="a" * 64, created_by="test",
+        )
+        with self.assertRaises(ValueError):
+            run_registered_sma_parameter_grid(
+                **common, fast_windows=(2, 2), slow_windows=(5,),
+            )
+        with self.assertRaises(ValueError):
+            run_registered_sma_parameter_grid(
+                **common, fast_windows=(2, 3), slow_windows=(5, 7),
+                max_combinations=3,
+            )
+        self.assertEqual(recorder.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
