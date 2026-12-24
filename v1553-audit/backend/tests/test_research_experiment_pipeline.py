@@ -134,6 +134,7 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             artifact_sha256=H, created_by="runner-a", started_at=started,
             finished_at=NOW,
         )
+        self.recorder._complete_start("tampered-start-time", NOW)
         with sqlite3.connect(self.inventory.database) as db:
             db.execute("DROP TRIGGER experiment_inventory_no_update")
             row = db.execute(
