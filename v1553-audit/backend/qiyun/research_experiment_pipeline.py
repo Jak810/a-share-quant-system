@@ -8,7 +8,7 @@ succeeds. This is an integration seam, not proof that every upstream trial ran.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import sqlite3
@@ -782,7 +782,7 @@ class ResearchExperimentRecorder:
                 raise PermissionError(
                     f"算法实验记录缺少可核验的候选/结果/开始事件状态:{experiment_id}"
                 ) from exc
-            expected[experiment_id] = {
+            expected_row = {
                 "family_id": family_id,
                 "experiment_id": experiment_id,
                 "outcome": outcome,
@@ -791,6 +791,9 @@ class ResearchExperimentRecorder:
                 "evidence_sha256": evidence_sha256,
                 "finished_at": created_at,
             }
+            if start_record is not None:
+                expected_row["started_at"] = started_at.astimezone(timezone.utc).isoformat()
+            expected[experiment_id] = expected_row
         actual = {}
         for experiment_id, canonical_json in inventory_rows:
             try:
