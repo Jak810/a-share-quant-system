@@ -79,5 +79,48 @@ class SplitCalculationTests(unittest.TestCase):
         self.assertEqual(calculate_split_adjustments(lots=[], numerator=2, denominator=1), ())
 
 
+    def test_cash_arithmetic_preserves_precision_beyond_default_decimal_context(self):
+        r = calculate_cash_movement(
+            direction="DEPOSIT",
+            principal="123456789012345678901234567890.123456789",
+            fee="0.000000001",
+            current_cash="0",
+        )
+        self.assertEqual(r.cash_delta, Decimal("123456789012345678901234567890.123456788"))
+        self.assertEqual(r.cash_after, Decimal("123456789012345678901234567890.123456788"))
+
+    def test_dividend_multiplication_preserves_large_exact_amount(self):
+        r = calculate_cash_dividend(
+            eligible_quantity=9,
+            gross_per_share="123456789012345678901234567890",
+            withholding_rate="0",
+        )
+        self.assertEqual(r.gross_amount, Decimal("1111111101111111110111111111010"))
+        self.assertEqual(r.net_amount, r.gross_amount)
+
+    def test_split_cost_basis_preserves_large_exact_amount(self):
+        r = calculate_split_adjustments(
+            lots=[{"lot_id": "lot-1", "instrument": "600000.SH",
+                   "quantity": 9, "unit_cost": "123456789012345678901234567890"}],
+            numerator=3, denominator=1,
+        )
+        self.assertEqual(r[0].total_cost_basis, Decimal("1111111101111111110111111111010"))
+
+    def test_decimal_exponent_and_identifier_contracts_are_bounded(self):
+        with self.assertRaises(ValueError):
+            calculate_cash_movement(direction="DEPOSIT", principal="1E+999999", fee="0", current_cash="0")
+        with self.assertRaises(ValueError):
+            calculate_split_adjustments(
+                lots=[{"lot_id": " lot-1", "instrument": "600000.SH",
+                       "quantity": 3, "unit_cost": "1"}],
+                numerator=2, denominator=1,
+            )
+        with self.assertRaises(ValueError):
+            calculate_split_adjustments(
+                lots=[{"lot_id": "lot-1", "instrument": "600000.SH",
+                       "quantity": 3, "unit_cost": "1"}],
+                numerator=2**63, denominator=1,
+            )
+
 if __name__ == "__main__":
     unittest.main()

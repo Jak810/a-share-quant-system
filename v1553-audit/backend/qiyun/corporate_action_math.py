@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
 from collections.abc import Mapping, Sequence
 
+_MAX_DECIMAL_DIGITS = 128
+_MAX_DECIMAL_EXPONENT = 128
+_ARITHMETIC_PRECISION = 512
+_MAX_INTEGER = 2**63 - 1
+
 
 def _amount(value, field: str, *, positive: bool = False, nonnegative: bool = False) -> Decimal:
     if isinstance(value, (bool, float)):
@@ -17,12 +22,26 @@ def _amount(value, field: str, *, positive: bool = False, nonnegative: bool = Fa
         raise ValueError(f"{field} must be a finite decimal") from None
     if not result.is_finite() or (positive and result <= 0) or (nonnegative and result < 0):
         raise ValueError(f"{field} is outside the permitted range")
+    parts = result.as_tuple()
+    if (len(parts.digits) > _MAX_DECIMAL_DIGITS
+            or abs(parts.exponent) > _MAX_DECIMAL_EXPONENT
+            or (result != 0 and abs(result.adjusted()) > _MAX_DECIMAL_EXPONENT)):
+        raise ValueError(f"{field} exceeds the supported decimal precision or exponent")
     return result
 
 
 def _positive_int(value, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError(f"{field} must be a positive integer")
+    if (isinstance(value, bool) or not isinstance(value, int)
+            or value <= 0 or value > _MAX_INTEGER):
+        raise ValueError(f"{field} must be a positive bounded integer")
+    return value
+
+
+def _identity(value, field: str, limit: int = 128) -> str:
+    if (not isinstance(value, str) or not value or value != value.strip()
+            or len(value) > limit
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise ValueError(f"{field} must be a canonical non-empty identifier")
     return value
 
 
@@ -58,20 +77,23 @@ class SplitLotAdjustment:
 
 def calculate_cash_movement(*, direction: str, principal, fee, current_cash) -> CashMovementCalculation:
     """Calculate a deposit/withdrawal without posting it to any ledger."""
-    if direction not in {"DEPOSIT", "WITHDRAWAL"}:
+    if not isinstance(direction, str) or direction not in {"DEPOSIT", "WITHDRAWAL"}:
         raise ValueError("unsupported cash movement direction")
     amount = _amount(principal, "principal", positive=True)
     charge = _amount(fee, "fee", nonnegative=True)
     cash = _amount(current_cash, "current_cash", nonnegative=True)
-    if direction == "DEPOSIT":
-        if charge > amount:
-            raise ValueError("deposit fee cannot exceed principal")
-        delta = amount - charge
-    else:
-        delta = -(amount + charge)
-        if amount + charge > cash:
-            raise ValueError("withdrawal exceeds available cash")
-    return CashMovementCalculation(direction, amount, charge, delta, cash + delta)
+    with localcontext() as context:
+        context.prec = _ARITHMETIC_PRECISION
+        if direction == "DEPOSIT":
+            if charge > amount:
+                raise ValueError("deposit fee cannot exceed principal")
+            delta = amount - charge
+        else:
+            delta = -(amount + charge)
+            if amount + charge > cash:
+                raise ValueError("withdrawal exceeds available cash")
+        cash_after = cash + delta
+    return CashMovementCalculation(direction, amount, charge, delta, cash_after)
 
 
 def calculate_cash_dividend(*, eligible_quantity: int, gross_per_share, withholding_rate) -> DividendCalculation:
@@ -81,9 +103,12 @@ def calculate_cash_dividend(*, eligible_quantity: int, gross_per_share, withhold
     rate = _amount(withholding_rate, "withholding_rate", nonnegative=True)
     if rate > 1:
         raise ValueError("withholding_rate must be between zero and one")
-    gross = per_share * quantity
-    withholding = gross * rate
-    return DividendCalculation(quantity, per_share, rate, gross, withholding, gross - withholding)
+    with localcontext() as context:
+        context.prec = _ARITHMETIC_PRECISION
+        gross = per_share * quantity
+        withholding = gross * rate
+        net = gross - withholding
+    return DividendCalculation(quantity, per_share, rate, gross, withholding, net)
 
 
 def calculate_split_adjustments(*, lots: Sequence[Mapping], numerator: int, denominator: int) -> tuple[SplitLotAdjustment, ...]:
@@ -97,9 +122,8 @@ def calculate_split_adjustments(*, lots: Sequence[Mapping], numerator: int, deno
     for lot in lots:
         if not isinstance(lot, Mapping):
             raise TypeError("each lot must be a mapping")
-        lot_id, instrument = lot.get("lot_id"), lot.get("instrument")
-        if not isinstance(lot_id, str) or not lot_id.strip() or not isinstance(instrument, str) or not instrument.strip():
-            raise ValueError("lot identity is invalid")
+        lot_id = _identity(lot.get("lot_id"), "lot_id")
+        instrument = _identity(lot.get("instrument"), "instrument", 64)
         if lot_id in seen:
             raise ValueError("duplicate lot_id")
         seen.add(lot_id)
@@ -109,9 +133,11 @@ def calculate_split_adjustments(*, lots: Sequence[Mapping], numerator: int, deno
         if scaled % denominator:
             raise ValueError("fractional post-action shares require verified cash-in-lieu policy")
         new_quantity = scaled // denominator
-        if new_quantity <= 0:
-            raise ValueError("corporate action would eliminate lot quantity")
-        basis = old_cost * old_quantity
+        if new_quantity <= 0 or new_quantity > _MAX_INTEGER:
+            raise ValueError("corporate action would produce an unsupported lot quantity")
+        with localcontext() as context:
+            context.prec = _ARITHMETIC_PRECISION
+            basis = old_cost * old_quantity
         # Keep total lot basis as the authoritative exact amount. The per-share
         # unit cost is a high-precision Decimal derivation and may be recurring.
         with localcontext() as context:
