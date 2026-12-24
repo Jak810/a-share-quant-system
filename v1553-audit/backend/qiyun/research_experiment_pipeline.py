@@ -87,6 +87,11 @@ class ResearchExperimentRecorder:
             raise ValueError("实验开始事件与已登记候选或代码摘要不一致")
         if not isinstance(started_at, datetime) or started_at.tzinfo is None or started_at.utcoffset() is None:
             raise ValueError("started_at必须为带时区datetime")
+        if (not isinstance(dataset_cutoff, datetime)
+                or dataset_cutoff.tzinfo is None or dataset_cutoff.utcoffset() is None):
+            raise ValueError("dataset_cutoff必须为带时区datetime")
+        if dataset_cutoff > started_at:
+            raise ValueError("实验数据截止时间不得晚于实验开始时间，防止研究前视偏差")
         # Reuse the registry's strict canonical validators before persisting.
         from .algorithm_research import _hash, _text, _time
         payload = {
