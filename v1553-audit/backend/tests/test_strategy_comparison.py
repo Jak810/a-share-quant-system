@@ -83,5 +83,26 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
             )
 
 
+
+    def test_validation_and_test_seed_current_long_state_at_partition_start(self):
+        # The SMA buy crossover occurs before validation and the uptrend
+        # continues through both boundaries. Fresh segment ledgers must still
+        # enter on the first session after each boundary.
+        bars = make_bars([10, 9, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+        results = run_baseline_strategy_comparison(
+            bars,
+            train_end=bars[5].timestamp.date(),
+            validation_end=bars[9].timestamp.date(),
+            test_end=bars[12].timestamp.date(),
+            initial_cash=100000,
+            fees=FeeSchedule(0, 0),
+            sma_fast=1, sma_slow=2, momentum_lookback=2,
+            mean_reversion_lookback=3,
+            breakout_entry_lookback=2, breakout_exit_lookback=2,
+        )
+        sma = next(item for item in results if item.strategy == "sma_crossover")
+        self.assertGreaterEqual(sma.validation.trade_count, 1)
+        self.assertGreaterEqual(sma.test.trade_count, 1)
+
 if __name__ == "__main__":
     unittest.main()
