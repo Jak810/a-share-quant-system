@@ -347,3 +347,11 @@ The internal PAPER audit now replays UNIFIED_FILL_POSTED events in event-ID orde
 Exact source head 4d1dafc9c9c5de1a785b2e11db8cc961983b37b0: push and PR security/acceptance passed 986 backend tests; push and PR archive validation passed; dependency audit found no known vulnerabilities, Python compilation passed, production wheel built and all 72 entries verified.
 
 This remains an internal single-database PAPER consistency check, not independent broker reconciliation, WORM or production certification. Live trading and the reconciliation recovery importer remain disabled.
+
+## Append-only strategy adaptation evidence and strict input boundaries — 2026-12-24
+
+StrategyEvidenceStore now blocks UPDATE and DELETE on historical strategy observations. TradeObservation rejects booleans masquerading as numeric PnL, invalid datetime objects and invalid partition types. Regime-weight proposal inputs now strictly validate finite numeric weights/steps, positive integer sample thresholds, store type and non-empty identifiers.
+
+Exact source head f440234fbaaeab70c18f33da9ec3d7a5fe693ba7 passed push/PR security and acceptance with **989 backend tests**, both archive validation workflows, dependency audit (no known vulnerabilities), Python compilation, production wheel build and 72-entry verification.
+
+SQLite triggers are application-level append-only controls, not external WORM or protection against privileged database administrators. Adaptation remains research-only; it does not alter live strategy weights or grant trading permissions.

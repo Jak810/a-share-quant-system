@@ -433,3 +433,11 @@ This hardens the single-file atomic PAPER posting foundation. It does not implem
 - 新增在测试中模拟绕过append-only触发器并篡改现金流水起始余额的回归测试；审计必须报告现金流水断链并锁定账户。
 - 精确源码头4d1dafc9c9c5de1a785b2e11db8cc961983b37b0：Push/PR安全验收均通过，完整后端986项测试通过；Push/PR归档验证均通过；依赖审计未发现已知漏洞，Python编译、生产wheel构建及72项wheel内容验证通过。
 - 此项继续属于单机PAPER内部账本一致性验证，不构成券商独立对账、WORM或生产认证。实盘与隔离成交恢复导入器保持关闭。
+
+## 2026-12-24 策略适应证据追加式与参数边界强化
+
+- 源码与回归测试同批提交：f440234fbaaeab70c18f33da9ec3d7a5fe693ba7。
+- StrategyEvidenceStore新增UPDATE/DELETE阻断触发器，策略表现依据只能追加，防止历史训练/验证/测试观察被普通SQL修改或删除。
+- TradeObservation拒绝bool伪装数值、无效时间对象和非法分区类型；权重提案入口拒绝bool权重/步长、非有限数值、非正整数或bool样本阈值，并验证存储对象及策略标识。
+- 精确源码头：Push/PR安全验收均通过，完整后端989项测试通过；Push/PR归档验证均通过；依赖审计无已知漏洞，Python编译、生产wheel构建及72项内容检查通过。
+- 追加式SQLite触发器属于应用内防误改约束，不等于外部WORM/防管理员篡改存储；策略权重调整仍只是研究建议，不自动改变线上权重或授予交易权限。

@@ -277,3 +277,10 @@ This hardens the single-file atomic PAPER posting foundation. It does not implem
 - 内部审计按事件顺序核验现金流水：开户初始现金、每笔买卖现金变化及相邻事件的前后余额必须连续一致；发现断链或金额计算不一致即MISMATCH并锁定账户。
 - 新增绕过append-only触发器后篡改事件现金起始值的回归测试；精确头完整后端986项测试通过，Push/PR安全验收和归档验证四项工作流成功，pip-audit无已知漏洞，编译、生产wheel及72项内容检查通过。
 - 仍为单机PAPER内部一致性，不等于券商独立对账、WORM或生产认证；实盘和隔离成交恢复导入器继续关闭。
+
+## 2026-12-24 策略适应历史证据追加式保护与输入校验
+
+- 源码与测试提交：f440234fbaaeab70c18f33da9ec3d7a5fe693ba7。
+- 策略观察证据新增禁止UPDATE/DELETE触发器；拒绝bool伪装PnL数值、无效时间/分区；权重提案严格校验有限数值、正整数样本阈值和策略标识。
+- 精确头后端989项测试通过；Push/PR安全验收、Push/PR归档验证均成功；pip-audit无已知漏洞，编译、生产wheel及72项内容检查通过。
+- 该SQLite追加式约束不等于外部WORM；策略适应仍只生成研究建议，不自动改变实盘权重或取得交易权限。
