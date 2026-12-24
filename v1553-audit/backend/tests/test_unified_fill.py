@@ -1180,7 +1180,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.IntegrityError, "accounting fills are immutable"):
                 db.execute("UPDATE accounting_fills SET realized_pnl='123.45' WHERE fill_id='f1'")
         result = self.c.audit_account("acct")
-        self.assertEqual(result["status"], "OK")
+        self.assertEqual(result["status"], "PASS")
         self.assertFalse(result["locked"])
 
     def test_accounting_fill_price_fee_and_timestamp_cannot_be_tampered(self):
