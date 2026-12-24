@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import product
 from math import isfinite
+import hashlib
+import json
 from typing import Sequence
 
 from .backtest import EventBacktester, FeeSchedule, HistoricalBar
@@ -155,13 +157,15 @@ def run_sma_parameter_grid_from_store(
     fees: FeeSchedule,
     quantity: int = 100,
     max_combinations: int = 100,
+    quality_evidence=None,
 ) -> tuple[SmaExperimentResult, ...]:
     """Load one explicitly selected market-data series and run the SMA grid.
 
     This convenience bridge does not certify calendar completeness, vendor
     truth, point-in-time corporate actions, or survivorship-free universe data.
-    Those independent quality/provenance gates must pass before results are
-    interpreted as research evidence.
+    Quality evidence is mandatory and must bind the exact canonical snapshot.
+    Its attestations still require independent source verification; this method
+    cannot prove vendor truth, calendar completeness, or survivorship freedom.
     """
     from .market_store import SQLiteMarketStore
 
@@ -185,6 +189,28 @@ def run_sma_parameter_grid_from_store(
     missing = sorted(set(codes) - observed_codes)
     if missing:
         raise ValueError("行情库未覆盖请求证券: " + ",".join(missing))
+    if quality_evidence is None:
+        raise ValueError("必须提供与本次行情快照绑定的数据质量证据")
+    from .data_quality import DatasetQualityEvidence
+    if not isinstance(quality_evidence, DatasetQualityEvidence):
+        raise TypeError("quality_evidence必须为DatasetQualityEvidence")
+    canonical_rows = [{
+        "code": bar.code, "timestamp": bar.timestamp.isoformat(),
+        "open": bar.open, "high": bar.high, "low": bar.low,
+        "close": bar.close, "volume": bar.volume, "amount": bar.amount,
+        "source": bar.source, "adjustment_basis": bar.adjustment_basis,
+        "suspended": bar.suspended, "limit_up": bar.limit_up,
+        "limit_down": bar.limit_down,
+    } for bar in stored]
+    snapshot_payload = json.dumps(canonical_rows, sort_keys=True, separators=(",", ":"),
+                                  ensure_ascii=False, allow_nan=False).encode("utf-8")
+    snapshot_sha256 = hashlib.sha256(snapshot_payload).hexdigest()
+    if quality_evidence.dataset_sha256 != snapshot_sha256:
+        raise ValueError("数据质量证据摘要与实际行情快照不匹配")
+    if not quality_evidence.eligible:
+        raise ValueError("数据质量门禁未通过: " + ",".join(quality_evidence.blockers))
+    if quality_evidence.observation_count != len(stored):
+        raise ValueError("数据质量证据观测数与实际行情快照不匹配")
     bars = tuple(HistoricalBar(
         code=bar.code, timestamp=bar.timestamp, open=bar.open, close=bar.close,
         source=bar.source, suspended=bar.suspended,
