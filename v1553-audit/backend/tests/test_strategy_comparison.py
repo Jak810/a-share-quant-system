@@ -53,7 +53,7 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
             validation_end=bars[7].timestamp.date(),
             test_end=bars[12].timestamp.date(),
             initial_cash=100000,
-            fees=FeeSchedule(0, 0),
+            fees=FeeSchedule(0, 0, 0, 0),
             sma_fast=1, sma_slow=2, momentum_lookback=2,
             mean_reversion_lookback=3,
             breakout_entry_lookback=2, breakout_exit_lookback=2,
@@ -70,7 +70,7 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
             validation_end=bars[10].timestamp.date(),
             test_end=bars[15].timestamp.date(),
             initial_cash=100000,
-            fees=FeeSchedule(0, 0),
+            fees=FeeSchedule(0, 0, 0, 0),
         )
         with self.assertRaisesRegex(ValueError, "单一证券"):
             run_baseline_strategy_comparison(
