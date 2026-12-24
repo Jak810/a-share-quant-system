@@ -129,7 +129,7 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
         common = dict(
             bars=make_bars(), train_end=date(2025, 1, 16),
             validation_end=date(2025, 1, 26), test_end=date(2025, 2, 9),
-            initial_cash=100000, fees=FeeSchedule(0, 0), recorder=recorder,
+            initial_cash=100000, fees=FeeSchedule(0, 0, 0, 0), recorder=recorder,
             candidate_id="sma", family_id="baseline", run_id="run",
             dataset_sha256="b" * 64,
             dataset_cutoff=datetime(2025, 2, 10, tzinfo=timezone.utc),
