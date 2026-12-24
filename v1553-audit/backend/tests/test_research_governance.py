@@ -372,6 +372,26 @@ class ExperimentFamilyAttestationExpiryTests(unittest.TestCase):
                 signature="signed",
             )
 
+    def test_verification_rejects_timezone_without_utc_offset(self):
+        from datetime import tzinfo
+        class NoOffset(tzinfo):
+            def utcoffset(self, dt):
+                return None
+            def dst(self, dt):
+                return None
+        proof = ExperimentFamilyAttestation(
+            family_id="expiry-test", inventory_sha256="e" * 64,
+            experiment_count=1, candidate_set_sha256="c" * 64,
+            runner_barrier_sha256="f" * 64, signer_id="auditor",
+            issued_at=NOW, expires_at=NOW + timedelta(minutes=5),
+            signature="signed",
+        )
+        with self.assertRaisesRegex(ValueError, "now必须为带时区时间"):
+            verify_experiment_family_attestation(
+                [candidate()], proof, verifier=lambda **kwargs: True,
+                now=datetime(2026, 12, 23, 12, tzinfo=NoOffset()),
+            )
+
     def test_exact_fifteen_minute_family_attestation_is_valid(self):
         proof = ExperimentFamilyAttestation(
             family_id="expiry-test", inventory_sha256="e" * 64,
