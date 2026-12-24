@@ -42,6 +42,18 @@ class GlobalResearchTests(unittest.TestCase):
         )
     def tearDown(self): self.tmp.cleanup()
 
+    def test_research_queue_rejects_nonpersistent_database_aliases(self):
+        for invalid in (":memory:", "file:shared?mode=memory&cache=shared", "", "  "):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ResearchExperimentQueue(invalid)
+        with self.assertRaises(TypeError):
+            ResearchExperimentQueue(None)
+
+    def test_research_queue_canonicalizes_shared_database_path(self):
+        same = ResearchExperimentQueue(self.db)
+        self.assertEqual(same.database, str(self.db.resolve()))
+        self.assertEqual(self.queue.database, same.database)
+
     def test_discovery_deduplicates_and_unknown_license_blocked(self):
         item = AlgorithmDiscovery('Transformer alpha', 'deep_learning', 'https://example.org/paper',
             'PAPER', 'UNKNOWN', NOW, H, 'crawler', ('time-series',))
