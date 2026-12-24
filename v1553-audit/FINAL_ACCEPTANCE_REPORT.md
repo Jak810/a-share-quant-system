@@ -392,3 +392,11 @@ Exact tested source head: `74ff1ba40477e83f2b14bc7ec143b85483f952f9`.
 - Exact-head push and PR security/acceptance passed **957 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 This hardens the single-file atomic PAPER posting foundation. It does not implement or enable the quarantined-fill recovery importer; the recovery commit protocol remains non-executable, and no nonce is consumed, no reservation is released and no account is unlocked.
+
+## 2026-12-24 统一成交回执与单笔已实现盈亏交叉核验
+
+- 源码提交：`5b1c6661ba7235d14f28026b913a24b9dd0fb3dc`；回归测试提交：`a0dfd4daca2c4a4e419303db8309dda7c6e66854`；测试夹具修正：`151f14d22b2b5ea2038da22a7d4a9c478553df11`。
+- `UnifiedFillCoordinator.audit_account()` 现在将每笔会计成交的 `realized_pnl` 与不可变统一成交回执中的同一字段直接比较；即使攻击者同时篡改成交明细和账户累计值，使二者仍然相等，也会因回执不匹配触发 `MISMATCH` 并锁定账户。
+- 新增回归测试覆盖单笔成交盈亏与账户累计盈亏同时被篡改的情形。
+- 精确源码头 `151f14d22b2b5ea2038da22a7d4a9c478553df11`：Push/PR安全验收均通过，完整后端 **980 项测试通过**；Push/PR归档验证均通过；依赖一致性、pip-audit（未发现已知漏洞）、Python编译、生产wheel构建及72项wheel内容检查通过。
+- 本项属于 PAPER 账本内部一致性强化，不构成独立券商对账、外部审计或生产认证。PR #2仍为Draft/Open/未合并；实盘交易和隔离成交恢复导入器继续关闭。

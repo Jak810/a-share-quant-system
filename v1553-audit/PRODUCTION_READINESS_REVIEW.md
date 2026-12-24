@@ -305,3 +305,11 @@ Exact tested source head: `74ff1ba40477e83f2b14bc7ec143b85483f952f9`.
 - Exact-head push and PR security/acceptance passed **957 backend tests**; push and PR archive validation passed. Dependency consistency, pip-audit (no known vulnerabilities), compileall, production wheel build and 72-entry wheel verification passed.
 
 This hardens the single-file atomic PAPER posting foundation. It does not implement or enable the quarantined-fill recovery importer; the recovery commit protocol remains non-executable, and no nonce is consumed, no reservation is released and no account is unlocked.
+
+## Per-fill realized-PnL receipt binding — 2026-12-24
+
+The internal PAPER ledger audit now compares each accounting fill's `realized_pnl` directly with the same field in the immutable unified-fill receipt. This catches coordinated tampering of both the per-fill accounting detail and account aggregate, which a sum-only check would not detect. A regression test changes both values and confirms the immutable receipt causes a MISMATCH and account lock.
+
+Exact source head `151f14d22b2b5ea2038da22a7d4a9c478553df11`: push and PR security/acceptance passed **980 backend tests**; push and PR archive validation passed; dependency consistency, pip-audit (no known vulnerabilities), Python compilation, production wheel build and 72-entry wheel verification passed.
+
+This is an internal cross-ledger invariant, not independent broker reconciliation or production certification. The recovery importer remains disabled; no quarantined fill is booked, no recovery nonce is consumed, no UNKNOWN reservation is released and no account is unlocked. PR #2 remains Draft/Open/unmerged.
