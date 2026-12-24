@@ -307,6 +307,7 @@ def run_registered_sma_parameter_grid(
             ).encode("utf-8")
             config_sha256 = hashlib.sha256(config_bytes).hexdigest()
             experiment_id = f"{run_id}:sma:{fast}:{slow}"
+            executed_result = []
             def execute(fast=fast, slow=slow):
                 result = run_sma_parameter_grid(
                     bars, fast_windows=(fast,), slow_windows=(slow,),
@@ -325,6 +326,7 @@ def run_registered_sma_parameter_grid(
                         "total_fees": value.total_fees,
                         "total_slippage_cost": value.total_slippage_cost,
                     }
+                executed_result.append(result)
                 return {
                     "strategy": "sma_crossover",
                     "parameters": {"fast_window": fast, "slow_window": slow},
@@ -340,14 +342,9 @@ def run_registered_sma_parameter_grid(
                 config_sha256=config_sha256, artifact_sha256=artifact_sha256,
                 created_by=created_by,
             )
-            # Recompute only the deterministic in-memory result after the
-            # durable record. This does not create another inventory entry.
-            recorded_results.append(run_sma_parameter_grid(
-                bars, fast_windows=(fast,), slow_windows=(slow,),
-                train_end=train_end, validation_end=validation_end,
-                test_end=test_end, initial_cash=initial_cash, fees=fees,
-                quantity=quantity, max_combinations=1,
-            )[0])
+            if len(executed_result) != 1:
+                raise RuntimeError("实验记录成功但缺少对应的内存回测结果")
+            recorded_results.append(executed_result[0])
 
     ranked = sorted(recorded_results, key=lambda r: (
         -r.validation.net_return, r.validation.max_drawdown,
