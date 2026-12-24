@@ -300,8 +300,8 @@ class UnifiedFillCoordinator:
             required = {"budget_limits", "reservations", "fills", "lifecycle_orders", "lifecycle_fills",
                         "accounting_accounts", "accounting_lots", "accounting_fills", "unified_fill_commits",
                         "fill_portfolio_risk_evidence", "execution_report_evidence", "execution_report_quarantine",
-                        "execution_report_quarantine_resolutions",
-                        "lifecycle_authoritative_reports", "lifecycle_events"}
+                        "execution_report_quarantine_resolutions", "accounting_event_posts",
+                        "accounting_approval_nonces", "lifecycle_authoritative_reports", "lifecycle_events"}
             missing = sorted(required - exists)
             if missing:
                 differences.append("缺少账本表:" + ",".join(missing))
@@ -375,6 +375,42 @@ class UnifiedFillCoordinator:
                         differences.append(
                             f"不可变会计入账事件载荷不可解析:{commit_row['fill_id']}"
                         )
+                # Cross-check cash-event receipts and the durable two-person nonce journal.
+                cash_posts = db.execute(
+                    "SELECT * FROM accounting_event_posts WHERE account_id=? ORDER BY ledger_event_id",
+                    (account_id,),
+                ).fetchall()
+                cash_post_events = db.execute(
+                    "SELECT event_id,payload FROM accounting_events WHERE account_id=? "
+                    "AND event_type='PAPER_ACCOUNTING_EVENT_POSTED' ORDER BY event_id",
+                    (account_id,),
+                ).fetchall()
+                if len(cash_posts) != len(cash_post_events):
+                    differences.append("资金事件回执与不可变会计事件数量不一致")
+                post_by_ledger = {row["ledger_event_id"]: row for row in cash_posts}
+                for cash_event in cash_post_events:
+                    try:
+                        payload = json.loads(cash_event["payload"])
+                        post = post_by_ledger.get(cash_event["event_id"])
+                        if (post is None or post["event_id"] != payload["event_id"]
+                                or post["canonical_payload_sha256"] != payload["canonical_payload_sha256"]
+                                or post["idempotency_key"] != payload["idempotency_key"]
+                                or post["cash_before"] != payload["cash_before"]
+                                or post["cash_after"] != payload["cash_after"]):
+                            differences.append(f"资金事件回执绑定不一致:{payload.get('event_id')}")
+                        nonce_rows = db.execute(
+                            "SELECT nonce,approver_id,request_sha256 FROM accounting_approval_nonces "
+                            "WHERE event_id=? ORDER BY approver_id", (payload["event_id"],)
+                        ).fetchall()
+                        if (len(nonce_rows) != 2
+                                or {row["nonce"] for row in nonce_rows} != set(payload["approval_nonces"])
+                                or {row["approver_id"] for row in nonce_rows} != set(payload["approver_ids"])
+                                or any(row["request_sha256"] != payload["request_sha256"] for row in nonce_rows)
+                                or len(set(payload["approver_ids"])) != 2
+                                or len(set(payload["approval_nonces"])) != 2):
+                            differences.append(f"资金事件双人审批nonce账本不一致:{payload.get('event_id')}")
+                    except Exception:
+                        differences.append("资金事件或双人审批nonce证据不可解析")
                 # Rebuild cash and net quantities from immutable unified-fill
                 # receipts rather than trusting mutable accounting aggregates/lots.
                 try:
@@ -397,9 +433,28 @@ class UnifiedFillCoordinator:
                         # ledger, not merely as isolated receipt snapshots.
                         running_event_cash = expected_cash
                         commit_by_fill = {row["fill_id"]: row for row in commit_rows}
-                        for event_row in posting_events:
+                        cash_stream_events = db.execute(
+                            "SELECT event_id,fill_id,event_type,payload FROM accounting_events "
+                            "WHERE account_id=? AND event_type IN "
+                            "('UNIFIED_FILL_POSTED','PAPER_ACCOUNTING_EVENT_POSTED') ORDER BY event_id",
+                            (account_id,),
+                        ).fetchall()
+                        for event_row in cash_stream_events:
                             try:
                                 event_payload = json.loads(event_row["payload"])
+                                if event_row["event_type"] == "PAPER_ACCOUNTING_EVENT_POSTED":
+                                    delta = Decimal(event_payload["cash_delta"])
+                                    cash_before = Decimal(event_payload["cash_before"])
+                                    cash_after = Decimal(event_payload["cash_after"])
+                                    if (not delta.is_finite() or not cash_before.is_finite()
+                                            or not cash_after.is_finite()
+                                            or cash_before != running_event_cash
+                                            or cash_after != running_event_cash + delta):
+                                        differences.append(
+                                            f"不可变资金事件现金流水衔接或金额计算不一致:{event_payload.get('event_id')}"
+                                        )
+                                    running_event_cash = cash_after
+                                    continue
                                 fill_id = event_row["fill_id"]
                                 commit_row = commit_by_fill.get(fill_id)
                                 if commit_row is None:
@@ -459,9 +514,17 @@ class UnifiedFillCoordinator:
                             else:
                                 raise ValueError("invalid order side")
                         expected_positions = {symbol: qty for symbol, qty in expected_positions.items() if qty}
+                        cash_event_rows = db.execute(
+                            "SELECT payload FROM accounting_events WHERE account_id=? "
+                            "AND event_type='PAPER_ACCOUNTING_EVENT_POSTED' ORDER BY event_id",
+                            (account_id,),
+                        ).fetchall()
+                        for cash_event_row in cash_event_rows:
+                            expected_cash += Decimal(json.loads(cash_event_row["payload"])["cash_delta"])
                         recorded_cash = Decimal(acct["cash"])
-                        if not recorded_cash.is_finite() or expected_cash != recorded_cash:
-                            differences.append("会计账户现金余额与不可变成交回执重建结果不一致")
+                        if (not recorded_cash.is_finite() or expected_cash != recorded_cash
+                                or running_event_cash != recorded_cash):
+                            differences.append("会计账户现金余额与不可变事件流水/成交回执重建结果不一致")
                         lot_rows = db.execute(
                             "SELECT lot_id,source_fill_id,instrument,quantity,unit_cost,bought_on "
                             "FROM accounting_lots WHERE account_id=?",
