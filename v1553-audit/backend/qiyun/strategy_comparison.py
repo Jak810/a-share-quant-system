@@ -81,10 +81,11 @@ def _risk_size_orders(
             risk_budget = initial_cash * risk_config.risk_per_trade
             single_name_room = initial_cash * risk_config.max_single_name
             total_exposure_room = initial_cash * risk_config.max_total_exposure
-            if not all(isfinite(value) and value > 0 for value in (
-                estimated_fill, per_share_risk, risk_budget,
-                single_name_room, total_exposure_room,
-            )):
+            if (not isfinite(estimated_fill) or estimated_fill <= 0
+                    or not isfinite(per_share_risk) or per_share_risk <= 0
+                    or any(not isfinite(value) or value < 0 for value in (
+                        risk_budget, single_name_room, total_exposure_room,
+                    ))):
                 raise ValueError("风险仓位计算参数无效")
             by_risk = int(risk_budget / per_share_risk)
             by_single = int(single_name_room / estimated_fill)
