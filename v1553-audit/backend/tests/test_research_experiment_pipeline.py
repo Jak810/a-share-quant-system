@@ -587,6 +587,18 @@ class ResearchExperimentRecorderTests(unittest.TestCase):
             )
         self.assertEqual(self.recorder.verify_family_inventory_parity("momentum"), 1)
 
+    def test_legacy_import_also_rejects_future_dataset_cutoff(self):
+        with self.assertRaisesRegex(ValueError, "不得晚于实验开始时间"):
+            self.recorder.record_completed(
+                "candidate-1", family_id="momentum", experiment_id="legacy-future-cutoff",
+                dataset_sha256=B, dataset_cutoff=NOW + timedelta(seconds=1),
+                config_sha256=C, result={"sharpe": 1.0}, outcome="SUCCEEDED",
+                artifact_sha256=H, created_by="runner-a", started_at=NOW,
+                finished_at=NOW + timedelta(minutes=1), allow_unstarted_legacy=True,
+            )
+        self.assertIsNone(self.algorithm.get("candidate-1").latest_experiment_id)
+        self.assertEqual(self.inventory.list_active_runs("momentum"), ())
+
     def test_start_rejects_dataset_cutoff_after_trial_start(self):
         with self.assertRaisesRegex(ValueError, "不得晚于实验开始时间"):
             self.recorder.start_experiment(
