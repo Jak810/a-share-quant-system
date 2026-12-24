@@ -521,7 +521,7 @@ def prepare_recovery_plan(
     raw_database = str(database)
     if (not raw_database or raw_database != raw_database.strip()
             or raw_database == ":memory:" or raw_database.startswith("file:")
-            or "\\x00" in raw_database):
+            or any(ord(char) == 0 for char in raw_database)):
         raise ValueError("恢复计划只接受规范的持久化SQLite文件路径")
     database_path = Path(raw_database).expanduser().resolve()
     if not database_path.is_file():
