@@ -17,6 +17,7 @@ from .ledger import Fill, PaperLedger, Side
 
 @dataclass(frozen=True)
 class HistoricalBar:
+    """Daily OHLC prices; use raw, unadjusted prices when corporate actions are supplied."""
     code: str
     timestamp: datetime  # timestamp of completed daily bar
     open: float
@@ -161,6 +162,12 @@ class EventBacktester:
 
     def run(self, bars: Iterable[HistoricalBar], orders: Iterable[BacktestOrder],
             corporate_actions: Iterable[BacktestCorporateAction] = ()) -> BacktestReport:
+        """Run a research backtest using raw bars and explicitly supplied action terms.
+
+        Dividend amounts are quoted per pre-ex-date share; entitlement is based
+        on lots held before the ex-date. Receivables are not spendable until the
+        payable date. No action terms or cash-in-lieu rules are inferred.
+        """
         bars = sorted(bars, key=lambda b: (b.timestamp, b.code))
         orders = list(orders)
         corporate_actions = list(corporate_actions)
