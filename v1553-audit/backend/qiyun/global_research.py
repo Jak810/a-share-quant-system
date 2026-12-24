@@ -196,7 +196,14 @@ class ResearchExperimentQueue:
                  dataset_provenance_verifier: Callable[[str, bytes, str], bool] | None = None,
                  trusted_dataset_providers: frozenset[str] = frozenset(),
                  require_experiment_recorder: bool = True):
-        self.database, self.timeout = str(database), _timeout_seconds(timeout)
+        if not isinstance(database, (str, Path)):
+            raise TypeError("研究队列database必须为str或Path")
+        raw_database = str(database)
+        if (not raw_database or not raw_database.strip() or raw_database != raw_database.strip()
+                or raw_database == ":memory:" or raw_database.startswith("file:")):
+            raise ValueError("研究队列必须使用规范的持久化SQLite文件路径")
+        self.database = str(Path(raw_database).expanduser().resolve())
+        self.timeout = _timeout_seconds(timeout)
         if dataset_provenance_verifier is not None and not callable(dataset_provenance_verifier):
             raise ValueError("dataset_provenance_verifier必须为可调用的独立验证器")
         if (not isinstance(trusted_dataset_providers, frozenset)
