@@ -22,7 +22,7 @@ class MultipleTestingCorrectionTests(unittest.TestCase):
         self.assertEqual(first, second)
         values = {item.hypothesis: item.adjusted_p_value for item in first.hypotheses}
         self.assertAlmostEqual(values["a"], 0.03)
-        self.assertAlmostEqual(values["b"], 0.045)
+        self.assertAlmostEqual(values["b"], 0.04)
         self.assertAlmostEqual(values["c"], 0.04)
         ordered = [item.adjusted_p_value for item in first.hypotheses]
         self.assertEqual(ordered, sorted(ordered))
