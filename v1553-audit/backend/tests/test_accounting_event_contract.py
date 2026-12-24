@@ -62,6 +62,10 @@ class AccountingEventEnvelopeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             event(event_type="CASH_DIVIDEND", instrument=None)
 
+    def test_event_type_requires_a_supported_string(self):
+        with self.assertRaises(ValueError):
+            event(event_type=[])
+
     def test_event_rejects_unbounded_or_noncanonical_input(self):
         with self.assertRaises(ValueError):
             event(source_payload=b"x" * 1_000_001)

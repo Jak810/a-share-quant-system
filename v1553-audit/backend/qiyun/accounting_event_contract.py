@@ -126,7 +126,7 @@ class AccountingEventEnvelope:
     def __post_init__(self):
         for name in ("event_id", "account_id", "source_namespace", "source_event_id"):
             _identifier(getattr(self, name), name)
-        if self.event_type not in _EVENT_TYPES:
+        if not isinstance(self.event_type, str) or self.event_type not in _EVENT_TYPES:
             raise ValueError("unsupported accounting event type")
         if not isinstance(self.currency, str) or len(self.currency) != 3 or not self.currency.isascii() or not self.currency.isupper() or not self.currency.isalpha():
             raise ValueError("currency must be a three-letter uppercase code")
