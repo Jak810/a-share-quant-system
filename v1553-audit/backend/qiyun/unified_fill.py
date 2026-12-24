@@ -235,6 +235,52 @@ class UnifiedFillCoordinator:
                 except Exception:
                     differences.append("会计账户或成交明细已实现盈亏不可解析")
                 commit_rows = db.execute("SELECT fill_id,order_id,result_json FROM unified_fill_commits WHERE order_id IN (SELECT order_id FROM lifecycle_orders WHERE account_id=?) ORDER BY fill_id", (account_id,)).fetchall()
+                # The append-only accounting event stream must contain exactly
+                # one posting event for every immutable unified-fill receipt.
+                posting_events = db.execute(
+                    "SELECT event_id,fill_id,payload FROM accounting_events "
+                    "WHERE account_id=? AND event_type='UNIFIED_FILL_POSTED' ORDER BY event_id",
+                    (account_id,),
+                ).fetchall()
+                posting_event_map = {}
+                for event in posting_events:
+                    if event["fill_id"] in posting_event_map:
+                        differences.append(
+                            f"同一成交存在重复的不可变会计入账事件:{event['fill_id']}"
+                        )
+                    else:
+                        posting_event_map[event["fill_id"]] = event
+                commit_ids = {row["fill_id"] for row in commit_rows}
+                if set(posting_event_map) != commit_ids:
+                    differences.append("不可变会计入账事件与统一成交回执缺失或多记")
+                for commit_row in commit_rows:
+                    event = posting_event_map.get(commit_row["fill_id"])
+                    if event is None:
+                        continue
+                    try:
+                        receipt = json.loads(commit_row["result_json"])
+                        event_payload = json.loads(event["payload"])
+                        bound_fields = (
+                            "quantity", "price", "fees", "executed_at", "risk_amount",
+                            "cash_after", "realized_pnl", "fill_snapshot_sha256",
+                            "fill_snapshot_nonce", "portfolio_risk_sha256",
+                            "risk_revaluation_digest", "risk_policy_id", "risk_policy_version",
+                            "execution_report_sha256", "execution_source_id",
+                            "broker_execution_id", "execution_source_sequence",
+                            "cumulative_filled_quantity", "broker_key_id",
+                            "trust_registry_version", "broker_verified_at",
+                            "broker_envelope_sha256",
+                        )
+                        if (event_payload.get("fill_id") != commit_row["fill_id"]
+                                or event_payload.get("order_id") != commit_row["order_id"]
+                                or any(event_payload.get(key) != receipt.get(key) for key in bound_fields)):
+                            differences.append(
+                                f"不可变会计入账事件与统一成交回执字段不一致:{commit_row['fill_id']}"
+                            )
+                    except Exception:
+                        differences.append(
+                            f"不可变会计入账事件载荷不可解析:{commit_row['fill_id']}"
+                        )
                 # Rebuild cash and net quantities from immutable unified-fill
                 # receipts rather than trusting mutable accounting aggregates/lots.
                 try:

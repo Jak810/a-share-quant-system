@@ -907,6 +907,23 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertEqual(result['counts']['lifecycle_fills'], 1)
         self.assertEqual(result['counts']['accounting_fills'], 1)
 
+    def test_internal_audit_detects_duplicate_append_only_fill_event(self):
+        self.post()
+        with self.c._session() as db:
+            payload = db.execute(
+                "SELECT payload FROM accounting_events WHERE account_id='acct' "
+                "AND fill_id='f1' AND event_type='UNIFIED_FILL_POSTED'"
+            ).fetchone()["payload"]
+            db.execute(
+                "INSERT INTO accounting_events(account_id,fill_id,event_type,payload) "
+                "VALUES(?,?,?,?)",
+                ("acct", "f1", "UNIFIED_FILL_POSTED", payload),
+            )
+        result = self.c.audit_account("acct")
+        self.assertEqual(result["status"], "MISMATCH")
+        self.assertTrue(result["locked"])
+        self.assertTrue(any("重复的不可变会计入账事件" in item for item in result["differences"]))
+
     def test_internal_audit_detects_initial_cash_and_balance_tampering(self):
         self.post()
         with self.c._session() as db:
