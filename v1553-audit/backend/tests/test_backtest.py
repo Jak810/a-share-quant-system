@@ -200,8 +200,6 @@ class BacktestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             chronological_split([datetime(2026, 1, i) for i in (1, 2, 3)])
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class EffectiveDatedFeeScheduleTests(unittest.TestCase):
@@ -287,3 +285,6 @@ class EffectiveDatedFeeScheduleTests(unittest.TestCase):
         entry["stamp_duty_sell_rate"] = True
         with self.assertRaisesRegex(ValueError, "费用配置数值无效"):
             self._load([entry])
+
+if __name__ == "__main__":
+    unittest.main()
