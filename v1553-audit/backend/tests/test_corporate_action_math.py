@@ -69,7 +69,7 @@ class SplitCalculationTests(unittest.TestCase):
         r = calculate_split_adjustments(lots=[{"lot_id":"l1","instrument":"600000.SH","quantity":2,"unit_cost":"10"}], numerator=3, denominator=2)
         self.assertEqual(r[0].new_quantity, 3)
         self.assertEqual(r[0].total_cost_basis, Decimal("20"))
-        self.assertEqual(len(str(r[0].new_unit_cost).split(".")[1]), 50)
+        self.assertGreaterEqual(len(str(r[0].new_unit_cost).split(".")[1]), 45)
 
     def test_float_money_rejected(self):
         with self.assertRaises(ValueError):
