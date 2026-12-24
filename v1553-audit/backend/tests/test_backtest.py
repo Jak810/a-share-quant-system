@@ -275,3 +275,15 @@ class EffectiveDatedFeeScheduleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "没有生效费率"):
             engine.run([bar(1), bar(2)], [order("buy", Side.BUY, 1, qty=100)])
 
+
+    def test_fee_schedule_cannot_omit_tax_or_transfer_rates(self):
+        from qiyun.backtest import FeeSchedule
+
+        with self.assertRaises(TypeError):
+            FeeSchedule(0.0003, 5)
+
+    def test_boolean_fee_values_are_not_accepted_from_config(self):
+        entry = self._entry("2026-01-01", None)
+        entry["stamp_duty_sell_rate"] = True
+        with self.assertRaisesRegex(ValueError, "费用配置数值无效"):
+            self._load([entry])
