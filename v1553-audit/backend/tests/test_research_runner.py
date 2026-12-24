@@ -1,10 +1,13 @@
 import unittest
+import hashlib
+import json
 from datetime import date, datetime, timedelta, timezone
 
 from qiyun.backtest import FeeSchedule, HistoricalBar
 from qiyun.research_runner import run_sma_parameter_grid, run_sma_parameter_grid_from_store
 from qiyun.data_ingest import DataBatch, OHLCVBar
 from qiyun.market_store import SQLiteMarketStore
+from qiyun.data_quality import DatasetQualityEvidence
 import tempfile
 from pathlib import Path
 
@@ -50,6 +53,26 @@ class SmaGridResearchTests(unittest.TestCase):
             ) for bar in history)
             store.write_batch(DataBatch(normalized, "verified-test-feed", "a" * 64,
                                          len(normalized), "raw"))
+            canonical_rows = [{
+                "code": bar.code, "timestamp": bar.timestamp.isoformat(),
+                "open": bar.open, "high": bar.high, "low": bar.low,
+                "close": bar.close, "volume": bar.volume, "amount": bar.amount,
+                "source": bar.source, "adjustment_basis": bar.adjustment_basis,
+                "suspended": bar.suspended, "limit_up": bar.limit_up,
+                "limit_down": bar.limit_down,
+            } for bar in normalized]
+            digest = hashlib.sha256(json.dumps(
+                canonical_rows, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            ).encode("utf-8")).hexdigest()
+            quality = DatasetQualityEvidence(
+                dataset_sha256=digest, observation_count=len(normalized),
+                duplicate_observation_count=0, missing_observation_count=0,
+                invalid_price_volume_count=0, timestamp_regression_count=0,
+                future_available_at_count=0, security_coverage_ratio=1.0,
+                source_lineage_verified=True, corporate_actions_point_in_time=True,
+                trading_calendar_verified=True,
+            )
             kwargs = dict(
                 codes=("600000",), start_date=history[0].timestamp.date(),
                 end_date=history[-1].timestamp.date(), source="verified-test-feed",
@@ -58,12 +81,36 @@ class SmaGridResearchTests(unittest.TestCase):
                 validation_end=history[25].timestamp.date(),
                 test_end=history[-1].timestamp.date(), initial_cash=100000,
                 fees=FeeSchedule(0.0003, 5, 0.0005, 0, 5),
+                quality_evidence=quality,
             )
             result = run_sma_parameter_grid_from_store(store, **kwargs)
             self.assertEqual(len(result), 1)
             with self.assertRaisesRegex(ValueError, "未覆盖请求证券"):
                 run_sma_parameter_grid_from_store(
                     store, **{**kwargs, "codes": ("600000", "000001")}
+                )
+            with self.assertRaisesRegex(ValueError, "摘要与实际行情快照不匹配"):
+                run_sma_parameter_grid_from_store(
+                    store, **{**kwargs, "quality_evidence": DatasetQualityEvidence(
+                        dataset_sha256="b" * 64, observation_count=len(normalized),
+                        duplicate_observation_count=0, missing_observation_count=0,
+                        invalid_price_volume_count=0, timestamp_regression_count=0,
+                        future_available_at_count=0, security_coverage_ratio=1.0,
+                        source_lineage_verified=True, corporate_actions_point_in_time=True,
+                        trading_calendar_verified=True,
+                    )}
+                )
+            blocked = DatasetQualityEvidence(
+                dataset_sha256=digest, observation_count=len(normalized),
+                duplicate_observation_count=1, missing_observation_count=0,
+                invalid_price_volume_count=0, timestamp_regression_count=0,
+                future_available_at_count=0, security_coverage_ratio=1.0,
+                source_lineage_verified=True, corporate_actions_point_in_time=True,
+                trading_calendar_verified=True,
+            )
+            with self.assertRaisesRegex(ValueError, "数据质量门禁未通过"):
+                run_sma_parameter_grid_from_store(
+                    store, **{**kwargs, "quality_evidence": blocked}
                 )
 
     def test_rejects_unbounded_grid_bad_windows_and_bad_dates(self):
