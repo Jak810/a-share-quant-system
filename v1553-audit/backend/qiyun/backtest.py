@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
+import json
 from math import isfinite
+from pathlib import Path
 from typing import Iterable
 
 from .ledger import Fill, PaperLedger, Side
@@ -61,14 +63,16 @@ class BacktestOrder:
 class FeeSchedule:
     commission_rate: float
     minimum_commission: float
-    sell_tax_rate: float = 0.0
-    transfer_rate: float = 0.0
+    sell_tax_rate: float
+    transfer_rate: float
     slippage_bps: float = 0.0  # adverse execution slippage in basis points
 
     def __post_init__(self) -> None:
-        vals = (self.commission_rate, self.minimum_commission, self.sell_tax_rate, self.transfer_rate, self.slippage_bps)
-        if any(not isfinite(x) or x < 0 for x in vals):
-            raise ValueError("费用与滑点参数必须是有限非负数")
+        vals = (self.commission_rate, self.minimum_commission, self.sell_tax_rate,
+                self.transfer_rate, self.slippage_bps)
+        if any(isinstance(x, bool) or not isinstance(x, (int, float))
+               or not isfinite(x) or x < 0 for x in vals):
+            raise ValueError("费用与滑点参数必须显式提供有限非负数")
         if self.slippage_bps >= 10000:
             raise ValueError("滑点基点必须小于10000")
 
@@ -79,6 +83,85 @@ class FeeSchedule:
         commission = max(self.minimum_commission, gross * self.commission_rate)
         tax = gross * self.sell_tax_rate if side == Side.SELL else 0.0
         return commission + tax + gross * self.transfer_rate
+
+
+@dataclass(frozen=True)
+class _DatedFeeSchedule:
+    effective_from: date
+    effective_to: date | None
+    fees: FeeSchedule
+
+
+@dataclass(frozen=True)
+class FeeScheduleBook:
+    """Effective-dated fee schedules. Missing/overlapping coverage is an error."""
+
+    schedules: tuple[_DatedFeeSchedule, ...]
+
+    @classmethod
+    def from_json(cls, path: str | Path) -> "FeeScheduleBook":
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("费用配置文件无法读取或不是有效JSON") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("schedules"), list):
+            raise ValueError("费用配置必须包含schedules数组")
+        if not payload["schedules"]:
+            raise ValueError("费用配置schedules不得为空")
+
+        dated: list[_DatedFeeSchedule] = []
+        required = (
+            "effective_from", "effective_to", "commission_rate",
+            "minimum_commission_cny", "stamp_duty_sell_rate",
+            "transfer_fee_rate", "slippage_bps",
+        )
+        for index, item in enumerate(payload["schedules"]):
+            if not isinstance(item, dict):
+                raise ValueError(f"费用配置第{index + 1}项必须是对象")
+            for field in required:
+                if field not in item:
+                    raise ValueError(f"费用配置缺少必填字段: {field}")
+            try:
+                start = date.fromisoformat(item["effective_from"])
+                end = (date.fromisoformat(item["effective_to"])
+                       if item["effective_to"] is not None else None)
+            except (TypeError, ValueError):
+                raise ValueError("费用生效日期必须使用YYYY-MM-DD") from None
+            if end is not None and end < start:
+                raise ValueError("费用生效日期范围无效")
+            try:
+                values = {
+                    field: float(item[key])
+                    for field, key in (
+                        ("commission_rate", "commission_rate"),
+                        ("minimum_commission", "minimum_commission_cny"),
+                        ("sell_tax_rate", "stamp_duty_sell_rate"),
+                        ("transfer_rate", "transfer_fee_rate"),
+                        ("slippage_bps", "slippage_bps"),
+                    )
+                }
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("费用配置数值无效") from None
+            fees = FeeSchedule(**values)
+            dated.append(_DatedFeeSchedule(start, end, fees))
+
+        dated.sort(key=lambda item: item.effective_from)
+        for previous, current in zip(dated, dated[1:]):
+            if previous.effective_to is None or current.effective_from <= previous.effective_to:
+                raise ValueError("fee schedule periods overlap")
+        return cls(tuple(dated))
+
+    def for_date(self, on_date: date) -> FeeSchedule:
+        if type(on_date) is not date:
+            raise ValueError("费用查询日期必须是date")
+        matches = [
+            item.fees for item in self.schedules
+            if item.effective_from <= on_date
+            and (item.effective_to is None or on_date <= item.effective_to)
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"日期{on_date.isoformat()}没有生效费率")
+        return matches[0]
 
 
 @dataclass(frozen=True)
@@ -113,7 +196,7 @@ class BacktestReport:
 @dataclass
 class EventBacktester:
     initial_cash: float
-    fees: FeeSchedule
+    fees: FeeSchedule | FeeScheduleBook
 
     def run(self, bars: Iterable[HistoricalBar], orders: Iterable[BacktestOrder]) -> BacktestReport:
         bars = sorted(bars, key=lambda b: (b.timestamp, b.code))
@@ -122,6 +205,11 @@ class EventBacktester:
             raise ValueError("历史行情不能为空")
         if not isfinite(self.initial_cash) or self.initial_cash <= 0:
             raise ValueError("初始资金必须为有限正数")
+        if not isinstance(self.fees, (FeeSchedule, FeeScheduleBook)):
+            raise ValueError("回测必须提供明确的FeeSchedule或FeeScheduleBook")
+        if isinstance(self.fees, FeeScheduleBook):
+            for session_date in {bar.timestamp.date() for bar in bars}:
+                self.fees.for_date(session_date)
         bar_keys = [(b.code, b.timestamp) for b in bars]
         if len(set(bar_keys)) != len(bar_keys):
             raise ValueError("同一证券同一时间存在重复K线")
@@ -185,9 +273,11 @@ class EventBacktester:
                         reject("limit_down_sell_blocked")
                         retry_sells.append(order)
                         continue
-                    slip = self.fees.slippage_bps / 10000
+                    fee_schedule = (self.fees.for_date(bar.timestamp.date())
+                                    if isinstance(self.fees, FeeScheduleBook) else self.fees)
+                    slip = fee_schedule.slippage_bps / 10000
                     fill_price = bar.open * (1 + slip if order.side == Side.BUY else 1 - slip)
-                    fee = self.fees.calculate(order.side, order.quantity, fill_price)
+                    fee = fee_schedule.calculate(order.side, order.quantity, fill_price)
                     fill = Fill(order.order_id, order.code, order.side, order.quantity,
                                 fill_price, fee, bar.timestamp, bar.source)
                     try:
