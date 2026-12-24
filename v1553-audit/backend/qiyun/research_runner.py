@@ -196,8 +196,8 @@ def run_sma_parameter_grid_from_store(
         raise TypeError("quality_evidence必须为DatasetQualityEvidence")
     canonical_rows = [{
         "code": bar.code, "timestamp": bar.timestamp.isoformat(),
-        "open": bar.open, "high": bar.high, "low": bar.low,
-        "close": bar.close, "volume": bar.volume, "amount": bar.amount,
+        "open": float(bar.open), "high": float(bar.high), "low": float(bar.low),
+        "close": float(bar.close), "volume": float(bar.volume), "amount": float(bar.amount),
         "source": bar.source, "adjustment_basis": bar.adjustment_basis,
         "suspended": bar.suspended, "limit_up": bar.limit_up,
         "limit_down": bar.limit_down,
