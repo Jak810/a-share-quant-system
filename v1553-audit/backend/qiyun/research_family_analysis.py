@@ -110,3 +110,65 @@ def analyze_sealed_research_family(
         dataset_sha256=dataset_sha256, correction=correction, pbo=pbo,
         observation_start=dates[0], observation_end=dates[-1],
     )
+
+
+def analyze_recorded_research_family(
+    recorder: ResearchExperimentRecorder, *, family_id: str,
+    p_values: Mapping[str, float],
+    correction_method: str = "benjamini_hochberg",
+    alpha: float = 0.05,
+    partitions: int = 8,
+) -> ResearchFamilyAnalysis:
+    """Load validation daily returns from durable experiment results and analyze a sealed family.
+
+    P-values remain caller-supplied independent statistical evidence. Only
+    validation returns are consumed; the final test period is never ranked or
+    fed into PBO. All successful trials must expose the same validation dates.
+    """
+    if not isinstance(recorder, ResearchExperimentRecorder):
+        raise TypeError("recorder类型无效")
+    recorder.verify_family_inventory_parity(family_id)
+    sealed = recorder.inventory_registry.get_sealed(family_id)
+    with sqlite3.connect(recorder.inventory_registry.database) as db:
+        inventory_rows = db.execute(
+            "SELECT canonical_json FROM experiment_inventory WHERE family_id=? ORDER BY experiment_id",
+            (family_id,),
+        ).fetchall()
+    inventory = [json.loads(row[0]) for row in inventory_rows]
+    successful = {row["experiment_id"] for row in inventory if row["outcome"] == "SUCCEEDED"}
+    with sqlite3.connect(recorder.algorithm_registry.database) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute(
+            """SELECT e.experiment_id,e.result_json,e.dataset_sha256
+               FROM algorithm_experiments e
+               JOIN algorithm_candidates c ON c.candidate_id=e.candidate_id
+               WHERE c.family=? ORDER BY e.experiment_id""",
+            (family_id,),
+        ).fetchall()
+    by_id = {row["experiment_id"]: row for row in rows}
+    if set(by_id) != {row["experiment_id"] for row in inventory}:
+        raise PermissionError("算法实验记录与封存实验清单不完全一致")
+    returns = {}
+    common_dates = None
+    for experiment_id in sorted(successful):
+        payload = json.loads(by_id[experiment_id]["result_json"])
+        validation = payload.get("validation")
+        if not isinstance(validation, dict):
+            raise ValueError("成功实验缺少validation逐日结果:" + experiment_id)
+        raw_dates = validation.get("observation_dates")
+        raw_returns = validation.get("daily_returns")
+        if not isinstance(raw_dates, list) or not isinstance(raw_returns, list):
+            raise ValueError("成功实验缺少validation逐日日期/收益:" + experiment_id)
+        dates = tuple(date.fromisoformat(item) for item in raw_dates)
+        if common_dates is None:
+            common_dates = dates
+        elif dates != common_dates:
+            raise ValueError("实验族所有validation逐日日期轴必须完全一致")
+        returns[experiment_id] = tuple(raw_returns)
+    if common_dates is None:
+        raise ValueError("封存实验族没有成功实验")
+    return analyze_sealed_research_family(
+        recorder, family_id=family_id, p_values=p_values,
+        candidate_returns=returns, observation_dates=common_dates,
+        correction_method=correction_method, alpha=alpha, partitions=partitions,
+    )
