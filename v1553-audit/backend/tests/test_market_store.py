@@ -108,4 +108,21 @@ class MarketStoreTests(unittest.TestCase):
             BarRequest((" 000001.SZ",),date(2026,1,1),date(2026,1,31))
         with self.assertRaisesRegex(ValueError,"必须为date"):
             BarRequest(("000001.SZ",),datetime(2026,1,1,tzinfo=TZ),date(2026,1,31))
+
+    def test_store_audit_binds_snapshot_and_expected_panel(self):
+        sync_provider(DemoProvider([BAR]), self.request, self.store)
+        result = self.store.audit_dataset(
+            ("000001.SZ",), date(2026, 1, 1), date(2026, 1, 31),
+            source="demo_provider", adjustment_basis="raw",
+            expected_observations=(("000001.SZ", date(2026, 1, 5)),),
+            source_lineage_verified=True,
+            corporate_actions_point_in_time=True,
+            trading_calendar_verified=True,
+            future_available_at_count=0,
+        )
+        self.assertTrue(result.eligible)
+        self.assertEqual(result.observation_count, 1)
+        self.assertEqual(result.expected_observation_count, 1)
+        self.assertEqual(len(result.dataset_sha256), 64)
+
 if __name__ == "__main__": unittest.main()
