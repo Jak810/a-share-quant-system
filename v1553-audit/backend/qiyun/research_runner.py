@@ -34,6 +34,9 @@ class PeriodResult:
     rejected_orders: tuple[tuple[str, int], ...]
     total_fees: float
     total_slippage_cost: float
+    observation_dates: tuple[date, ...] = ()
+    daily_returns: tuple[float, ...] = ()
+    daily_equity: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,9 +49,24 @@ class SmaExperimentResult:
 
 
 def _period_result(start: date, end: date, report) -> PeriodResult:
-    return PeriodResult(start, end, report.net_return, report.max_drawdown,
-                        report.trade_count, tuple(sorted(report.rejected_orders.items())),
-                        report.total_fees, report.total_slippage_cost)
+    # The backtester includes pre-period warm-up sessions in its equity curve.
+    # Persist only observations inside [start, end), using fresh period cash as
+    # the prior-equity baseline for the first included session.
+    selected = tuple((day, equity) for day, equity in report.equity_curve
+                     if start <= day < end)
+    prior_equity = report.initial_cash
+    daily_returns = []
+    for _, equity in selected:
+        daily_returns.append(equity / prior_equity - 1.0)
+        prior_equity = equity
+    return PeriodResult(
+        start, end, report.net_return, report.max_drawdown,
+        report.trade_count, tuple(sorted(report.rejected_orders.items())),
+        report.total_fees, report.total_slippage_cost,
+        tuple(day for day, _ in selected),
+        tuple(daily_returns),
+        tuple(equity for _, equity in selected),
+    )
 
 
 def run_sma_parameter_grid(
@@ -335,6 +353,9 @@ def run_registered_sma_parameter_grid(
                         "rejected_orders": dict(value.rejected_orders),
                         "total_fees": value.total_fees,
                         "total_slippage_cost": value.total_slippage_cost,
+                        "observation_dates": [day.isoformat() for day in value.observation_dates],
+                        "daily_returns": list(value.daily_returns),
+                        "daily_equity": list(value.daily_equity),
                     }
                 executed_result.append(result)
                 return {
