@@ -1193,7 +1193,7 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.IntegrityError, "accounting fills are immutable"):
                 db.execute("UPDATE accounting_fills SET executed_at='2030-01-01T00:00:00+00:00' WHERE fill_id='f1'")
         result = self.c.audit_account("acct")
-        self.assertEqual(result["status"], "OK")
+        self.assertEqual(result["status"], "PASS")
         self.assertFalse(result["locked"])
 
     def test_internal_audit_locks_account_when_portfolio_risk_evidence_is_missing(self):
