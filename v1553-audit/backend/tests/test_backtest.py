@@ -278,8 +278,8 @@ class CorporateActionBacktestTests(unittest.TestCase):
         bars = [bar(1), bar(2), bar(3)]
         actions = [BacktestCorporateAction(
             action_id="fractional", code="600000",
-            effective_date=dt(3).date(), split_numerator=3,
-            split_denominator=2, cash_dividend_per_share=0,
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=3, cash_dividend_per_share=0,
             withholding_rate=0, payable_date=dt(3).date(),
             source="verified-corporate-action-feed",
         )]
@@ -302,3 +302,26 @@ class CorporateActionBacktestTests(unittest.TestCase):
             engine.run([bar(1), bar(2), bar(3)], [], corporate_actions=[action, action])
         with self.assertRaisesRegex(ValueError, "effective date"):
             engine.run([bar(1), bar(2)], [], corporate_actions=[action])
+
+
+    def test_sell_after_split_closes_adjusted_lot_and_reports_trade(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(1000, FeeSchedule(0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 5, 5), bar(4, 5, 5)]
+        orders = [
+            order("buy-before-split", Side.BUY, 1, qty=100),
+            order("sell-after-split", Side.SELL, 3, qty=200),
+        ]
+        actions = [BacktestCorporateAction(
+            action_id="split-sell", code="600000",
+            effective_date=dt(3).date(), split_numerator=2,
+            split_denominator=1, cash_dividend_per_share=0,
+            withholding_rate=0, payable_date=dt(3).date(),
+            source="verified-corporate-action-feed",
+        )]
+        report = engine.run(bars, orders, corporate_actions=actions)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.final_asset, 1000)
