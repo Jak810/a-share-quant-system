@@ -355,3 +355,12 @@ StrategyEvidenceStore now blocks UPDATE and DELETE on historical strategy observ
 Exact source head f440234fbaaeab70c18f33da9ec3d7a5fe693ba7 passed push/PR security and acceptance with **989 backend tests**, both archive validation workflows, dependency audit (no known vulnerabilities), Python compilation, production wheel build and 72-entry verification.
 
 SQLite triggers are application-level append-only controls, not external WORM or protection against privileged database administrators. Adaptation remains research-only; it does not alter live strategy weights or grant trading permissions.
+
+
+## PAPER cash/corporate-action calculation precision — 2026-12-24
+
+Source head `776c84af30f0318b2d42ea2210bb1ec9f716378c` adds bounded high-precision Decimal arithmetic to the pure cash-movement, dividend and split-calculation layer. Monetary multiplication/addition now runs under an explicit 512-digit context after validating decimal significant digits and exponent bounds; integer quantities and ratios are bounded, and lot/instrument identifiers must be canonical. Four regression tests cover large exact cash, dividend and cost-basis arithmetic plus invalid exponent/quantity/identity inputs.
+
+Exact-head verification: push and PR security/acceptance passed **1,006 backend tests**; push and PR archive validation passed; dependency consistency passed; pip-audit reported no known vulnerabilities; Python compilation and production wheel build passed; all **73 wheel entries** were verified.
+
+This remains a pure calculation layer. It does not post deposits, withdrawals, dividends or splits, and it does not provide a governed event writer, dual-person identity authentication, external source verification or cash/position replay. Repeating split unit costs are represented at 50 significant digits while the total lot cost basis remains the exact authoritative amount. Live trading and the reconciliation recovery importer remain disabled; PR #2 remains Draft/Open/unmerged.

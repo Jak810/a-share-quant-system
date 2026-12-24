@@ -301,3 +301,12 @@ This hardens the single-file atomic PAPER posting foundation. It does not implem
 - External cash movement, corporate-action processing and production opening-position import remain blocked pending that design and independent source evidence.
 
 **Scope limitation:** this is a targeted repository/module audit, not proof that all third-party or deployment-specific runner callsites have been enumerated. No code or tests changed in this audit note. The recovery commit coordinator remains non-executable; no quarantined fill is imported, no recovery nonce is consumed, no UNKNOWN reservation is released, and no account is unlocked.
+
+
+## 2026-12-24 PAPER资金与公司行动计算精度边界
+
+- 精确源码头：`776c84af30f0318b2d42ea2210bb1ec9f716378c`；Push/PR安全验收与Push/PR归档验证四项CI全部成功。
+- 后端完整测试1,006项通过；依赖一致性、Python编译、生产wheel构建通过；pip-audit未发现已知漏洞；生产wheel 73项内容验证通过。
+- 纯计算层已使用显式高精度Decimal上下文，限制输入有效位数/指数和数量范围，避免默认精度静默舍入；新增4项回归测试。
+- 未关闭：资金划转和公司行动仍无正式不可变事件写入器；尚无双人身份提供方、外部来源签名/allowlist治理、同一事务内现金/持仓/FIFO原子更新及统一重放审计。不得以纯计算结果直接修改账本或手工种子余额。
+- 生产身份/KMS/HSM、外部WORM、多主机HA/fencing、独立券商对账、境内正式行情与券商沙盒联调仍未完成。实盘交易及隔离成交恢复导入器继续关闭。

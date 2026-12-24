@@ -460,3 +460,14 @@ Accounting scope was also checked against the current persistent PAPER ledger sc
 - The existing fill-based cash/position reconstruction must not be bypassed by ad-hoc SQL or by inserting unmodeled events. Until a unified event model, replay/audit semantics, idempotency keys, source evidence and tests are implemented, external cash movements and corporate actions remain unsupported in the PAPER accounting ledger.
 
 No code was changed and no new tests were run for this inventory note. It records verified scope and unresolved work; it is not an acceptance claim. The reconciliation importer remains disabled, live trading remains disabled, and PR #2 remains Draft/Open/unmerged.
+
+
+## 2026-12-24 PAPER现金与公司行动计算精度加固
+
+- 源码与回归测试同批提交：`776c84af30f0318b2d42ea2210bb1ec9f716378c`。
+- `corporate_action_math` 的资金划转、现金分红和拆股成本基础运算改为显式高精度Decimal上下文，避免Python默认Decimal精度导致大额或高小数位输入发生静默舍入。
+- 输入金额增加有效位数与指数边界；数量、拆股比例增加有界整数约束；批次ID和证券标识拒绝前后空白及控制字符。
+- 新增4项回归测试，覆盖大数现金精度、分红乘法精度、拆股成本基础精度，以及超范围指数/数量和非规范批次标识。
+- 精确源码头 `776c84af30f0318b2d42ea2210bb1ec9f716378c`：Push安全验收 #51511478791、PR安全验收 #51511483985、Push归档验证 #51511478787、PR归档验证 #51511483988 全部成功；完整后端 **1,006项测试通过**；依赖一致性通过；pip-audit未发现已知漏洞；Python编译通过；生产wheel构建通过，**73项wheel内容验证通过**。
+- 该模块仍然是纯计算层，无数据库写入、无账务入账权限。高精度运算限定在明确的输入位数/指数范围；循环小数的单位成本按50位精度表达，同时保留总成本基础为精确权威值。
+- 本项不实现资金划转/公司行动的不可变事件写入、双人身份认证、券商来源验证或账户现金/持仓重放。实盘交易及隔离成交恢复导入器保持关闭；PR #2仍为Draft/Open/未合并。
