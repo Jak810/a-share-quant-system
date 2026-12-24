@@ -324,7 +324,7 @@ class EventBacktester:
         held = {lot.code for lot in ledger.lots}
         final_asset = ledger.snapshot({c: marks[c] for c in held}).total_asset if held else ledger.cash
         final_asset += sum(amount for _, amount in dividend_receivables)
-        closed_pnls = self._closed_trade_pnls(trades)
+        closed_pnls = self._closed_trade_pnls(trades, corporate_actions)
         wins = sum(1 for x in closed_pnls if x > 0)
         gross_profit = sum(x for x in closed_pnls if x > 0)
         gross_loss = -sum(x for x in closed_pnls if x < 0)
@@ -337,11 +337,28 @@ class EventBacktester:
         )
 
     @staticmethod
-    def _closed_trade_pnls(trades: list[BacktestTrade]) -> list[float]:
+    def _closed_trade_pnls(
+        trades: list[BacktestTrade],
+        corporate_actions: Iterable[BacktestCorporateAction] = (),
+    ) -> list[float]:
         lots: dict[str, list[list[float | date]]] = {}
         results: list[float] = []
+        actions = sorted(corporate_actions, key=lambda item: (item.effective_date, item.code, item.action_id))
+        applied_actions: set[str] = set()
         for t in trades:
             d = t.executed_at.date()
+            # Apply share-ratio changes to pre-ex-date lots before processing
+            # any fills on/after the ex-date. New ex-date purchases are excluded.
+            for action in actions:
+                if action.action_id in applied_actions or action.effective_date > d:
+                    continue
+                book_for_action = lots.get(action.code, [])
+                for lot in book_for_action:
+                    if lot[2] < action.effective_date:
+                        scaled = float(lot[0]) * action.split_numerator / action.split_denominator
+                        lot[0] = scaled
+                        lot[1] = float(lot[1]) * action.split_denominator / action.split_numerator
+                applied_actions.add(action.action_id)
             book = lots.setdefault(t.code, [])
             if t.side == Side.BUY:
                 book.append([float(t.quantity), t.price + t.fees / t.quantity, d])
