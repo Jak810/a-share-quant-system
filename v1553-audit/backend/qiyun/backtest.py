@@ -171,6 +171,9 @@ class EventBacktester:
         action_ids = [a.action_id for a in corporate_actions]
         if len(set(action_ids)) != len(action_ids):
             raise ValueError("duplicate corporate action id")
+        action_sessions = [(a.code, a.effective_date) for a in corporate_actions]
+        if len(set(action_sessions)) != len(action_sessions):
+            raise ValueError("同一证券同一除权日存在重复公司行为，拒绝猜测事件顺序")
 
         # This version is deliberately a daily-bar engine. A signal made during
         # or after session D cannot fill at D's open, even if its timestamp is
@@ -214,8 +217,11 @@ class EventBacktester:
                 raise ValueError("公司行为必须使用BacktestCorporateAction")
             if action.code not in codes:
                 raise ValueError("公司行为证券缺少历史行情")
-            if action.effective_date not in by_day:
-                raise ValueError("corporate action effective date缺少对应交易日行情")
+            if not any(
+                bar.code == action.code and bar.timestamp.date() == action.effective_date
+                for bar in bars
+            ):
+                raise ValueError("corporate action effective date缺少该证券的交易日行情")
             action_schedule.setdefault(action.effective_date, []).append(action)
         for actions_on_day in action_schedule.values():
             actions_on_day.sort(key=lambda item: (item.code, item.action_id))
