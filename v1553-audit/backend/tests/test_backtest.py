@@ -1,5 +1,7 @@
 import unittest
 import sys
+import json
+import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -153,7 +155,7 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual([d for d, _ in report.equity_curve], [dt(1).date(), dt(2).date()])
 
     def test_slippage_is_applied_adversely_and_reported(self):
-        engine = EventBacktester(100000, FeeSchedule(0, 0, slippage_bps=10))
+        engine = EventBacktester(100000, FeeSchedule(0, 0, 0, 0, slippage_bps=10))
         report = engine.run([bar(1), bar(2, 10, 10)], [order("b1", Side.BUY, 1)])
         self.assertAlmostEqual(report.trades[0].price, 10.01)
         self.assertAlmostEqual(report.total_slippage_cost, 1.0)
@@ -161,7 +163,7 @@ class BacktestTests(unittest.TestCase):
 
     def test_invalid_slippage_rejected(self):
         with self.assertRaises(ValueError):
-            FeeSchedule(0, 0, slippage_bps=10000)
+            FeeSchedule(0, 0, 0, 0, slippage_bps=10000)
 
     def test_invalid_prices_and_lot_size_rejected(self):
         with self.assertRaises(ValueError):
@@ -200,3 +202,76 @@ class BacktestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EffectiveDatedFeeScheduleTests(unittest.TestCase):
+    def _load(self, schedules):
+        from qiyun.backtest import FeeScheduleBook
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": schedules}), encoding="utf-8")
+            return FeeScheduleBook.from_json(path)
+
+    @staticmethod
+    def _entry(start, end, *, tax="0", transfer="0", commission="0"):
+        return {
+            "effective_from": start,
+            "effective_to": end,
+            "commission_rate": commission,
+            "minimum_commission_cny": "0",
+            "stamp_duty_sell_rate": tax,
+            "transfer_fee_rate": transfer,
+            "slippage_bps": "0",
+        }
+
+    def test_selects_fee_schedule_by_execution_date(self):
+        book = self._load([
+            self._entry("2026-01-01", "2026-01-02", tax="0.0005"),
+            self._entry("2026-01-03", None, tax="0.001"),
+        ])
+        self.assertEqual(book.for_date(dt(2).date()).sell_tax_rate, 0.0005)
+        self.assertEqual(book.for_date(dt(3).date()).sell_tax_rate, 0.001)
+
+    def test_missing_tax_or_transfer_rate_is_rejected(self):
+        entry = self._entry("2026-01-01", None)
+        del entry["stamp_duty_sell_rate"]
+        with self.assertRaisesRegex(ValueError, "stamp_duty_sell_rate"):
+            self._load([entry])
+
+        entry = self._entry("2026-01-01", None)
+        del entry["transfer_fee_rate"]
+        with self.assertRaisesRegex(ValueError, "transfer_fee_rate"):
+            self._load([entry])
+
+    def test_uncovered_date_and_overlapping_periods_fail_closed(self):
+        book = self._load([self._entry("2026-01-02", None)])
+        with self.assertRaisesRegex(ValueError, "没有生效费率"):
+            book.for_date(dt(1).date())
+
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            self._load([
+                self._entry("2026-01-01", "2026-01-03"),
+                self._entry("2026-01-03", None),
+            ])
+
+    def test_backtest_uses_fee_schedule_effective_on_each_fill_date(self):
+        book = self._load([
+            self._entry("2026-01-01", "2026-01-02"),
+            self._entry("2026-01-03", None, tax="0.001"),
+        ])
+        engine = EventBacktester(2000, book)
+        bars = [bar(1), bar(2), bar(3)]
+        orders = [
+            order("buy", Side.BUY, 1, qty=100),
+            order("sell", Side.SELL, 2, qty=100),
+        ]
+        report = engine.run(bars, orders)
+        self.assertAlmostEqual(report.total_fees, 1.0)
+
+    def test_backtest_rejects_uncovered_execution_dates_before_running(self):
+        book = self._load([self._entry("2026-01-02", None)])
+        engine = EventBacktester(2000, book)
+        with self.assertRaisesRegex(ValueError, "没有生效费率"):
+            engine.run([bar(1), bar(2)], [order("buy", Side.BUY, 1, qty=100)])
+
