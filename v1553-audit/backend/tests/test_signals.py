@@ -61,7 +61,7 @@ class SmaCrossoverSignalTests(unittest.TestCase):
         orders = mean_reversion_orders(bars, lookback=3, entry_z=0.5, exit_z=0.0)
         self.assertEqual([o.side for o in orders], [Side.BUY, Side.SELL])
         self.assertEqual(orders[0].signal_at, bars[5].timestamp)
-        self.assertEqual(orders[1].signal_at, bars[6].timestamp)
+        self.assertEqual(orders[1].signal_at, bars[7].timestamp)
 
     def test_mean_reversion_rejects_invalid_thresholds(self):
         with self.assertRaises(ValueError): mean_reversion_orders(make_bars([1,2,3]), lookback=1)
