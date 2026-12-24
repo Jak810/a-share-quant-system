@@ -68,6 +68,24 @@ class BacktestTests(unittest.TestCase):
         self.assertNotIn("sell_pending_at_end", report.rejected_orders)
         self.assertEqual(report.closed_trade_count, 1)
 
+    def test_sell_retries_across_consecutive_limit_down_and_suspension(self):
+        bars = [
+            bar(1), bar(2),
+            bar(3, limit_down=True),
+            bar(4, limit_down=True),
+            bar(5, suspended=True),
+            bar(6, 8, 8),
+        ]
+        orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 2)]
+        report = self.engine.run(bars, orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 2)
+        self.assertEqual(report.rejected_orders["suspended"], 1)
+        self.assertEqual(report.trades[-1].order_id, "s1")
+        self.assertEqual(report.trades[-1].executed_at, dt(6))
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+
     def test_blocked_sell_remains_explicitly_pending_when_history_ends(self):
         bars = [bar(1), bar(2), bar(3, limit_down=True)]
         orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 2)]
