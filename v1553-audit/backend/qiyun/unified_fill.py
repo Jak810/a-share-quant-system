@@ -89,13 +89,20 @@ class UnifiedFillCoordinator:
                 PRIMARY KEY(account_id, nonce))""")
             db.execute("""CREATE TABLE IF NOT EXISTS accounting_event_posts(
                 event_id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
-                source_namespace TEXT NOT NULL, source_event_id TEXT NOT NULL,
+                source_namespace TEXT NOT NULL, source_event_id TEXT NOT NULL, source_sequence INTEGER,
                 idempotency_key TEXT NOT NULL, canonical_payload_sha256 TEXT NOT NULL,
                 ledger_event_id INTEGER NOT NULL UNIQUE, cash_before TEXT NOT NULL, cash_after TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(source_namespace,source_event_id), UNIQUE(account_id,idempotency_key))""")
+                UNIQUE(source_namespace,source_event_id), UNIQUE(account_id,source_namespace,source_sequence),
+                UNIQUE(account_id,idempotency_key))""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_event_posts_no_update BEFORE UPDATE ON accounting_event_posts
                 BEGIN SELECT RAISE(ABORT,'accounting event posts are immutable'); END""")
+            post_columns = {row[1] for row in db.execute("PRAGMA table_info(accounting_event_posts)")}
+            if "source_sequence" not in post_columns:
+                db.execute("ALTER TABLE accounting_event_posts ADD COLUMN source_sequence INTEGER")
+            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS accounting_event_posts_source_sequence
+                ON accounting_event_posts(account_id,source_namespace,source_sequence)
+                WHERE source_sequence IS NOT NULL""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_event_posts_no_delete BEFORE DELETE ON accounting_event_posts
                 BEGIN SELECT RAISE(ABORT,'accounting event posts are immutable'); END""")
             db.execute("""CREATE TABLE IF NOT EXISTS accounting_approval_nonces(
@@ -236,9 +243,17 @@ class UnifiedFillCoordinator:
             raise ValueError("A股PAPER账务事件当前仅接受CNY")
         if not verify_source_evidence(event, verifier=source_verifier, trusted_signer_key_ids=trusted_source_key_ids):
             raise PermissionError("来源签名或可信来源密钥验证失败")
+        now = datetime.now(timezone.utc)
+        if event.created_at > now or event.effective_at > now:
+            raise ValueError("账务事件时间不得晚于当前时间")
+        if not isinstance(approvals, tuple) or len(approvals) != 2:
+            raise PermissionError("必须提供两份独立审批")
+        if any(item.expires_at - item.approved_at > __import__("datetime").timedelta(minutes=15)
+               for item in approvals):
+            raise PermissionError("审批有效期不得超过15分钟")
         request_digest = event.canonical_payload_sha256
         if not verify_dual_approval(request_sha256=request_digest, initiator_id=initiator_id,
-                                    approvals=approvals, now=datetime.now(timezone.utc),
+                                    approvals=approvals, now=now,
                                     verifier=approval_verifier):
             raise PermissionError("双人审批验证失败或已过期")
         with self._session() as db:
@@ -255,6 +270,14 @@ class UnifiedFillCoordinator:
             if db.execute("SELECT 1 FROM accounting_event_posts WHERE event_id=? OR (account_id=? AND idempotency_key=?)",
                           (event.event_id,event.account_id,event.idempotency_key)).fetchone():
                 raise ValueError("账务事件ID或来源幂等身份已被其他事件占用")
+            if event.source_sequence is not None:
+                previous_sequence = db.execute(
+                    "SELECT MAX(source_sequence) FROM accounting_event_posts "
+                    "WHERE account_id=? AND source_namespace=?",
+                    (event.account_id,event.source_namespace),
+                ).fetchone()[0]
+                if previous_sequence is not None and event.source_sequence <= previous_sequence:
+                    raise ValueError("来源事件序号必须严格递增，拒绝重复或乱序事件")
             for approval in approvals:
                 if db.execute("SELECT 1 FROM accounting_approval_nonces WHERE nonce=?",(approval.nonce,)).fetchone():
                     raise ValueError("双人审批nonce已被消费，拒绝重放")
@@ -276,7 +299,7 @@ class UnifiedFillCoordinator:
             cash_after = cash_before + event.cash_delta
             if not cash_after.is_finite() or cash_after < 0:
                 raise ValueError("账务事件将导致可用现金为负，拒绝入账")
-            payload = {"event_id":event.event_id,"event_type":event.event_type,
+            payload = {"event_id":event.event_id,"account_id":event.account_id,"event_type":event.event_type,
                 "source_namespace":event.source_namespace,"source_event_id":event.source_event_id,
                 "idempotency_key":event.idempotency_key,"canonical_payload_sha256":request_digest,
                 "source_payload_sha256":event.source_payload_sha256,"source_signer_key_id":event.source_signer_key_id,
@@ -292,8 +315,8 @@ class UnifiedFillCoordinator:
                                 (event.account_id,json.dumps(payload,sort_keys=True,separators=(",",":"))))
             ledger_event_id = cursor.lastrowid
             db.execute("UPDATE accounting_accounts SET cash=? WHERE account_id=?",(str(cash_after),event.account_id))
-            db.execute("INSERT INTO accounting_event_posts(event_id,account_id,source_namespace,source_event_id,idempotency_key,canonical_payload_sha256,ledger_event_id,cash_before,cash_after) VALUES(?,?,?,?,?,?,?,?,?)",
-                (event.event_id,event.account_id,event.source_namespace,event.source_event_id,event.idempotency_key,request_digest,ledger_event_id,str(cash_before),str(cash_after)))
+            db.execute("INSERT INTO accounting_event_posts(event_id,account_id,source_namespace,source_event_id,source_sequence,idempotency_key,canonical_payload_sha256,ledger_event_id,cash_before,cash_after) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (event.event_id,event.account_id,event.source_namespace,event.source_event_id,event.source_sequence,event.idempotency_key,request_digest,ledger_event_id,str(cash_before),str(cash_after)))
             db.execute(
                 "INSERT INTO accounting_event_source_evidence(event_id,source_payload,source_payload_sha256,"
                 "signer_key_id,signature,canonical_payload_sha256) VALUES(?,?,?,?,?,?)",
@@ -421,6 +444,8 @@ class UnifiedFillCoordinator:
                         payload = json.loads(cash_event["payload"])
                         post = post_by_ledger.get(cash_event["event_id"])
                         if (post is None or post["event_id"] != payload["event_id"]
+                                or payload.get("account_id") != account_id
+                                or post["source_sequence"] != payload.get("source_sequence")
                                 or post["canonical_payload_sha256"] != payload["canonical_payload_sha256"]
                                 or post["idempotency_key"] != payload["idempotency_key"]
                                 or post["cash_before"] != payload["cash_before"]
