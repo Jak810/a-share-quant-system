@@ -222,3 +222,138 @@ def run_sma_parameter_grid_from_store(
         initial_cash=initial_cash, fees=fees, quantity=quantity,
         max_combinations=max_combinations,
     )
+
+
+def run_registered_sma_parameter_grid(
+    bars: Sequence[HistoricalBar],
+    *,
+    fast_windows: Sequence[int],
+    slow_windows: Sequence[int],
+    train_end: date,
+    validation_end: date,
+    test_end: date,
+    initial_cash: float,
+    fees: FeeSchedule,
+    recorder,
+    candidate_id: str,
+    family_id: str,
+    run_id: str,
+    dataset_sha256: str,
+    dataset_cutoff,
+    artifact_sha256: str,
+    created_by: str,
+    quantity: int = 100,
+    max_combinations: int = 100,
+    clock=None,
+) -> tuple[SmaExperimentResult, ...]:
+    """Execute each SMA trial under the durable research-family recorder.
+
+    The recorder writes a STARTED event before each parameter combination runs,
+    then stores the exact parameters, chronological boundaries and bounded
+    train/validation/test metrics. Every attempted combination is recorded,
+    including failed/abandoned attempts handled by the recorder. This function
+    does not manufacture statistical p-values or claim family completeness:
+    upstream callers must submit every attempted variant to the same family.
+    """
+    from datetime import datetime, timezone
+    import hashlib
+    import json
+
+    if not callable(getattr(recorder, "run_experiment", None)):
+        raise TypeError("recorder必须提供run_experiment")
+    for name, value in (("candidate_id", candidate_id), ("family_id", family_id),
+                        ("run_id", run_id), ("created_by", created_by)):
+        if not isinstance(value, str) or not value or value != value.strip():
+            raise ValueError(name + "必须为规范非空字符串")
+    if not isinstance(dataset_sha256, str) or len(dataset_sha256) != 64:
+        raise ValueError("dataset_sha256必须为64位SHA-256")
+    if not isinstance(artifact_sha256, str) or len(artifact_sha256) != 64:
+        raise ValueError("artifact_sha256必须为64位SHA-256")
+    if clock is None:
+        clock = lambda: datetime.now(timezone.utc)
+    if not callable(clock):
+        raise TypeError("clock必须可调用")
+    fasts, slows = tuple(fast_windows), tuple(slow_windows)
+    if not fasts or not slows or len(fasts) * len(slows) > max_combinations:
+        raise ValueError("参数网格为空或超过max_combinations上限")
+    if len(set(fasts)) != len(fasts) or len(set(slows)) != len(slows):
+        raise ValueError("参数网格不得包含重复窗口")
+
+    recorded_results = []
+    for fast in fasts:
+        for slow in slows:
+            if (isinstance(fast, bool) or not isinstance(fast, int)
+                    or isinstance(slow, bool) or not isinstance(slow, int)
+                    or fast < 1 or slow <= fast):
+                raise ValueError("每组参数必须满足1 <= fast_window < slow_window")
+            config = {
+                "strategy": "sma_crossover",
+                "fast_window": fast, "slow_window": slow,
+                "train_end": train_end.isoformat(),
+                "validation_end": validation_end.isoformat(),
+                "test_end": test_end.isoformat(),
+                "initial_cash": float(initial_cash), "quantity": quantity,
+                "fees": {
+                    "commission_rate": fees.commission_rate,
+                    "minimum_commission": fees.minimum_commission,
+                    "sell_tax_rate": fees.sell_tax_rate,
+                    "transfer_rate": fees.transfer_rate,
+                    "slippage_bps": fees.slippage_bps,
+                },
+            }
+            config_bytes = json.dumps(
+                config, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            ).encode("utf-8")
+            config_sha256 = hashlib.sha256(config_bytes).hexdigest()
+            experiment_id = f"{run_id}:sma:{fast}:{slow}"
+            def execute(fast=fast, slow=slow):
+                result = run_sma_parameter_grid(
+                    bars, fast_windows=(fast,), slow_windows=(slow,),
+                    train_end=train_end, validation_end=validation_end,
+                    test_end=test_end, initial_cash=initial_cash, fees=fees,
+                    quantity=quantity, max_combinations=1,
+                )[0]
+                def period(value):
+                    return {
+                        "start": value.start.isoformat(),
+                        "end": value.end.isoformat(),
+                        "net_return": value.net_return,
+                        "max_drawdown": value.max_drawdown,
+                        "trade_count": value.trade_count,
+                        "rejected_orders": dict(value.rejected_orders),
+                        "total_fees": value.total_fees,
+                        "total_slippage_cost": value.total_slippage_cost,
+                    }
+                return {
+                    "strategy": "sma_crossover",
+                    "parameters": {"fast_window": fast, "slow_window": slow},
+                    "train": period(result.train),
+                    "validation": period(result.validation),
+                    "test": period(result.test),
+                    "validation_rank": result.validation_rank,
+                }
+            recorder.run_experiment(
+                candidate_id, execute=execute, clock=clock,
+                family_id=family_id, experiment_id=experiment_id,
+                dataset_sha256=dataset_sha256, dataset_cutoff=dataset_cutoff,
+                config_sha256=config_sha256, artifact_sha256=artifact_sha256,
+                created_by=created_by,
+            )
+            # Recompute only the deterministic in-memory result after the
+            # durable record. This does not create another inventory entry.
+            recorded_results.append(run_sma_parameter_grid(
+                bars, fast_windows=(fast,), slow_windows=(slow,),
+                train_end=train_end, validation_end=validation_end,
+                test_end=test_end, initial_cash=initial_cash, fees=fees,
+                quantity=quantity, max_combinations=1,
+            )[0])
+
+    ranked = sorted(recorded_results, key=lambda r: (
+        -r.validation.net_return, r.validation.max_drawdown,
+        r.parameters.fast_window, r.parameters.slow_window,
+    ))
+    return tuple(
+        SmaExperimentResult(r.parameters, r.train, r.validation, r.test, index + 1)
+        for index, r in enumerate(ranked)
+    )
