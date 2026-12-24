@@ -86,3 +86,100 @@ class DatasetQualityEvidence:
     @property
     def eligible(self) -> bool:
         return not self.blockers
+
+
+def audit_market_bars(
+    bars,
+    *,
+    expected_observations,
+    source_lineage_verified: bool,
+    corporate_actions_point_in_time: bool,
+    trading_calendar_verified: bool,
+    future_available_at_count: int,
+    max_missing_ratio: float = 0.01,
+    min_security_coverage_ratio: float = 0.98,
+) -> DatasetQualityEvidence:
+    """Build quality evidence from bars and an explicit expected trading panel.
+
+    expected_observations must be derived from an independently verified
+    exchange calendar and point-in-time security lifecycles. This function
+    never infers sessions from weekdays or natural-day gaps.
+    """
+    import hashlib
+    import json
+    from datetime import date, datetime
+
+    rows = tuple(bars)
+    expected = tuple(expected_observations)
+    if not rows:
+        raise ValueError("行情快照不能为空")
+    if not expected:
+        raise ValueError("必须提供基于交易日历和证券生命周期的预期观测面板")
+    expected_set = set()
+    for item in expected:
+        if (not isinstance(item, tuple) or len(item) != 2
+                or not isinstance(item[0], str) or type(item[1]) is not date):
+            raise ValueError("预期观测面板必须由(证券代码,date)组成")
+        if item in expected_set:
+            raise ValueError("预期观测面板不能重复")
+        expected_set.add(item)
+
+    seen = set()
+    duplicates = 0
+    regressions = 0
+    previous = None
+    invalid = 0
+    codes = set()
+    canonical_rows = []
+    for bar in rows:
+        key = (bar.code, bar.timestamp)
+        if key in seen:
+            duplicates += 1
+        seen.add(key)
+        order_key = (bar.timestamp, bar.code)
+        if previous is not None and order_key < previous:
+            regressions += 1
+        previous = order_key
+        codes.add(bar.code)
+        nums = (bar.open, bar.high, bar.low, bar.close, bar.volume, bar.amount)
+        if (any(isinstance(v, bool) or not isinstance(v, Real) or not math.isfinite(float(v)) for v in nums)
+                or min(bar.open, bar.high, bar.low, bar.close) <= 0
+                or bar.volume < 0 or bar.amount < 0
+                or bar.high < max(bar.open, bar.close, bar.low)
+                or bar.low > min(bar.open, bar.close, bar.high)):
+            invalid += 1
+        canonical_rows.append({
+            "code": bar.code, "timestamp": bar.timestamp.isoformat(),
+            "open": float(bar.open), "high": float(bar.high), "low": float(bar.low),
+            "close": float(bar.close), "volume": float(bar.volume), "amount": float(bar.amount),
+            "source": bar.source, "adjustment_basis": bar.adjustment_basis,
+            "suspended": bar.suspended, "limit_up": bar.limit_up,
+            "limit_down": bar.limit_down,
+        })
+    observed = {(bar.code, bar.timestamp.date()) for bar in rows}
+    missing = len(expected_set - observed)
+    # Unexpected rows are not silently treated as valid expected observations.
+    unexpected = len(observed - expected_set)
+    if unexpected:
+        invalid += unexpected
+    digest = hashlib.sha256(json.dumps(
+        canonical_rows, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+    coverage = len(codes & {code for code, _ in expected_set}) / len(
+        {code for code, _ in expected_set}
+    )
+    return DatasetQualityEvidence(
+        dataset_sha256=digest, observation_count=len(rows),
+        duplicate_observation_count=duplicates,
+        missing_observation_count=missing,
+        invalid_price_volume_count=invalid,
+        timestamp_regression_count=regressions,
+        future_available_at_count=future_available_at_count,
+        security_coverage_ratio=coverage,
+        source_lineage_verified=source_lineage_verified,
+        corporate_actions_point_in_time=corporate_actions_point_in_time,
+        trading_calendar_verified=trading_calendar_verified,
+        max_missing_ratio=max_missing_ratio,
+        min_security_coverage_ratio=min_security_coverage_ratio,
+    )
