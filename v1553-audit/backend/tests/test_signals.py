@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from qiyun.backtest import EventBacktester, FeeSchedule, HistoricalBar
 from qiyun.ledger import Side
-from qiyun.signals import sma_crossover_orders, time_series_momentum_orders
+from qiyun.signals import (sma_crossover_orders, time_series_momentum_orders,\n                           mean_reversion_orders, close_breakout_orders)
 
 
 UTC = timezone.utc
@@ -56,6 +56,26 @@ class SmaCrossoverSignalTests(unittest.TestCase):
         with self.assertRaises(ValueError): time_series_momentum_orders(bars, lookback=0)
         with self.assertRaises(ValueError): time_series_momentum_orders(bars, quantity=150)
         with self.assertRaises(ValueError): time_series_momentum_orders(bars + [bars[0]], lookback=1)
+    def test_mean_reversion_enters_oversold_and_exits_at_mean(self):
+        bars = make_bars([10, 10, 10, 10, 10, 7, 10, 10])
+        orders = mean_reversion_orders(bars, lookback=3, entry_z=1.0, exit_z=0.0)
+        self.assertEqual([o.side for o in orders], [Side.BUY, Side.SELL])
+        self.assertEqual(orders[0].signal_at, bars[5].timestamp)
+        self.assertEqual(orders[1].signal_at, bars[6].timestamp)
+
+    def test_mean_reversion_rejects_invalid_thresholds(self):
+        with self.assertRaises(ValueError): mean_reversion_orders(make_bars([1,2,3]), lookback=1)
+        with self.assertRaises(ValueError): mean_reversion_orders(make_bars([1,2,3]), entry_z=0.5, exit_z=1.0)
+
+    def test_close_breakout_uses_prior_window_only_and_exits_range(self):
+        bars = make_bars([10, 10, 10, 10, 11, 9, 8])
+        orders = close_breakout_orders(bars, entry_lookback=3, exit_lookback=2)
+        self.assertEqual([o.side for o in orders], [Side.BUY, Side.SELL])
+        self.assertEqual(orders[0].signal_at, bars[4].timestamp)
+        self.assertEqual(orders[1].signal_at, bars[5].timestamp)
+
+    def test_close_breakout_rejects_invalid_windows(self):
+        with self.assertRaises(ValueError): close_breakout_orders(make_bars([1,2,3]), entry_lookback=0)
     def test_no_signal_before_slow_window_has_enough_history(self):
         bars = make_bars([10, 11, 12, 13])
         self.assertEqual(sma_crossover_orders(bars, fast_window=1, slow_window=3), ())
