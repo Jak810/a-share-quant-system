@@ -4,6 +4,9 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 
 from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.algorithm_research import AlgorithmResearchRegistry
+from qiyun.experiment_registry import AppendOnlyExperimentRegistry
+from qiyun.research_experiment_pipeline import ResearchExperimentRecorder
 from qiyun.research_runner import run_registered_sma_parameter_grid
 
 
@@ -71,6 +74,50 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
             self.assertIn("validation", call["result"])
             self.assertIn("test", call["result"])
             self.assertEqual(len(call["metadata"]["config_sha256"]), 64)
+
+
+    def test_integrates_with_real_durable_recorder_and_seals_family(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            algorithm = AlgorithmResearchRegistry(root / "algorithm.sqlite3")
+            inventory = AppendOnlyExperimentRegistry(root / "inventory.sqlite3")
+            algorithm.register(
+                candidate_id="sma-candidate", name="SMA baseline", family="baseline",
+                source_uri="https://example.org/sma", source_license="MIT",
+                discovered_by="test",
+                discovered_at=datetime(2026, 12, 22, tzinfo=timezone.utc),
+            )
+            artifact = "a" * 64
+            algorithm.record_implementation(
+                "sma-candidate", code_sha256=artifact, implementer_id="test",
+                implemented_at=datetime(2026, 12, 23, tzinfo=timezone.utc),
+            )
+            recorder = ResearchExperimentRecorder(algorithm, inventory)
+            moments = iter(
+                datetime(2026, 12, 24, 9, tzinfo=timezone.utc) + timedelta(seconds=i)
+                for i in range(8)
+            )
+            results = run_registered_sma_parameter_grid(
+                make_bars(), fast_windows=(2, 3), slow_windows=(5, 7),
+                train_end=date(2025, 1, 16), validation_end=date(2025, 1, 26),
+                test_end=date(2025, 2, 9), initial_cash=100000,
+                fees=FeeSchedule(0.0003, 5, 0.0005, 0, 5),
+                recorder=recorder, candidate_id="sma-candidate",
+                family_id="baseline", run_id="durable-batch",
+                dataset_sha256="b" * 64,
+                dataset_cutoff=datetime(2025, 2, 8, tzinfo=timezone.utc),
+                artifact_sha256=artifact, created_by="test",
+                clock=lambda: next(moments),
+            )
+            self.assertEqual(len(results), 4)
+            self.assertEqual(recorder.verify_family_inventory_parity("baseline"), 4)
+            sealed = inventory.seal(
+                "baseline", now=datetime(2026, 12, 24, 10, tzinfo=timezone.utc),
+            )
+            self.assertEqual(sealed.experiment_count, 4)
 
     def test_rejects_duplicate_or_oversized_parameter_grid_before_recording(self):
         recorder = CapturingRecorder()
