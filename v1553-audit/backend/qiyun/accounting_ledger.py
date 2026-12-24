@@ -82,6 +82,10 @@ class PersistentPaperAccountingLedger:
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL,
                 fill_id TEXT, event_type TEXT NOT NULL, payload TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+            CREATE TRIGGER IF NOT EXISTS accounting_fills_no_update BEFORE UPDATE ON accounting_fills
+            BEGIN SELECT RAISE(ABORT,'accounting fills are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS accounting_fills_no_delete BEFORE DELETE ON accounting_fills
+            BEGIN SELECT RAISE(ABORT,'accounting fills are immutable'); END;
             CREATE TRIGGER IF NOT EXISTS accounting_events_no_update BEFORE UPDATE ON accounting_events
             BEGIN SELECT RAISE(ABORT,'accounting events are append-only'); END;
             CREATE TRIGGER IF NOT EXISTS accounting_events_no_delete BEFORE DELETE ON accounting_events
