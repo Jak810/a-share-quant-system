@@ -31,6 +31,7 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
             test_end=bars[45].timestamp.date(),
             initial_cash=100000,
             fees=FeeSchedule(0.0003, 5, 0.0005, 0, 5),
+            stop_distance_pct=0.05,
             sma_fast=2, sma_slow=5, momentum_lookback=3,
             mean_reversion_lookback=5,
             breakout_entry_lookback=5, breakout_exit_lookback=3,
@@ -53,7 +54,8 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
             validation_end=bars[7].timestamp.date(),
             test_end=bars[12].timestamp.date(),
             initial_cash=100000,
-            fees=FeeSchedule(0, 0),
+            fees=FeeSchedule(0, 0, 0, 0),
+            stop_distance_pct=0.05,
             sma_fast=1, sma_slow=2, momentum_lookback=2,
             mean_reversion_lookback=3,
             breakout_entry_lookback=2, breakout_exit_lookback=2,
@@ -70,7 +72,8 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
             validation_end=bars[10].timestamp.date(),
             test_end=bars[15].timestamp.date(),
             initial_cash=100000,
-            fees=FeeSchedule(0, 0),
+            fees=FeeSchedule(0, 0, 0, 0),
+            stop_distance_pct=0.05,
         )
         with self.assertRaisesRegex(ValueError, "单一证券"):
             run_baseline_strategy_comparison(
@@ -95,7 +98,8 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
             validation_end=bars[9].timestamp.date(),
             test_end=bars[12].timestamp.date(),
             initial_cash=100000,
-            fees=FeeSchedule(0, 0),
+            fees=FeeSchedule(0, 0, 0, 0),
+            stop_distance_pct=0.05,
             sma_fast=1, sma_slow=2, momentum_lookback=2,
             mean_reversion_lookback=3,
             breakout_entry_lookback=2, breakout_exit_lookback=2,
@@ -103,6 +107,64 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
         sma = next(item for item in results if item.strategy == "sma_crossover")
         self.assertGreaterEqual(sma.validation.trade_count, 1)
         self.assertGreaterEqual(sma.test.trade_count, 1)
+
+
+    def test_position_size_scales_with_initial_capital_and_respects_caps(self):
+        bars = make_bars([10, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10])
+        kwargs = dict(
+            train_end=bars[5].timestamp.date(),
+            validation_end=bars[9].timestamp.date(),
+            test_end=bars[12].timestamp.date(),
+            fees=FeeSchedule(0, 0, 0, 0),
+            stop_distance_pct=0.05,
+            sma_fast=1, sma_slow=2, momentum_lookback=2,
+            mean_reversion_lookback=3,
+            breakout_entry_lookback=2, breakout_exit_lookback=2,
+        )
+        small = run_baseline_strategy_comparison(bars, initial_cash=100000, **kwargs)
+        large = run_baseline_strategy_comparison(bars, initial_cash=200000, **kwargs)
+        small_sma = next(item for item in small if item.strategy == "sma_crossover")
+        large_sma = next(item for item in large if item.strategy == "sma_crossover")
+        self.assertEqual(small_sma.train.entry_quantities, (2500,))
+        self.assertEqual(large_sma.train.entry_quantities, (5000,))
+        self.assertLessEqual(small_sma.train.entry_quantities[0] * 10, 100000 * 0.25)
+        self.assertLessEqual(small_sma.train.entry_quantities[0] * 10 * 0.05, 100000 * 0.02)
+
+    def test_tighter_stop_distance_reduces_risk_sized_position(self):
+        bars = make_bars([10, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10])
+        common = dict(
+            train_end=bars[5].timestamp.date(),
+            validation_end=bars[9].timestamp.date(),
+            test_end=bars[12].timestamp.date(),
+            initial_cash=100000,
+            fees=FeeSchedule(0, 0, 0, 0),
+            sma_fast=1, sma_slow=2, momentum_lookback=2,
+            mean_reversion_lookback=3,
+            breakout_entry_lookback=2, breakout_exit_lookback=2,
+        )
+        wide_stop = run_baseline_strategy_comparison(
+            bars, stop_distance_pct=0.20, **common
+        )
+        tight_stop = run_baseline_strategy_comparison(
+            bars, stop_distance_pct=0.05, **common
+        )
+        wide = next(item for item in wide_stop if item.strategy == "sma_crossover")
+        tight = next(item for item in tight_stop if item.strategy == "sma_crossover")
+        self.assertEqual(wide.train.entry_quantities, (1000,))
+        self.assertEqual(tight.train.entry_quantities, (2500,))
+
+    def test_invalid_stop_distance_is_rejected(self):
+        bars = make_bars([10 + i * 0.1 for i in range(20)])
+        with self.assertRaisesRegex(ValueError, "stop_distance_pct"):
+            run_baseline_strategy_comparison(
+                bars,
+                train_end=bars[5].timestamp.date(),
+                validation_end=bars[10].timestamp.date(),
+                test_end=bars[15].timestamp.date(),
+                initial_cash=100000,
+                fees=FeeSchedule(0, 0, 0, 0),
+                stop_distance_pct=0,
+            )
 
 if __name__ == "__main__":
     unittest.main()
