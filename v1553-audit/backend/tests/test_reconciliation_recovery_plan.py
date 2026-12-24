@@ -457,6 +457,15 @@ class RecoveryPlanTests(unittest.TestCase):
         self.assertTrue(any("会计开户事件与初始资金不一致" in item
                             for item in plan.blockers))
 
+    def test_account_realized_pnl_must_match_fill_detail_sum(self):
+        self.coordinator.accounting.open_account("acct-1", "100000.00")
+        with self.coordinator._session() as db:
+            db.execute(
+                "UPDATE accounting_accounts SET realized_pnl='12.50' WHERE account_id='acct-1'"
+            )
+        plan = self.plan()
+        self.assertTrue(any("已实现盈亏" in item for item in plan.blockers))
+
     def test_cross_ledger_orphan_accounting_fill_is_blocked(self):
         self.coordinator.accounting.open_account("acct-1", "100000.00")
         with self.coordinator._session() as db:
