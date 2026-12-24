@@ -267,7 +267,6 @@ class UnifiedFillCoordinator:
                             "risk_revaluation_digest", "risk_policy_id", "risk_policy_version",
                             "execution_report_sha256", "execution_source_id",
                             "broker_execution_id", "execution_source_sequence",
-                            "cumulative_filled_quantity",
                         )
                         if (event_payload.get("fill_id") != commit_row["fill_id"]
                                 or event_payload.get("order_id") != commit_row["order_id"]
