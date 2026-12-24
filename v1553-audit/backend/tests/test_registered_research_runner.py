@@ -73,6 +73,11 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
             self.assertIn("train", call["result"])
             self.assertIn("validation", call["result"])
             self.assertIn("test", call["result"])
+            validation = call["result"]["validation"]
+            self.assertGreaterEqual(len(validation["observation_dates"]), 8)
+            self.assertEqual(len(validation["observation_dates"]), len(validation["daily_returns"]))
+            self.assertEqual(len(validation["observation_dates"]), len(validation["daily_equity"]))
+            self.assertEqual(validation["observation_dates"], sorted(validation["observation_dates"]))
             self.assertEqual(len(call["metadata"]["config_sha256"]), 64)
 
 
