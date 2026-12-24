@@ -82,6 +82,44 @@ class FeeSchedule:
 
 
 @dataclass(frozen=True)
+class BacktestCorporateAction:
+    """Verified ex-date terms for a research backtest; no live posting authority."""
+    action_id: str
+    code: str
+    effective_date: date
+    split_numerator: int
+    split_denominator: int
+    cash_dividend_per_share: float
+    withholding_rate: float
+    payable_date: date
+    source: str
+
+    def __post_init__(self) -> None:
+        if (not isinstance(self.action_id, str) or not self.action_id.strip()
+                or not isinstance(self.code, str) or not self.code.strip()
+                or not isinstance(self.source, str) or not self.source.strip()):
+            raise ValueError("公司行为标识、证券代码和来源不能为空")
+        if (not isinstance(self.effective_date, date)
+                or not isinstance(self.payable_date, date)
+                or self.payable_date < self.effective_date):
+            raise ValueError("公司行为effective date或payable date无效")
+        if (isinstance(self.split_numerator, bool) or not isinstance(self.split_numerator, int)
+                or self.split_numerator <= 0
+                or isinstance(self.split_denominator, bool) or not isinstance(self.split_denominator, int)
+                or self.split_denominator <= 0):
+            raise ValueError("送转股比例必须为正整数比率")
+        if (isinstance(self.cash_dividend_per_share, bool)
+                or not isinstance(self.cash_dividend_per_share, (int, float))
+                or not isfinite(self.cash_dividend_per_share)
+                or self.cash_dividend_per_share < 0
+                or isinstance(self.withholding_rate, bool)
+                or not isinstance(self.withholding_rate, (int, float))
+                or not isfinite(self.withholding_rate)
+                or not 0 <= self.withholding_rate <= 1):
+            raise ValueError("现金分红或代扣比例无效")
+
+
+@dataclass(frozen=True)
 class BacktestTrade:
     order_id: str
     code: str
@@ -115,9 +153,11 @@ class EventBacktester:
     initial_cash: float
     fees: FeeSchedule
 
-    def run(self, bars: Iterable[HistoricalBar], orders: Iterable[BacktestOrder]) -> BacktestReport:
+    def run(self, bars: Iterable[HistoricalBar], orders: Iterable[BacktestOrder],
+            corporate_actions: Iterable[BacktestCorporateAction] = ()) -> BacktestReport:
         bars = sorted(bars, key=lambda b: (b.timestamp, b.code))
         orders = list(orders)
+        corporate_actions = list(corporate_actions)
         if not bars:
             raise ValueError("历史行情不能为空")
         if not isfinite(self.initial_cash) or self.initial_cash <= 0:
@@ -128,6 +168,9 @@ class EventBacktester:
         order_ids = [o.order_id for o in orders]
         if len(set(order_ids)) != len(order_ids):
             raise ValueError("重复订单ID，拒绝回测")
+        action_ids = [a.action_id for a in corporate_actions]
+        if len(set(action_ids)) != len(action_ids):
+            raise ValueError("duplicate corporate action id")
 
         # This version is deliberately a daily-bar engine. A signal made during
         # or after session D cannot fill at D's open, even if its timestamp is
@@ -165,7 +208,62 @@ class EventBacktester:
         for bar in bars:
             by_day.setdefault(bar.timestamp.date(), []).append(bar)
 
+        action_schedule: dict[date, list[BacktestCorporateAction]] = {}
+        for action in corporate_actions:
+            if not isinstance(action, BacktestCorporateAction):
+                raise ValueError("公司行为必须使用BacktestCorporateAction")
+            if action.code not in codes:
+                raise ValueError("公司行为证券缺少历史行情")
+            if action.effective_date not in by_day:
+                raise ValueError("corporate action effective date缺少对应交易日行情")
+            action_schedule.setdefault(action.effective_date, []).append(action)
+        for actions_on_day in action_schedule.values():
+            actions_on_day.sort(key=lambda item: (item.code, item.action_id))
+
+        # Dividend entitlements are receivables on the ex-date, not spendable
+        # cash. They enter cash only on/after the verified payable date.
+        dividend_receivables: list[tuple[date, float]] = []
         for session_date in sorted(by_day):
+            for action in action_schedule.get(session_date, []):
+                eligible_lots = [
+                    lot for lot in ledger.lots
+                    if lot.code == action.code and lot.bought_on < action.effective_date
+                ]
+                eligible_quantity = sum(lot.quantity for lot in eligible_lots)
+                if eligible_quantity and action.cash_dividend_per_share:
+                    gross = eligible_quantity * float(action.cash_dividend_per_share)
+                    net = gross * (1.0 - float(action.withholding_rate))
+                    if not isfinite(gross) or not isfinite(net) or net < 0:
+                        raise ValueError("公司行为现金分红计算结果无效")
+                    dividend_receivables.append((action.payable_date, net))
+                for lot in eligible_lots:
+                    scaled = lot.quantity * action.split_numerator
+                    if scaled % action.split_denominator:
+                        raise ValueError("fractional post-action shares require verified cash-in-lieu policy")
+                    new_quantity = scaled // action.split_denominator
+                    if new_quantity <= 0 or new_quantity > 2**31 - 1:
+                        raise ValueError("公司行为调整后的持仓数量超出支持范围")
+                    new_unit_cost = lot.unit_cost * action.split_denominator / action.split_numerator
+                    if not isfinite(new_unit_cost) or new_unit_cost <= 0:
+                        raise ValueError("公司行为调整后的单位成本无效")
+                    lot.quantity = new_quantity
+                    lot.unit_cost = new_unit_cost
+
+            due_dividends = sum(
+                amount for payable_date, amount in dividend_receivables
+                if payable_date <= session_date
+            )
+            if not isfinite(due_dividends) or due_dividends < 0:
+                raise ValueError("应付股息结算金额无效")
+            if due_dividends:
+                ledger.cash += due_dividends
+                if not isfinite(ledger.cash):
+                    raise ValueError("股息入账后现金无效")
+                dividend_receivables = [
+                    (payable_date, amount) for payable_date, amount in dividend_receivables
+                    if payable_date > session_date
+                ]
+
             for bar in by_day[session_date]:
                 if not bar.suspended:
                     marks[bar.code] = bar.close
@@ -215,6 +313,7 @@ class EventBacktester:
                 asset = ledger.snapshot({c: marks[c] for c in held}).total_asset
             else:
                 asset = ledger.cash
+            asset += sum(amount for _, amount in dividend_receivables)
             equity.append((session_date, asset))
             peak = max(peak, asset)
             max_dd = max(max_dd, (peak - asset) / peak if peak else 0.0)
@@ -224,6 +323,7 @@ class EventBacktester:
 
         held = {lot.code for lot in ledger.lots}
         final_asset = ledger.snapshot({c: marks[c] for c in held}).total_asset if held else ledger.cash
+        final_asset += sum(amount for _, amount in dividend_receivables)
         closed_pnls = self._closed_trade_pnls(trades)
         wins = sum(1 for x in closed_pnls if x > 0)
         gross_profit = sum(x for x in closed_pnls if x > 0)
