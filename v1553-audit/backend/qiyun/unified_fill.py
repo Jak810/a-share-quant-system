@@ -7,7 +7,7 @@ No broker connectivity or live order submission is provided.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
@@ -248,7 +248,7 @@ class UnifiedFillCoordinator:
             raise ValueError("账务事件时间不得晚于当前时间")
         if not isinstance(approvals, tuple) or len(approvals) != 2:
             raise PermissionError("必须提供两份独立审批")
-        if any(item.expires_at - item.approved_at > __import__("datetime").timedelta(minutes=15)
+        if any(item.expires_at - item.approved_at > timedelta(minutes=15)
                for item in approvals):
             raise PermissionError("审批有效期不得超过15分钟")
         request_digest = event.canonical_payload_sha256
