@@ -135,3 +135,64 @@ def run_sma_parameter_grid(
     return tuple(SmaExperimentResult(r.parameters, r.train, r.validation, r.test,
                                      ranks[(r.parameters.fast_window, r.parameters.slow_window)])
                  for r in ranked)
+
+
+
+def run_sma_parameter_grid_from_store(
+    store,
+    codes: Sequence[str],
+    start_date: date,
+    end_date: date,
+    *,
+    source: str,
+    adjustment_basis: str,
+    fast_windows: Sequence[int],
+    slow_windows: Sequence[int],
+    train_end: date,
+    validation_end: date,
+    test_end: date,
+    initial_cash: float,
+    fees: FeeSchedule,
+    quantity: int = 100,
+    max_combinations: int = 100,
+) -> tuple[SmaExperimentResult, ...]:
+    """Load one explicitly selected market-data series and run the SMA grid.
+
+    This convenience bridge does not certify calendar completeness, vendor
+    truth, point-in-time corporate actions, or survivorship-free universe data.
+    Those independent quality/provenance gates must pass before results are
+    interpreted as research evidence.
+    """
+    from .market_store import SQLiteMarketStore
+
+    if not isinstance(store, SQLiteMarketStore):
+        raise TypeError("store必须为SQLiteMarketStore")
+    if (not isinstance(codes, Sequence) or isinstance(codes, (str, bytes))
+            or not codes or any(not isinstance(code, str) or not code or code != code.strip()
+                                for code in codes)):
+        raise ValueError("codes必须为规范的非空证券代码序列")
+    if len(set(codes)) != len(codes):
+        raise ValueError("codes不得包含重复证券")
+    if type(start_date) is not date or type(end_date) is not date or end_date < start_date:
+        raise ValueError("行情读取起止日期无效")
+    if not isinstance(source, str) or not source or source != source.strip():
+        raise ValueError("必须明确指定单一数据来源")
+    if adjustment_basis not in {"raw", "forward", "backward"}:
+        raise ValueError("必须明确指定复权口径")
+    stored = store.load_bars(tuple(codes), start_date, end_date,
+                             source=source, adjustment_basis=adjustment_basis)
+    observed_codes = {bar.code for bar in stored}
+    missing = sorted(set(codes) - observed_codes)
+    if missing:
+        raise ValueError("行情库未覆盖请求证券: " + ",".join(missing))
+    bars = tuple(HistoricalBar(
+        code=bar.code, timestamp=bar.timestamp, open=bar.open, close=bar.close,
+        source=bar.source, suspended=bar.suspended,
+        limit_up=bar.limit_up, limit_down=bar.limit_down,
+    ) for bar in stored)
+    return run_sma_parameter_grid(
+        bars, fast_windows=fast_windows, slow_windows=slow_windows,
+        train_end=train_end, validation_end=validation_end, test_end=test_end,
+        initial_cash=initial_cash, fees=fees, quantity=quantity,
+        max_combinations=max_combinations,
+    )
