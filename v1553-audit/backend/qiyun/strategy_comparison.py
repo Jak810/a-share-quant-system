@@ -1,7 +1,7 @@
 """Comparable single-security baseline strategy experiments.
 
-All strategies use the same daily bars, fixed lot size, fee schedule, cash,
-next-session execution rules and chronological partitions. This deliberately
+All strategies use the same daily bars, risk-based whole-lot sizing, fee
+schedule, cash, next-session execution rules and chronological partitions. This deliberately
 does not pretend to be a multi-security portfolio allocator.
 """
 from __future__ import annotations
@@ -196,7 +196,14 @@ def run_baseline_strategy_comparison(
     breakout_entry_lookback: int = 20,
     breakout_exit_lookback: int = 10,
 ) -> tuple[StrategyComparison, ...]:
-    """Compare four long-only baselines on one security and identical periods.
+    """Compare four long-only baselines using explicit stop-distance risk sizing.
+
+    Entry quantity is calculated from the signal close, stop-distance risk,
+    configured per-trade risk budget, single-name/exposure caps and actual
+    estimated buy fees. The sizing limits use RiskConfig's approved
+    risk_per_trade, max_single_name, max_total_exposure and lot_size fields.
+    The supplied stop distance is a sizing input; strategy sell signals still
+    govern exits in this baseline comparator.
 
     Each period is [start, end). Bars before start remain visible for indicator
     warm-up, but only period signals are admitted. Bars on end or later are
