@@ -95,12 +95,19 @@ def skeptic_review(candidate: CandidateInput, now: datetime, max_age_seconds: in
         reasons.append("缺少证据，无法复核")
     if not candidate.invalidation.strip():
         reasons.append("缺少信号失效条件")
-    if now.tzinfo is None or now.utcoffset() is None:
+    if not isinstance(max_age_seconds, int) or isinstance(max_age_seconds, bool) or max_age_seconds <= 0:
+        reasons.append("因子最大有效期必须为正整数秒")
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
         reasons.append("审查时间缺少时区")
     else:
+        if candidate.as_of > now:
+            reasons.append("候选评估时间晚于审查时间，拒绝未来时点证据")
         for item in candidate.evidence:
+            if item.observed_at > candidate.as_of:
+                reasons.append(f"因子{item.factor}晚于候选评估时点，构成前视偏差")
+                continue
             age = (now - item.observed_at).total_seconds()
-            if age < -5 or age > max_age_seconds:
+            if age < 0 or age > max_age_seconds:
                 reasons.append(f"因子{item.factor}时间异常或过期")
     if candidate.data_quality != "valid":
         reasons.append(f"数据质量为{candidate.data_quality}，不能视为可靠证据")
