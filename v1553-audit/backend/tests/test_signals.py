@@ -27,7 +27,7 @@ class SmaCrossoverSignalTests(unittest.TestCase):
         self.assertEqual([o.side for o in orders], [Side.BUY, Side.SELL])
         self.assertEqual(orders[0].signal_at, bars[5].timestamp)
         self.assertEqual(orders[1].signal_at, bars[7].timestamp)
-        report = EventBacktester(100000, FeeSchedule(0, 0)).run(bars, orders)
+        report = EventBacktester(100000, FeeSchedule(0, 0, 0, 0)).run(bars, orders)
         self.assertEqual(report.trades[0].executed_at, bars[6].timestamp)
         self.assertEqual(report.trades[1].executed_at, bars[8].timestamp)
 
@@ -48,7 +48,7 @@ class SmaCrossoverSignalTests(unittest.TestCase):
         self.assertEqual([o.side for o in orders], [Side.BUY, Side.SELL])
         self.assertEqual(orders[0].signal_at, bars[5].timestamp)
         self.assertEqual(orders[1].signal_at, bars[7].timestamp)
-        report = EventBacktester(100000, FeeSchedule(0, 0)).run(bars, orders)
+        report = EventBacktester(100000, FeeSchedule(0, 0, 0, 0)).run(bars, orders)
         self.assertEqual(report.trades[0].executed_at, bars[6].timestamp)
         self.assertEqual(report.trades[1].executed_at, bars[8].timestamp)
 
