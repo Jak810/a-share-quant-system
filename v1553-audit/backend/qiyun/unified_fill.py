@@ -101,8 +101,25 @@ class UnifiedFillCoordinator:
             db.execute("""CREATE TABLE IF NOT EXISTS accounting_approval_nonces(
                 nonce TEXT PRIMARY KEY, event_id TEXT NOT NULL, account_id TEXT NOT NULL,
                 approver_id TEXT NOT NULL, request_sha256 TEXT NOT NULL,
+                approved_at TEXT, expires_at TEXT, signature BLOB,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(event_id) REFERENCES accounting_event_posts(event_id))""")
+            nonce_columns = {row[1] for row in db.execute("PRAGMA table_info(accounting_approval_nonces)")}
+            for column, declaration in (("approved_at","TEXT"),("expires_at","TEXT"),("signature","BLOB")):
+                if column not in nonce_columns:
+                    db.execute(f"ALTER TABLE accounting_approval_nonces ADD COLUMN {column} {declaration}")
+            db.execute("""CREATE TABLE IF NOT EXISTS accounting_event_source_evidence(
+                event_id TEXT PRIMARY KEY, source_payload BLOB NOT NULL,
+                source_payload_sha256 TEXT NOT NULL, signer_key_id TEXT NOT NULL,
+                signature BLOB NOT NULL, canonical_payload_sha256 TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(event_id) REFERENCES accounting_event_posts(event_id))""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_event_source_evidence_no_update
+                BEFORE UPDATE ON accounting_event_source_evidence
+                BEGIN SELECT RAISE(ABORT,'accounting source evidence is immutable'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_event_source_evidence_no_delete
+                BEFORE DELETE ON accounting_event_source_evidence
+                BEGIN SELECT RAISE(ABORT,'accounting source evidence is immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_approval_nonces_no_update BEFORE UPDATE ON accounting_approval_nonces
                 BEGIN SELECT RAISE(ABORT,'accounting approval nonces are immutable'); END""")
             db.execute("""CREATE TRIGGER IF NOT EXISTS accounting_approval_nonces_no_delete BEFORE DELETE ON accounting_approval_nonces
@@ -277,9 +294,20 @@ class UnifiedFillCoordinator:
             db.execute("UPDATE accounting_accounts SET cash=? WHERE account_id=?",(str(cash_after),event.account_id))
             db.execute("INSERT INTO accounting_event_posts(event_id,account_id,source_namespace,source_event_id,idempotency_key,canonical_payload_sha256,ledger_event_id,cash_before,cash_after) VALUES(?,?,?,?,?,?,?,?,?)",
                 (event.event_id,event.account_id,event.source_namespace,event.source_event_id,event.idempotency_key,request_digest,ledger_event_id,str(cash_before),str(cash_after)))
+            db.execute(
+                "INSERT INTO accounting_event_source_evidence(event_id,source_payload,source_payload_sha256,"
+                "signer_key_id,signature,canonical_payload_sha256) VALUES(?,?,?,?,?,?)",
+                (event.event_id,event.source_payload,event.source_payload_sha256,
+                 event.source_signer_key_id,event.source_signature,request_digest),
+            )
             for approval in approvals:
-                db.execute("INSERT INTO accounting_approval_nonces(nonce,event_id,account_id,approver_id,request_sha256) VALUES(?,?,?,?,?)",
-                    (approval.nonce,event.event_id,event.account_id,approval.approver_id,request_digest))
+                db.execute(
+                    "INSERT INTO accounting_approval_nonces(nonce,event_id,account_id,approver_id,"
+                    "request_sha256,approved_at,expires_at,signature) VALUES(?,?,?,?,?,?,?,?)",
+                    (approval.nonce,event.event_id,event.account_id,approval.approver_id,
+                     request_digest,approval.approved_at.astimezone(timezone.utc).isoformat(),
+                     approval.expires_at.astimezone(timezone.utc).isoformat(),approval.signature),
+                )
             db.commit()
             return {"status":"POSTED","event_id":event.event_id,"ledger_event_id":ledger_event_id,
                     "cash_before":cash_before,"cash_after":cash_after}
@@ -398,14 +426,30 @@ class UnifiedFillCoordinator:
                                 or post["cash_before"] != payload["cash_before"]
                                 or post["cash_after"] != payload["cash_after"]):
                             differences.append(f"资金事件回执绑定不一致:{payload.get('event_id')}")
+                        source_evidence = db.execute(
+                            "SELECT * FROM accounting_event_source_evidence WHERE event_id=?",
+                            (payload["event_id"],),
+                        ).fetchone()
+                        if (source_evidence is None
+                                or sha256(source_evidence["source_payload"]).hexdigest() != payload["source_payload_sha256"]
+                                or source_evidence["source_payload_sha256"] != payload["source_payload_sha256"]
+                                or source_evidence["signer_key_id"] != payload["source_signer_key_id"]
+                                or source_evidence["canonical_payload_sha256"] != payload["canonical_payload_sha256"]
+                                or not isinstance(source_evidence["signature"], bytes)
+                                or not source_evidence["signature"]):
+                            differences.append(f"资金事件来源证据绑定不一致:{payload.get('event_id')}")
                         nonce_rows = db.execute(
-                            "SELECT nonce,approver_id,request_sha256 FROM accounting_approval_nonces "
-                            "WHERE event_id=? ORDER BY approver_id", (payload["event_id"],)
+                            "SELECT nonce,approver_id,request_sha256,approved_at,expires_at,signature "
+                            "FROM accounting_approval_nonces WHERE event_id=? ORDER BY approver_id",
+                            (payload["event_id"],),
                         ).fetchall()
                         if (len(nonce_rows) != 2
                                 or {row["nonce"] for row in nonce_rows} != set(payload["approval_nonces"])
                                 or {row["approver_id"] for row in nonce_rows} != set(payload["approver_ids"])
-                                or any(row["request_sha256"] != payload["request_sha256"] for row in nonce_rows)
+                                or any(row["request_sha256"] != payload["request_sha256"]
+                                       or not row["approved_at"] or not row["expires_at"]
+                                       or not isinstance(row["signature"], bytes) or not row["signature"]
+                                       for row in nonce_rows)
                                 or len(set(payload["approver_ids"])) != 2
                                 or len(set(payload["approval_nonces"])) != 2):
                             differences.append(f"资金事件双人审批nonce账本不一致:{payload.get('event_id')}")
