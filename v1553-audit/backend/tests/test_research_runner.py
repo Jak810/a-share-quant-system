@@ -130,5 +130,26 @@ class SmaGridResearchTests(unittest.TestCase):
             run_sma_parameter_grid(**common, fast_windows=(2, 2), slow_windows=(5,))
 
 
+    def test_next_session_fill_on_partition_boundary_is_excluded(self):
+        history = [
+            HistoricalBar(
+                "600000",
+                datetime(2025, 1, 1, 15, tzinfo=timezone.utc) + timedelta(days=i),
+                close, close, "unit-test",
+            )
+            for i, close in enumerate([10, 10, 12, 13, 14, 15, 16, 17, 18, 19])
+        ]
+        result = run_sma_parameter_grid(
+            history, fast_windows=(1,), slow_windows=(2,),
+            train_end=history[3].timestamp.date(),
+            validation_end=history[6].timestamp.date(),
+            test_end=history[-1].timestamp.date(),
+            initial_cash=100000, fees=FeeSchedule(0, 0),
+        )
+        # Signal occurs on history[2]; its next-session fill is exactly
+        # train_end and must not leak into the preceding training partition.
+        self.assertEqual(result[0].train.trade_count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
