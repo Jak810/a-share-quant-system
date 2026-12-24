@@ -21,18 +21,19 @@ class FactorEvidence:
     rationale: str
 
     def __post_init__(self) -> None:
-        if not self.factor.strip() or not self.source.strip() or not self.batch_id.strip():
-            raise ValueError("因子证据必须包含名称、来源和批次ID")
-        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
-            raise ValueError("因子时间戳必须带时区")
+        for name in ("factor", "source", "batch_id", "rationale"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("因子证据必须包含规范名称、来源、批次ID和理由")
+        if (not isinstance(self.observed_at, datetime)
+                or self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None):
+            raise ValueError("因子时间戳必须为带有效时区的datetime")
         if (isinstance(self.value, bool) or not isinstance(self.value, (int, float))
                 or not isfinite(self.value) or not -1 <= self.value <= 1):
             raise ValueError("因子值必须是-1到1之间的有限数")
         if (isinstance(self.weight, bool) or not isinstance(self.weight, (int, float))
                 or not isfinite(self.weight) or not 0 <= self.weight <= 1):
             raise ValueError("因子权重必须在0到1之间")
-        if not self.rationale.strip():
-            raise ValueError("因子证据必须说明理由")
 
 
 @dataclass(frozen=True)
@@ -46,14 +47,22 @@ class CandidateInput:
     already_held: bool = False
 
     def __post_init__(self) -> None:
-        if not self.code.strip() or self.as_of.tzinfo is None or self.as_of.utcoffset() is None:
-            raise ValueError("标的和带时区的评估时间不能为空")
-        if not self.invalidation.strip():
+        if not isinstance(self.code, str) or not self.code.strip():
+            raise ValueError("标的代码必须为规范非空字符串")
+        if (not isinstance(self.as_of, datetime)
+                or self.as_of.tzinfo is None or self.as_of.utcoffset() is None):
+            raise ValueError("评估时间必须为带有效时区的datetime")
+        if not isinstance(self.evidence, tuple) or any(
+                not isinstance(item, FactorEvidence) for item in self.evidence):
+            raise ValueError("evidence必须为FactorEvidence不可变元组")
+        if not isinstance(self.invalidation, str) or not self.invalidation.strip():
             raise ValueError("必须提供信号失效条件")
-        if self.data_quality not in {"valid", "degraded", "rejected", "unknown"}:
+        if not isinstance(self.data_quality, str) or self.data_quality not in {"valid", "degraded", "rejected", "unknown"}:
             raise ValueError("未知的数据质量状态")
-        if self.market_regime not in {"risk_on", "neutral", "risk_off", "unknown"}:
+        if not isinstance(self.market_regime, str) or self.market_regime not in {"risk_on", "neutral", "risk_off", "unknown"}:
             raise ValueError("未知的市场状态")
+        if type(self.already_held) is not bool:
+            raise ValueError("already_held必须为bool")
 
 
 @dataclass(frozen=True)
