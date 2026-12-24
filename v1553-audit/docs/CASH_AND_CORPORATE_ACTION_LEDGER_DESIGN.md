@@ -107,3 +107,16 @@ Property-based and adversarial tests must cover duplicate delivery, conflicting 
 ## 8. Current implementation boundary
 
 The current ledger supports `ACCOUNT_OPENED` and `UNIFIED_FILL_POSTED` accounting events. The above schema, APIs, approval model and replay semantics are a proposal; none of them should be represented as implemented. Existing fill-based audit logic must not be weakened to accommodate unmodeled cash or position changes. The recovery importer remains disabled, quarantined fills remain quarantined, and live trading remains disabled.
+
+
+## 8. Implemented contract layer — no posting authority
+
+The repository now includes `qiyun.accounting_event_contract` as a pure validation layer:
+
+- An immutable event envelope binds local event/account identity, event type, source namespace and source event ID, currency, effective/creation timestamps, raw source payload digest, optional signer key/signature, source sequence, cash/quantity deltas and canonical terms.
+- The source idempotency identity is derived from `source_namespace + source_event_id`. A repeated source identity with changed event content produces a different canonical digest and must be treated as a conflict by any future writer.
+- Event terms are recursively frozen. The contract rejects binary floats, non-finite or out-of-range Decimal values, unbounded integer quantities, noncanonical identifiers and oversized evidence.
+- Source evidence can be checked only through an injected verifier and explicit trusted-key allowlist; acceptance requires the verifier to return literal `True`.
+- Dual approval validation requires exactly two distinct approvers, neither equal to the initiator, both bound to the same request digest, within their approval validity windows, with distinct nonces and independently verified signatures.
+
+This is **not** the event writer described in sections 4–6. The module does not persist event rows, enforce source-sequence continuity, persist consumed approval nonces, authenticate human identities, manage trusted keys, mutate cash/positions/lots, or replay the account ledger. The verifier and allowlist are injected trust boundaries. No posting authority is created by constructing an envelope or validating two approval objects. A future writer must revalidate these contracts inside the same atomic transaction as all accounting changes and must use a durable nonce/idempotency store.

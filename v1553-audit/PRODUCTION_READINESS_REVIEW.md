@@ -364,3 +364,16 @@ Source head `776c84af30f0318b2d42ea2210bb1ec9f716378c` adds bounded high-precisi
 Exact-head verification: push and PR security/acceptance passed **1,006 backend tests**; push and PR archive validation passed; dependency consistency passed; pip-audit reported no known vulnerabilities; Python compilation and production wheel build passed; all **73 wheel entries** were verified.
 
 This remains a pure calculation layer. It does not post deposits, withdrawals, dividends or splits, and it does not provide a governed event writer, dual-person identity authentication, external source verification or cash/position replay. Repeating split unit costs are represented at 50 significant digits while the total lot cost basis remains the exact authoritative amount. Live trading and the reconciliation recovery importer remain disabled; PR #2 remains Draft/Open/unmerged.
+
+
+## Immutable accounting-event contract and dual-approval validation — 2026-12-24
+
+Source commits: `a4cf553eed7d2726b36180707b92b784fcc0d34d` and strict event-type validation fix `82c0d1fbe27bb64d997b7951cdf25de37fa8406c`.
+
+A new pure contract module defines immutable event envelopes binding local event/account identity, event type, source namespace/event ID, currency, effective/creation times, raw source payload digest, signed-source metadata, cash/quantity deltas and recursively frozen canonical terms. The idempotency identity is derived from source namespace plus source event ID; different content under the same source identity yields a different canonical digest. Injected source verification requires an explicit trusted-key allowlist and literal `True` from the verifier.
+
+Dual-approval validation requires exactly two distinct approvers, neither equal to the initiator; both approvals bind the same request digest, have valid time windows, distinct nonces and signatures accepted by an injected verifier returning literal `True`. Ten regression tests cover identity/content binding, immutability, event semantics, strict input boundaries, source signature checks and dual-approval checks.
+
+Exact-head verification on `82c0d1fbe27bb64d997b7951cdf25de37fa8406c`: push/PR security and acceptance plus push/PR archive validation all succeeded; **1,016 backend tests passed**; dependency consistency, compile and production wheel build passed; pip-audit reported no known vulnerabilities; all **74 wheel entries** were verified.
+
+This is a contract/validation layer only. No production identity provider, durable nonce replay store, trusted source-key lifecycle, database event writer, atomic cash/position posting, source-sequence continuity service or accounting replay has been implemented. No approval or source verification result grants posting authority. Live trading and the reconciliation recovery importer remain disabled; PR #2 remains Draft/Open/unmerged.
