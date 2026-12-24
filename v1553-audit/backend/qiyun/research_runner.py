@@ -273,6 +273,16 @@ def run_registered_sma_parameter_grid(
         clock = lambda: datetime.now(timezone.utc)
     if not callable(clock):
         raise TypeError("clock必须可调用")
+    from datetime import datetime
+    if (not isinstance(dataset_cutoff, datetime) or dataset_cutoff.tzinfo is None
+            or dataset_cutoff.utcoffset() is None):
+        raise ValueError("dataset_cutoff必须为带时区datetime")
+    if type(train_end) is not date or type(validation_end) is not date or type(test_end) is not date:
+        raise ValueError("训练、验证和测试边界必须为date")
+    if not train_end < validation_end < test_end:
+        raise ValueError("训练、验证和测试边界必须严格递增")
+    if not bars or any(bar.timestamp > dataset_cutoff for bar in bars):
+        raise ValueError("行情时间晚于数据可用截止时间，拒绝潜在前视数据")
     fasts, slows = tuple(fast_windows), tuple(slow_windows)
     if not fasts or not slows or len(fasts) * len(slows) > max_combinations:
         raise ValueError("参数网格为空或超过max_combinations上限")
