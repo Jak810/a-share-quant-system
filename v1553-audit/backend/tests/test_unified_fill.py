@@ -442,6 +442,25 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
             self._post_paper_cash_event(overdraft,overdraft_approvals)
         self.assertEqual(self.c.accounting.snapshot("acct").cash,Decimal("100100"))
 
+    def test_cash_withdrawal_is_blocked_while_buy_order_funds_are_unresolved(self):
+        event, approvals = self._make_paper_cash_event(
+            event_id="cash-withdrawal-pending-buy",
+            source_event_id="source-withdrawal-pending-buy",
+            event_type="CASH_WITHDRAWAL", cash_delta="-100",
+            terms={"principal":"100","fee":"0"})
+        with self.assertRaisesRegex(PermissionError, "未终结或状态未知的买入订单"):
+            self._post_paper_cash_event(event, approvals)
+        self.assertEqual(self.c.accounting.snapshot("acct").cash, Decimal("100000"))
+        with self.c._session() as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM accounting_event_posts WHERE event_id=?",
+                (event.event_id,),
+            ).fetchone()[0], 0)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM accounting_approval_nonces WHERE event_id=?",
+                (event.event_id,),
+            ).fetchone()[0], 0)
+
     def test_cash_event_source_conflict_and_invalid_approval_fail_closed(self):
         event, approvals = self._make_paper_cash_event()
         self._post_paper_cash_event(event,approvals)

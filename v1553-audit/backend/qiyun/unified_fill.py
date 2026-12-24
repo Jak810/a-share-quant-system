@@ -299,6 +299,20 @@ class UnifiedFillCoordinator:
             cash_after = cash_before + event.cash_delta
             if not cash_after.is_finite() or cash_after < 0:
                 raise ValueError("账务事件将导致可用现金为负，拒绝入账")
+            if event.event_type == "CASH_WITHDRAWAL":
+                unresolved_buy = db.execute(
+                    """SELECT order_id FROM lifecycle_orders
+                       WHERE account_id=? AND side='BUY'
+                         AND (status='UNKNOWN'
+                              OR (status IN ('CREATED','ACKNOWLEDGED','PARTIALLY_FILLED','CANCEL_PENDING')
+                                  AND quantity > filled_quantity))
+                       ORDER BY order_id LIMIT 1""",
+                    (event.account_id,),
+                ).fetchone()
+                if unresolved_buy is not None:
+                    raise PermissionError(
+                        "存在未终结或状态未知的买入订单；可用现金/订单冻结资金尚未统一核算，拒绝出金"
+                    )
             payload = {"event_id":event.event_id,"account_id":event.account_id,"event_type":event.event_type,
                 "source_namespace":event.source_namespace,"source_event_id":event.source_event_id,
                 "idempotency_key":event.idempotency_key,"canonical_payload_sha256":request_digest,
