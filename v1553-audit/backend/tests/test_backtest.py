@@ -198,8 +198,6 @@ class BacktestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             chronological_split([datetime(2026, 1, i) for i in (1, 2, 3)])
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CorporateActionBacktestTests(unittest.TestCase):
@@ -325,3 +323,6 @@ class CorporateActionBacktestTests(unittest.TestCase):
         self.assertEqual(report.trade_count, 2)
         self.assertEqual(report.closed_trade_count, 1)
         self.assertAlmostEqual(report.final_asset, 1000)
+
+if __name__ == "__main__":
+    unittest.main()
