@@ -573,6 +573,31 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         with self.c._session() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM accounting_event_posts").fetchone()[0],0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM accounting_approval_nonces").fetchone()[0],0)
+    def test_cash_event_source_and_approval_evidence_are_durable_and_append_only(self):
+        import sqlite3
+        event, approvals = self._make_paper_cash_event()
+        self._post_paper_cash_event(event, approvals)
+        with self.c._session() as db:
+            source = db.execute("SELECT * FROM accounting_event_source_evidence WHERE event_id=?",
+                                (event.event_id,)).fetchone()
+            self.assertEqual(source["source_payload"], event.source_payload)
+            self.assertEqual(source["source_payload_sha256"], event.source_payload_sha256)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM accounting_approval_nonces WHERE event_id=?",
+                                        (event.event_id,)).fetchone()[0], 2)
+            with self.assertRaisesRegex(sqlite3.IntegrityError,"immutable"):
+                db.execute("UPDATE accounting_event_source_evidence SET signature=? WHERE event_id=?",
+                           (b"tamper",event.event_id))
+            with self.assertRaisesRegex(sqlite3.IntegrityError,"immutable"):
+                db.execute("DELETE FROM accounting_approval_nonces WHERE event_id=?",(event.event_id,))
+        self.assertEqual(self.c.audit_account("acct")["status"],"PASS")
+
+    def test_cash_event_source_verifier_must_return_literal_true(self):
+        event, approvals = self._make_paper_cash_event()
+        with self.assertRaisesRegex(PermissionError,"来源签名"):
+            self.c.post_accounting_event(event,initiator_id="operator",approvals=approvals,
+                approval_verifier=lambda *_: True,source_verifier=lambda *_: 1,
+                trusted_source_key_ids=frozenset({"test-key"}))
+        self.assertEqual(self.c.accounting.snapshot("acct").cash,Decimal("100000"))
     def test_atomic_fill_updates_all_books(self):
         result = self.post()
         self.assertEqual(result['order_status'], 'FILLED')
