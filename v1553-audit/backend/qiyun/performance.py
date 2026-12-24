@@ -80,8 +80,14 @@ def evaluate_daily_performance(
         levels.append(value)
         prior = value
 
-    total = values[-1] / start - 1.0
-    annualized = (values[-1] / start) ** (periods_per_year / len(returns)) - 1.0
+    growth = values[-1] / start
+    if not isfinite(growth) or growth <= 0:
+        raise ValueError("累计权益倍数溢出或无效")
+    total = growth - 1.0
+    try:
+        annualized = growth ** (periods_per_year / len(returns)) - 1.0
+    except OverflowError:
+        raise ValueError("年化收益计算溢出，拒绝生成无效结果") from None
     peak = levels[0]
     drawdown = 0.0
     for level in levels[1:]:
@@ -107,12 +113,7 @@ def evaluate_daily_performance(
                 raise ValueError("基准复利计算溢出")
         bench_return = bench_growth - 1.0
         active = [a - b for a, b in zip(returns, benchmark)]
-        active_growth = 1.0
-        for r in active:
-            active_growth *= 1.0 + r
-            if not isfinite(active_growth):
-                raise ValueError("主动收益复利计算溢出")
-        active_return = active_growth - 1.0
+        active_return = total - bench_return
         if len(returns) > 1:
             bench_var = stdev(benchmark) ** 2
             if bench_var > 0:
