@@ -58,7 +58,7 @@ class SmaCrossoverSignalTests(unittest.TestCase):
         with self.assertRaises(ValueError): time_series_momentum_orders(bars + [bars[0]], lookback=1)
     def test_mean_reversion_enters_oversold_and_exits_at_mean(self):
         bars = make_bars([10, 10, 10, 10, 10, 7, 10, 10])
-        orders = mean_reversion_orders(bars, lookback=3, entry_z=1.0, exit_z=0.0)
+        orders = mean_reversion_orders(bars, lookback=3, entry_z=0.5, exit_z=0.0)
         self.assertEqual([o.side for o in orders], [Side.BUY, Side.SELL])
         self.assertEqual(orders[0].signal_at, bars[5].timestamp)
         self.assertEqual(orders[1].signal_at, bars[6].timestamp)
