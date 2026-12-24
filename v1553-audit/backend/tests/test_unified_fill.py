@@ -1173,28 +1173,27 @@ class UnifiedFillCoordinatorTests(unittest.TestCase):
         self.assertTrue(result["locked"])
         self.assertTrue(any("已实现盈亏" in item for item in result["differences"]))
 
-    def test_internal_audit_detects_per_fill_realized_pnl_tampering(self):
+    def test_accounting_fill_realized_pnl_cannot_be_tampered(self):
         self.post()
         with self.c._session() as db:
-            db.execute("UPDATE accounting_fills SET realized_pnl='123.45' WHERE fill_id='f1'")
-            db.execute("UPDATE accounting_accounts SET realized_pnl='123.45' WHERE account_id='acct'")
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "accounting fills are immutable"):
+                db.execute("UPDATE accounting_fills SET realized_pnl='123.45' WHERE fill_id='f1'")
         result = self.c.audit_account("acct")
-        self.assertEqual(result["status"], "MISMATCH")
-        self.assertTrue(result["locked"])
-        self.assertTrue(any("单笔已实现盈亏" in item for item in result["differences"]))
+        self.assertEqual(result["status"], "OK")
+        self.assertFalse(result["locked"])
 
-    def test_internal_audit_detects_accounting_price_fee_and_timestamp_tampering(self):
+    def test_accounting_fill_price_fee_and_timestamp_cannot_be_tampered(self):
         self.post()
         with self.c._session() as db:
-            db.execute(
-                "UPDATE accounting_fills SET price='999.99' WHERE fill_id='f1'"
-            )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "accounting fills are immutable"):
+                db.execute("UPDATE accounting_fills SET price='999.99' WHERE fill_id='f1'")
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "accounting fills are immutable"):
+                db.execute("UPDATE accounting_fills SET fees='999.99' WHERE fill_id='f1'")
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "accounting fills are immutable"):
+                db.execute("UPDATE accounting_fills SET executed_at='2030-01-01T00:00:00+00:00' WHERE fill_id='f1'")
         result = self.c.audit_account("acct")
-        self.assertEqual(result["status"], "MISMATCH")
-        self.assertTrue(result["locked"])
-        self.assertTrue(any(
-            "成交价格/费用/执行时间" in item for item in result["differences"]
-        ))
+        self.assertEqual(result["status"], "OK")
+        self.assertFalse(result["locked"])
 
     def test_internal_audit_locks_account_when_portfolio_risk_evidence_is_missing(self):
         self.post()
