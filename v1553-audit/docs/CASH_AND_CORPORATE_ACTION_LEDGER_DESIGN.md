@@ -1,0 +1,109 @@
+# PAPER Cash Movement and Corporate-Action Ledger Design
+
+**Status:** design proposal only — not implemented, not accepted for production, and not an authorization to post account adjustments.
+
+## 1. Scope and non-goals
+
+This design closes a known gap in the current PAPER accounting model: cash and positions can currently be reconstructed from account opening plus unified fills, but external deposits/withdrawals and issuer/exchange corporate actions are not represented as first-class governed events.
+
+The first implementation must remain PAPER-only. It must not connect to a broker, import unverified balances, settle tax, infer missing corporate actions, or unlock reconciliation quarantine. Live trading and the recovery importer remain disabled.
+
+In scope:
+- externally evidenced cash deposits and withdrawals;
+- cash dividends and dividend reversals/corrections;
+- stock splits and reverse splits;
+- bonus shares / stock dividends;
+- rights issues and rights subscription cash;
+- merger/conversion and delisting cash settlement, only after instrument-master and source-evidence support is available.
+
+Out of scope for the first implementation:
+- tax-lot tax calculation, withholding-tax advice, and jurisdiction-specific tax reporting;
+- automatic corporate-action prediction;
+- discretionary manual balance edits;
+- fractional-share treatment without an explicit issuer/broker cash-in-lieu rule;
+- cross-host/distributed atomicity.
+
+## 2. Event envelope and immutable identity
+
+Every non-fill accounting event must have a canonical envelope containing:
+- `event_id` (UUID), `account_id`, `event_type`, `source_id`, `source_event_id`;
+- `instrument` where relevant, `currency`, `effective_at`, `record_date`, `payable_date` where applicable;
+- `quantity_delta`, `cash_delta`, `unit_cost_adjustment` or a typed action ratio as applicable;
+- `source_sequence`, `source_payload_sha256`, `canonical_payload_sha256`;
+- exact source payload bytes (or an immutable content-addressed reference), source signature envelope and verification receipt where available;
+- `created_at`, actor identity, and approval receipt references.
+
+Idempotency is unique on the source namespace and source event identity, not on a caller-selected local event UUID alone. Re-delivery of the exact same canonical event is idempotent; the same source identity with different payload bytes is a hard conflict. Source sequence rollback, gaps where continuity is required, unsupported currency, invalid instrument, and effective dates outside the approved snapshot window fail closed.
+
+All monetary and quantity arithmetic uses Decimal / exact integer or rational arithmetic. Booleans, floats as authoritative amounts, NaN/Infinity, negative or ambiguous quantities, and non-canonical identifiers are rejected.
+
+## 3. Approval and authority model
+
+Manual cash movement requests require two distinct authenticated human approvers, with non-empty stable identity-provider subject IDs, distinct from the initiator and from each other. The approval binds the exact immutable request digest, amount, currency, account, direction, evidence digest, expiry and nonce. Changing any field invalidates prior approvals.
+
+Provider-originated corporate-action facts require an allowlisted source and an independent signature/evidence verifier. A human review is required for ambiguous mappings, unsupported action types, conflicting source records, cash-in-lieu calculations, and any action that changes instrument identity. Two-person approval is required for manual overrides and corrections; a source signature alone does not authorize a local manual adjustment.
+
+This project currently has structural approver-ID checks, not a production identity provider. Therefore no code may claim real two-person identity authentication until an external identity provider and key governance are integrated.
+
+## 4. Atomic write boundary
+
+A governed event writer must use the same canonical persistent SQLite file as the account, lots and unified-fill ledgers, begin one `BEGIN IMMEDIATE` transaction, and atomically:
+1. verify account state, event source identity, source sequence and approval/evidence digests;
+2. insert the immutable event envelope and source-evidence reference;
+3. apply the cash delta and, where applicable, deterministic position/FIFO-lot transformations;
+4. persist before/after cash and position snapshots or deterministic transition fields;
+5. append the corresponding immutable accounting event;
+6. persist an idempotency receipt and event-chain digest;
+7. commit, or roll back every write on any failure.
+
+No public API may write only the cash balance or only the position lots. No direct SQL balance seeding is an accepted workflow. The event writer must reject accounts under reconciliation/risk lock and must not clear any lock.
+
+## 5. Accounting semantics
+
+### Cash movement
+- Deposit: positive cash delta, no position change.
+- Withdrawal: negative cash delta; reject if it would make available cash negative or violate separately reserved/committed cash constraints.
+- Fees and bank charges are separate explicit event components, never hidden inside a net amount.
+- Cash movement does not fabricate a trade fill, risk-budget fill, or broker execution report.
+
+### Cash dividend
+- Bind entitlement to the verified instrument, record date, ex-date and payable date.
+- Calculate entitlement from eligible quantity under the approved event rule; persist gross amount, withholding/tax components and net cash as separate values.
+- Reversals/corrections reference the original event and use compensating immutable events; never update the original row.
+
+### Split / reverse split / bonus shares
+- Apply an exact ratio to every eligible open lot and the aggregate position in one transaction.
+- Preserve total economic cost basis under the selected policy; recompute per-share cost exactly and retain residual precision.
+- Fractional residuals are blocked unless a verified broker/issuer cash-in-lieu rule and rounding policy are present.
+- Action effective time and position eligibility must be based on verified record-date/ex-date semantics, not current holdings alone.
+
+### Rights / merger / delisting
+- Treat rights entitlement, subscription, sale/expiry, instrument conversion and cash settlement as distinct typed events.
+- Require verified conversion ratios, consideration, cash component, effective dates and resulting instrument master records.
+- Unsupported or conflicting terms are quarantined as evidence and do not mutate cash or positions.
+
+## 6. Audit and replay requirements
+
+The account audit must reconstruct:
+- cash = immutable opening cash + ordered cash movements + fill cash effects + dividend/settlement effects;
+- positions and FIFO lots = opening position events + fills + corporate-action quantity transformations;
+- realized/unrealized PnL and cost basis under explicitly versioned accounting policy;
+- every event's before/after state and exact source/approval identity.
+
+The replay order must be deterministic and policy-defined for events sharing an effective timestamp. Event IDs alone must not be used as a substitute for exchange/broker effective ordering. The audit must detect missing, duplicate, reordered, malformed, conflicting, or tampered events and lock the account on mismatch. A correction is a new compensating event, not an UPDATE/DELETE.
+
+Property-based and adversarial tests must cover duplicate delivery, conflicting source IDs, sequence rollback, approval replay/expiry, initiator/approver collision, transaction rollback at every write boundary, negative withdrawal, partial corporate-action evidence, record-date eligibility, split precision, fractional residuals, corrections, concurrent posting, and full cash/position replay.
+
+## 7. Migration and acceptance gates
+
+1. Ship schema and deterministic pure calculation functions without enabling writes.
+2. Add immutable event storage and idempotency constraints.
+3. Add a writer behind a disabled feature gate; test atomic rollback and audit replay.
+4. Add dual-approval and source-verification adapters with injected interfaces; production identity/signature implementations remain external.
+5. Add migration validation for existing PAPER accounts; no inferred opening positions or cash movements.
+6. Run the full backend, compile, dependency, archive and wheel checks on one exact source head.
+7. Keep the feature disabled until independent review signs off on accounting policy, evidence sources and deployment controls.
+
+## 8. Current implementation boundary
+
+The current ledger supports `ACCOUNT_OPENED` and `UNIFIED_FILL_POSTED` accounting events. The above schema, APIs, approval model and replay semantics are a proposal; none of them should be represented as implemented. Existing fill-based audit logic must not be weakened to accommodate unmodeled cash or position changes. The recovery importer remains disabled, quarantined fills remain quarantined, and live trading remains disabled.
