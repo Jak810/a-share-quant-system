@@ -331,3 +331,11 @@ Regression coverage includes account cash, opening cash, FIFO quantity and unit-
 Exact tested head `59b3c3e4fff026f5d859e5430130619b3ce53ad2`: push and PR security/acceptance passed **984 backend tests**; push and PR archive validation passed; pip-audit found no known vulnerabilities, compile passed, production wheel built and all 72 entries verified.
 
 This is internal single-database PAPER consistency, not independent broker reconciliation. Corporate actions, external cash movements and governed production opening-position imports remain open. Live trading and reconciliation recovery importer remain disabled.
+
+## Append-only accounting event cross-check — 2026-12-24
+
+The internal audit now requires exactly one `UNIFIED_FILL_POSTED` append-only accounting event for each immutable unified-fill receipt. It cross-checks event identity and the receipt's common execution, monetary and risk fields; missing, duplicate, malformed or mismatched events lock the account. A regression test covers duplicate insertion of a posting event.
+
+Exact tested head `b5ed7333ac2d7867d93a690b9e37b658a5310e61`: push and PR security/acceptance passed **985 backend tests**; push and PR archive validation passed; pip-audit found no known vulnerabilities, compile passed, production wheel built and all 72 entries verified.
+
+This is a single-database PAPER consistency check, not broker-independent reconciliation, WORM or production-grade tamper-proof storage. Live trading and the reconciliation recovery importer remain disabled.
