@@ -12,6 +12,13 @@ from enum import Enum
 from math import isfinite
 
 
+def _require_china_time(value: datetime, label: str) -> None:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{label}必须带时区")
+    if value.utcoffset().total_seconds() != 8 * 60 * 60:
+        raise ValueError(f"{label}必须使用中国标准时间UTC+8")
+
+
 class Exchange(str, Enum):
     SSE = "SSE"
     SZSE = "SZSE"
@@ -101,9 +108,8 @@ class AuctionOrder:
             raise ValueError("订单数量必须为正整数")
         if not isfinite(self.limit_price) or self.limit_price <= 0:
             raise ValueError("限价必须为有限正数")
-        for value in (self.signal_at, self.submitted_at):
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError("订单时间必须带时区")
+        _require_china_time(self.signal_at, "信号时间")
+        _require_china_time(self.submitted_at, "申报时间")
         if self.signal_at > self.submitted_at:
             raise ValueError("订单信号时间不得晚于申报时间")
         if self.signal_at.date() > self.session_date:
@@ -126,9 +132,8 @@ class AuctionObservation:
     def __post_init__(self) -> None:
         if not self.source.strip():
             raise ValueError("竞价数据来源不能为空")
-        for value in (self.uncrossed_at, self.observed_at):
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError("竞价观察时间必须带时区")
+        _require_china_time(self.uncrossed_at, "撮合时间")
+        _require_china_time(self.observed_at, "竞价观察时间")
         if self.observed_at < self.uncrossed_at:
             raise ValueError("竞价结果观察时间不得早于撮合时间")
         if isinstance(self.matched_volume, bool) or not isinstance(self.matched_volume, int) or self.matched_volume < 0:
@@ -156,8 +161,7 @@ class AuctionAllocation:
             raise ValueError("分配证据必须包含订单标识和来源")
         if isinstance(self.filled_quantity, bool) or not isinstance(self.filled_quantity, int) or self.filled_quantity < 0:
             raise ValueError("分配数量必须为非负整数")
-        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
-            raise ValueError("分配证据时间必须带时区")
+        _require_china_time(self.observed_at, "分配证据时间")
         if self.filled_quantity == 0:
             if self.fill_price is not None:
                 raise ValueError("零成交分配不得包含成交价")
