@@ -104,7 +104,13 @@ class PlanBacktester:
         self.risk_config = risk_config
         self.max_stop_pct = float(max_stop_pct)
 
-    def run(self, bars: Sequence[PlanBar]) -> PlanBacktestReport:
+    def run(
+        self,
+        bars: Sequence[PlanBar],
+        *,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> PlanBacktestReport:
         if not bars:
             raise ValueError("历史行情不能为空")
         if any(not isinstance(bar, PlanBar) for bar in bars):
@@ -119,6 +125,13 @@ class PlanBacktester:
             raise ValueError("同一证券存在重复交易日K线")
         if len({bar.timestamp.date() for bar in ordered}) != len(ordered):
             raise ValueError("单证券每个交易日只能有一根日K")
+
+        if start_date is not None and type(start_date) is not date:
+            raise ValueError("start_date必须为date")
+        if end_date is not None and type(end_date) is not date:
+            raise ValueError("end_date必须为date")
+        if start_date is not None and end_date is not None and start_date >= end_date:
+            raise ValueError("必须满足start_date < end_date")
 
         code = ordered[0].code
         ledger = PaperLedger(self.initial_cash)
@@ -155,6 +168,12 @@ class PlanBacktester:
 
         for index, bar in enumerate(ordered):
             day = bar.timestamp.date()
+            # Earlier bars are warm-up only; each partition starts with a fresh
+            # ledger. The end date is exclusive.
+            if start_date is not None and day < start_date:
+                continue
+            if end_date is not None and day >= end_date:
+                break
             if not bar.suspended:
                 marks[code] = bar.close
 
