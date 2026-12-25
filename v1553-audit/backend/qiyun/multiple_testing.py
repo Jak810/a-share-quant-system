@@ -281,11 +281,13 @@ def rank_research_family(
 ) -> ResearchFamilyRanking:
     """Rank candidates only with complete-family statistical evidence.
 
-    The manifest must enumerate every attempted trial, including failed or
-    abandoned trials as candidates with their observed return series and
-    p-values. The caller pins the manifest digest in the experiment record.
-    PBO is a family-wide gate; adjusted p-values and validation return/drawdown
-    determine ordering. This is a research gate, not permission to trade.
+    The manifest must enumerate every attempted trial. Completed trials carry
+    aligned return series and raw p-values; failed/abandoned trials are retained
+    in the correction family with p=1 and no fabricated return series. The
+    caller pins the manifest digest in the experiment record. PBO is computed
+    over completed candidates and is a family-wide gate; adjusted p-values and
+    validation return/drawdown determine ordering. This is a research gate,
+    not permission to trade.
     """
     if not isinstance(manifest, ResearchFamilyManifest):
         raise TypeError("manifest必须为ResearchFamilyManifest")
