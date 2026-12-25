@@ -274,6 +274,15 @@ class EffectiveDatedFeeScheduleTests(unittest.TestCase):
             engine.run([bar(1), bar(2)], [order("buy", Side.BUY, 1, qty=100)])
 
 
+    def test_fee_schedule_book_validates_complete_session_coverage(self):
+        book = self._load([
+            self._entry("2026-01-01", "2026-01-02"),
+            self._entry("2026-01-03", None),
+        ])
+        book.validate_dates([dt(1).date(), dt(2).date(), dt(3).date()])
+        with self.assertRaisesRegex(ValueError, "没有生效费率"):
+            book.validate_dates([dt(1).date(), date(2025, 12, 31)])
+
     def test_fee_schedule_cannot_omit_tax_or_transfer_rates(self):
         from qiyun.backtest import FeeSchedule
 
