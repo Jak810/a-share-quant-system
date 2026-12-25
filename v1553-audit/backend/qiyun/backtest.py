@@ -208,10 +208,6 @@ class FeeScheduleBook:
         return matches[0]
 
     def validate_dates(self, dates: Iterable[date]) -> None:
-        for day in dates:
-            self.for_date(day)
-
-    def validate_dates(self, dates: Iterable[date]) -> None:
         """Validate complete fee coverage for every supplied session date."""
         for day in dates:
             self.for_date(day)
