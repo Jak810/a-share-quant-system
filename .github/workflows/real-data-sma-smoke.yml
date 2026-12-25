@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - integration/p0-2-3-coordinated
-      - main
     paths:
       - "scripts/real_data_sma_smoke.py"
       - ".github/workflows/real-data-sma-smoke.yml"
