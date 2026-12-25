@@ -254,7 +254,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
     def test_bonus_issue_and_cash_dividend_preserve_economic_value(self):
         from qiyun.backtest import BacktestCorporateAction
 
-        engine = EventBacktester(10000, FeeSchedule(0, 0))
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
         bars = [
             bar(1, 10, 10),
             bar(2, 10, 10),
@@ -280,7 +280,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
     def test_dividend_receivable_is_not_spendable_before_payable_date(self):
         from qiyun.backtest import BacktestCorporateAction
 
-        engine = EventBacktester(10000, FeeSchedule(0, 0))
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
         bars = [bar(1), bar(2), bar(3, 9.5, 9.5), bar(4, 9.5, 9.5)]
         actions = [BacktestCorporateAction(
             action_id="div-1", code="600000",
@@ -301,7 +301,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
     def test_new_shares_are_not_entitled_to_pre_ex_date_dividend(self):
         from qiyun.backtest import BacktestCorporateAction
 
-        engine = EventBacktester(20000, FeeSchedule(0, 0))
+        engine = EventBacktester(20000, FeeSchedule(0, 0, 0, 0))
         bars = [bar(1), bar(2), bar(3, 9.5, 9.5), bar(4, 9.5, 9.5)]
         actions = [BacktestCorporateAction(
             action_id="div-2", code="600000",
@@ -322,7 +322,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
     def test_fractional_post_action_lot_is_rejected(self):
         from qiyun.backtest import BacktestCorporateAction
 
-        engine = EventBacktester(2000, FeeSchedule(0, 0))
+        engine = EventBacktester(2000, FeeSchedule(0, 0, 0, 0))
         bars = [bar(1), bar(2), bar(3)]
         actions = [BacktestCorporateAction(
             action_id="fractional", code="600000",
@@ -345,7 +345,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
             withholding_rate=0, payable_date=dt(3).date(),
             source="verified-corporate-action-feed",
         )
-        engine = EventBacktester(10000, FeeSchedule(0, 0))
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
         with self.assertRaisesRegex(ValueError, "duplicate"):
             engine.run([bar(1), bar(2), bar(3)], [], corporate_actions=[action, action])
         with self.assertRaisesRegex(ValueError, "effective date"):
@@ -355,7 +355,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
     def test_pending_sell_quantity_is_rescaled_on_ex_date(self):
         from qiyun.backtest import BacktestCorporateAction
 
-        engine = EventBacktester(1000, FeeSchedule(0, 0))
+        engine = EventBacktester(1000, FeeSchedule(0, 0, 0, 0))
         bars = [bar(1, 10, 10), bar(2, 10, 10),
                 bar(3, 5, 5), bar(4, 5, 5)]
         orders = [
@@ -376,7 +376,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
     def test_pending_buy_quantity_is_rescaled_on_ex_date(self):
         from qiyun.backtest import BacktestCorporateAction
 
-        engine = EventBacktester(1000, FeeSchedule(0, 0))
+        engine = EventBacktester(1000, FeeSchedule(0, 0, 0, 0))
         bars = [bar(1, 10, 10), bar(2, 10, 10),
                 bar(3, 5, 5), bar(4, 5, 5)]
         orders = [order("buy-pending", Side.BUY, 2, qty=100)]
@@ -393,7 +393,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
     def test_sell_after_split_closes_adjusted_lot_and_reports_trade(self):
         from qiyun.backtest import BacktestCorporateAction
 
-        engine = EventBacktester(1000, FeeSchedule(0, 0))
+        engine = EventBacktester(1000, FeeSchedule(0, 0, 0, 0))
         bars = [bar(1, 10, 10), bar(2, 10, 10),
                 bar(3, 5, 5), bar(4, 5, 5)]
         orders = [
