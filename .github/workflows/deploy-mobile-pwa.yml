@@ -28,7 +28,7 @@ jobs:
           test -s mobile/sw.js
           python -m json.tool mobile/manifest.webmanifest >/dev/null
           grep -q 'serviceWorker.register' mobile/index.html
-          grep -q 'name: "启运' mobile/index.html
+          grep -q '启运量化' mobile/index.html
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
