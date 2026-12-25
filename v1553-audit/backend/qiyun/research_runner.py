@@ -14,7 +14,7 @@ import hashlib
 import json
 from typing import Sequence
 
-from .backtest import EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import EventBacktester, FeeSchedule, FeeScheduleBook, HistoricalBar
 from .signals import sma_crossover_orders
 
 
@@ -78,7 +78,7 @@ def run_sma_parameter_grid(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     quantity: int = 100,
     max_combinations: int = 100,
 ) -> tuple[SmaExperimentResult, ...]:
@@ -172,7 +172,7 @@ def run_sma_parameter_grid_from_store(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     quantity: int = 100,
     max_combinations: int = 100,
     quality_evidence=None,
@@ -251,7 +251,7 @@ def run_registered_sma_parameter_grid(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     recorder,
     candidate_id: str,
     family_id: str,
