@@ -233,6 +233,24 @@ class ResearchFamilyManifest:
     def sha256(self) -> str:
         import hashlib
         import json
+        # Validate before serialization so malformed evidence (especially NaN
+        # p-values) fails with a domain-specific message, not JSON's encoder error.
+        for item in self.candidates:
+            if item.status == "completed":
+                raw = item.raw_p_value
+                if isinstance(raw, bool) or not isinstance(raw, Real):
+                    raise ValueError(f"{item.candidate_id}的p值必须为有限实数")
+                try:
+                    value = float(raw)
+                except (OverflowError, TypeError, ValueError) as exc:
+                    raise ValueError(f"{item.candidate_id}的p值必须为有限实数") from exc
+                if not isfinite(value) or not 0 <= value <= 1:
+                    raise ValueError(f"{item.candidate_id}的p值必须位于[0, 1]")
+            elif item.status in {"failed", "abandoned"}:
+                if item.raw_p_value is not None or item.returns != ():
+                    raise ValueError("失败或放弃的试验必须显式记录空收益和空p值")
+            else:
+                raise ValueError("实验状态仅支持completed、failed、abandoned")
         payload = {
             "family_id": self.family_id,
             "partitions": self.partitions,
