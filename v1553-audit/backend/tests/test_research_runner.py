@@ -3,7 +3,7 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 
-from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.backtest import BacktestCorporateAction, FeeSchedule, HistoricalBar
 from qiyun.research_runner import run_sma_parameter_grid, run_sma_parameter_grid_from_store
 from qiyun.data_ingest import DataBatch, OHLCVBar
 from qiyun.market_store import SQLiteMarketStore
@@ -112,6 +112,53 @@ class SmaGridResearchTests(unittest.TestCase):
                 run_sma_parameter_grid_from_store(
                     store, **{**kwargs, "quality_evidence": blocked}
                 )
+
+    def test_sma_grid_adjusts_signal_history_and_applies_split_actions(self):
+        closes = [10, 10, 12, 13, 14, 7.2, 7.1, 6.8, 6.5, 6.2, 6.1, 6.0]
+        history = [
+            HistoricalBar(
+                "600000",
+                datetime(2025, 1, 1, 15, tzinfo=timezone.utc) + timedelta(days=i),
+                close, close, "unit-test",
+            )
+            for i, close in enumerate(closes)
+        ]
+        action = BacktestCorporateAction(
+            action_id="split-2-for-1", code="600000",
+            effective_date=history[5].timestamp.date(),
+            split_numerator=2, split_denominator=1,
+            cash_dividend_per_share=0, withholding_rate=0,
+            payable_date=history[5].timestamp.date(), source="verified-test-action",
+        )
+        result = run_sma_parameter_grid(
+            history, fast_windows=(1,), slow_windows=(2,),
+            train_end=history[8].timestamp.date(),
+            validation_end=history[10].timestamp.date(),
+            test_end=history[-1].timestamp.date(),
+            initial_cash=100000, fees=FeeSchedule(0, 0),
+            corporate_actions=(action,),
+        )
+        self.assertEqual(len(result), 1)
+        self.assertGreaterEqual(result[0].train.trade_count, 1)
+
+    def test_sma_grid_rejects_corporate_action_without_ex_date_bar(self):
+        history = bars_for_days()
+        action = BacktestCorporateAction(
+            action_id="missing-ex-date", code="600000",
+            effective_date=date(2024, 12, 31),
+            split_numerator=2, split_denominator=1,
+            cash_dividend_per_share=0, withholding_rate=0,
+            payable_date=date(2024, 12, 31), source="verified-test-action",
+        )
+        with self.assertRaisesRegex(ValueError, "除权日必须有唯一行情"):
+            run_sma_parameter_grid(
+                history, fast_windows=(2,), slow_windows=(5,),
+                train_end=history[15].timestamp.date(),
+                validation_end=history[25].timestamp.date(),
+                test_end=history[-1].timestamp.date(),
+                initial_cash=100000, fees=FeeSchedule(0, 0),
+                corporate_actions=(action,),
+            )
 
     def test_rejects_unbounded_grid_bad_windows_and_bad_dates(self):
         history = bars_for_days()
