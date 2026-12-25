@@ -175,6 +175,24 @@ class PlanEffectiveFeeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "没有生效费率"):
                 book.for_date(date(2027, 1, 1))
 
+    def test_plan_engine_preflights_fee_coverage_for_every_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "partial-fees.json"
+            path.write_text(json.dumps({
+                "schedules": [{
+                    "effective_from": "2026-03-03",
+                    "effective_to": "2026-03-04",
+                    "commission_rate": 0.001,
+                    "minimum_commission_cny": 0,
+                    "stamp_duty_sell_rate": 0.001,
+                    "transfer_fee_rate": 0,
+                    "slippage_bps": 0,
+                }]
+            }), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            with self.assertRaisesRegex(ValueError, "没有生效费率"):
+                PlanBacktester(100000, book).run(rising_history())
+
     def test_plan_engine_uses_fee_schedule_at_each_fill_date(self):
         history, plan, entry_bar = entry_fixture()
         target_bar = PlanBar(
