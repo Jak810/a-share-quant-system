@@ -92,6 +92,23 @@ class PlanCorporateActionTests(unittest.TestCase):
         self.assertGreater(report.dividend_income, 0)
         self.assertEqual(report.dividend_receivable, 0)
 
+    def test_same_day_dividend_payable_is_settled_without_receivable(self):
+        history, _, entry_bar = entry_fixture()
+        factor = (entry_bar.close - 0.10) / entry_bar.close
+        ex_open = entry_bar.close * factor
+        ex_bar = PlanBar("600000", dt(62), ex_open, ex_open * 1.01,
+                         ex_open * 0.99, ex_open, "test-feed")
+        action = PlanCorporateAction(
+            "corp-same-day", "600000", dt(62).date(), 1, 1,
+            0.10, 0.10, dt(62).date(), "verified-actions-vendor",
+        )
+        report = PlanBacktester(100000, FeeSchedule(0, 0, 0, 0)).run(
+            [*history, entry_bar, ex_bar],
+            corporate_actions=(action,),
+        )
+        self.assertGreater(report.dividend_income, 0)
+        self.assertEqual(report.dividend_receivable, 0)
+
     def test_duplicate_or_missing_action_session_is_rejected(self):
         history, _, entry_bar = entry_fixture()
         action = PlanCorporateAction(
