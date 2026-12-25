@@ -39,6 +39,15 @@ class StrategyPeriodMetrics:
     daily_returns: tuple[float, ...] = ()
 
 
+@dataclass(frozen=True)
+class StrategyComparison:
+    strategy: str
+    train: StrategyPeriodMetrics
+    validation: StrategyPeriodMetrics
+    test: StrategyPeriodMetrics
+    validation_rank: int = 0
+
+
 def _metrics(start: date, end: date, report) -> StrategyPeriodMetrics:
     """Preserve realized daily equity returns for downstream statistical tests."""
     previous_equity = report.initial_cash
