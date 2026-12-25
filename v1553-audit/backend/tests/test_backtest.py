@@ -153,12 +153,12 @@ class BacktestTests(unittest.TestCase):
         # is sellable; the 200-share exit must wait for both lots.
         orders = [
             order("b1", Side.BUY, 1),
-            order("b2", Side.BUY, 1),
-            order("s1", Side.SELL, 1, qty=200),
+            order("b2", Side.BUY, 2),
+            order("s1", Side.SELL, 2, qty=200),
         ]
         report = self.engine.run([bar(1), bar(2), bar(3), bar(4)], orders)
         self.assertEqual(report.trade_count, 3)
-        self.assertEqual(report.rejected_orders["t_plus_one"], 2)
+        self.assertEqual(report.rejected_orders["t_plus_one"], 1)
         self.assertEqual(report.trades[-1].order_id, "s1")
         self.assertEqual(report.trades[-1].quantity, 200)
         self.assertEqual(report.trades[-1].executed_at, dt(4))
