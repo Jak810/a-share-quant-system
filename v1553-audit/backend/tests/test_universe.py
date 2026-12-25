@@ -52,6 +52,17 @@ class UniverseTests(unittest.TestCase):
         self.assertEqual(report.eligible_count, 0)
         self.assertEqual(report.excluded["inactive_or_not_listed"], 1)
 
+    def test_security_master_rejects_non_boolean_status_flags(self):
+        for field, value in (("active", "false"), ("is_st", 1), ("is_etf", "false")):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "必须为bool"):
+                master(**{field: value})
+
+    def test_security_master_rejects_invalid_lifecycle_dates(self):
+        with self.assertRaisesRegex(ValueError, "上市日期必须为date"):
+            master(listed_on=datetime(2020, 1, 1, 15, tzinfo=TZ))
+        with self.assertRaisesRegex(ValueError, "退市日期必须为date"):
+            master(delisted_on="2026-01-01")
+
     def test_duplicate_master(self):
         with self.assertRaisesRegex(ValueError,"重复代码"): scan_universe(make_batch(),[master(),master()])
     def test_naive_asof(self):
