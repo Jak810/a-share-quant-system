@@ -232,8 +232,14 @@ def execute_auction_orders(
             raise ValueError("成交分配证据不得早于竞价撮合")
         if allocation.filled_quantity > order.quantity:
             raise ValueError("成交数量不得超过订单数量")
+        if allocation.filled_quantity and observation.matched_volume == 0:
+            raise ValueError("无竞价撮合量时不得分配成交")
         if allocation.filled_quantity and allocation.fill_price != observation.clearing_price:
             raise ValueError("订单成交价必须与竞价撮合价一致")
+        if allocation.filled_quantity and order.side == "buy" and order.limit_price < allocation.fill_price:
+            raise ValueError("买入限价低于竞价成交价")
+        if allocation.filled_quantity and order.side == "sell" and order.limit_price > allocation.fill_price:
+            raise ValueError("卖出限价高于竞价成交价")
 
         blocked = (
             (order.side == "buy" and observation.limit_up_queue)
