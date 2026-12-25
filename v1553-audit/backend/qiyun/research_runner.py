@@ -198,13 +198,19 @@ def run_sma_parameter_grid(
                 # when the strategy is already long, rather than waiting for
                 # a new crossover that may never occur inside the segment.
                 eligible.extend(_sma_segment_seed_orders(
-                    bars, fast_window=fast, slow_window=slow,
+                    signal_bars, fast_window=fast, slow_window=slow,
                     quantity=quantity, boundary=start,
                 ))
             visible_bars = [bar for bar in bars if bar.timestamp.date() < end]
             if not visible_bars:
                 raise ValueError("区间内没有可用行情")
-            report = EventBacktester(initial_cash, fees).run(visible_bars, eligible)
+            period_actions = tuple(
+                action for action in corporate_actions
+                if start <= action.effective_date < end
+            )
+            report = EventBacktester(initial_cash, fees).run(
+                visible_bars, eligible, period_actions
+            )
             period_results.append(_period_result(start, end, report))
         output.append(SmaExperimentResult(SmaParameters(fast, slow), *period_results))
 
@@ -235,7 +241,7 @@ def run_sma_parameter_grid_from_store(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     quantity: int = 100,
     max_combinations: int = 100,
     quality_evidence=None,
@@ -374,6 +380,8 @@ def run_registered_sma_parameter_grid(
 
     if not callable(getattr(recorder, "run_experiment", None)):
         raise TypeError("recorder必须提供run_experiment")
+    if not isinstance(fees, (FeeSchedule, FeeScheduleBook)):
+        raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
     for name, value in (("candidate_id", candidate_id), ("family_id", family_id),
                         ("run_id", run_id), ("created_by", created_by)):
         if not isinstance(value, str) or not value or value != value.strip():
