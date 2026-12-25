@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="启运 A 股量化系统手机管理面板（免费 PWA）">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <title>启运量化 · 手机端</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--line:#26354b;--muted:#91a0b7;--text:#edf3fb;--blue:#77a9ff;--amber:#f3c879;--green:#75d6ad}
+    *{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#111d30 0,#0b1220 250px);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+    main{max-width:760px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;padding:22px 2px 16px}.brand{font-size:21px;font-weight:750;letter-spacing:.3px}.sub{color:var(--muted);font-size:12px;margin-top:5px}.pill{font-size:11px;color:var(--amber);border:1px solid #735b30;border-radius:30px;padding:6px 9px;white-space:nowrap}
+    .hero{padding:19px;border:1px solid #31445e;border-radius:20px;background:linear-gradient(135deg,#1b2b43,#152033);box-shadow:0 12px 32px #0003}.hero h1{font-size:18px;margin:0 0 8px}.hero p{color:#b6c4d8;line-height:1.55;margin:0;font-size:13px}.section{margin:23px 0 10px;font-size:14px;color:#c6d2e3;font-weight:650}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px;min-height:105px}.k{font-size:12px;color:var(--muted)}.v{font-size:18px;font-weight:700;margin-top:12px}.hint{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.45}
+    .list{background:var(--panel);border:1px solid var(--line);border-radius:15px;overflow:hidden}.item{display:flex;justify-content:space-between;gap:12px;padding:14px 15px;border-bottom:1px solid var(--line);font-size:13px}.item:last-child{border:0}.state{color:var(--amber);white-space:nowrap}
+    .actions{display:flex;gap:9px;margin-top:14px}.btn{border:1px solid #49658b;background:#213957;color:#f4f8ff;border-radius:12px;padding:11px 14px;font-weight:650;font-size:13px}.btn.secondary{background:#172337;border-color:var(--line);color:#c9d5e5}
+    .note{font-size:12px;color:var(--muted);line-height:1.6;margin:18px 2px}.foot{text-align:center;color:#64748b;font-size:11px;margin:25px 0 8px}a{color:var(--blue)}
+    @media(min-width:600px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  </style>
+</head>
+<body>
+<main>
+  <header class="top"><div><div class="brand">启运量化</div><div class="sub">A 股智能研究与模拟交易 · 手机管理端</div></div><span class="pill">免费 PWA · PAPER</span></header>
+  <section class="hero">
+    <h1>欢迎使用手机管理面板</h1>
+    <p>这是部署第一阶段的可安装应用外壳。页面可离线打开；当前尚未连接行情、账户或交易服务，不会显示伪造的资金、持仓或信号。</p>
+    <div class="actions"><button class="btn" id="install" hidden>安装到主屏幕</button><button class="btn secondary" id="refresh">刷新页面</button></div>
+  </section>
+  <div class="section">账户概览</div>
+  <section class="grid" aria-label="账户概览">
+    <div class="tile"><div class="k">模拟账户</div><div class="v">未连接</div><div class="hint">等待后台服务部署</div></div>
+    <div class="tile"><div class="k">账户净值</div><div class="v">—</div><div class="hint">无实时或模拟数据</div></div>
+    <div class="tile"><div class="k">当前持仓</div><div class="v">—</div><div class="hint">未读取账户账本</div></div>
+    <div class="tile"><div class="k">今日盈亏</div><div class="v">—</div><div class="hint">未计算</div></div>
+  </section>
+  <div class="section">系统服务状态</div>
+  <section class="list">
+    <div class="item"><span>手机端页面 / 离线缓存</span><span class="state" id="offline">检测中</span></div>
+    <div class="item"><span>A 股行情服务</span><span class="state">未接入</span></div>
+    <div class="item"><span>SQLite 模拟账户后台</span><span class="state">验收未通过</span></div>
+    <div class="item"><span>策略信号 / 回测接口</span><span class="state">未接入</span></div>
+    <div class="item"><span>ntfy 手机推送</span><span class="state">未配置</span></div>
+    <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
+  </section>
+  <div class="section">安全边界</div>
+  <p class="note">本页面是公开静态网页，不要在这里输入密码、API 密钥、券商账号或真实账户信息。所有交易能力均保持关闭。后续接入后台时必须增加身份认证、HTTPS、PAPER/实盘隔离和数据备份；静态页面本身不保存账户数据。</p>
+  <p class="note">iPhone 安装方法：在 Safari 打开本页面，点“分享”→“添加到主屏幕”。若未出现安装按钮，这是 iOS 的正常表现，可直接使用上述 Safari 菜单。</p>
+  <footer class="foot">启运 A 股量化系统 · 手机端第一阶段 · <a href="https://github.com/Jak810/a-share-quant-system">项目仓库</a></footer>
+</main>
+<script>
+  let installPrompt;
+  const installButton=document.getElementById("install");
+  window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;installButton.hidden=false;});
+  installButton.addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;installButton.hidden=true;});
+  document.getElementById("refresh").addEventListener("click",()=>location.reload());
+  const offline=document.getElementById("offline");
+  if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+    navigator.serviceWorker.register("./sw.js").then(()=>offline.textContent="已启用").catch(()=>offline.textContent="不可用");
+  }else{offline.textContent="浏览器不支持";}
+</script>
+</body>
+</html>
