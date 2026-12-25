@@ -77,6 +77,31 @@ class WalkForwardTests(unittest.TestCase):
                                        cost_scenarios_bps=(0, 10))
         self.assertEqual(result[0].status, "research_failed_cost_or_risk_stress")
 
+    def test_negative_validation_cannot_pass_on_positive_test_alone(self):
+        n = 20
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(n)]
+        returns = [0.001] * 8 + [-0.01] * 4 + [0.02] * 4 + [0.001] * 4
+        result = evaluate_walk_forward(
+            ts, returns, [0.0] * n, 8, 4, 4,
+            cost_scenarios_bps=(0,), step=4, embargo=0,
+        )
+        stress = result[0].cost_stress[0]
+        self.assertFalse(stress.validation_passed)
+        self.assertTrue(stress.test_passed)
+        self.assertEqual(result[0].status, "research_failed_cost_or_risk_stress")
+
+    def test_train_overfit_gap_uses_same_base_cost_as_test(self):
+        n = 20
+        ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(n)]
+        returns = [0.01] * n
+        turnover = [1.0] * n
+        result = evaluate_walk_forward(
+            ts, returns, turnover, 8, 4, 4,
+            cost_scenarios_bps=(10,), step=4, embargo=0,
+        )
+        expected_train = (1 + 0.01 - 10 / 10000) ** 8 - 1
+        self.assertAlmostEqual(result[0].train.total_return, expected_train)
+
     def test_cost_scenarios_validation(self):
         ts = [datetime(2025, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(20)]
         with self.assertRaises(ValueError):
