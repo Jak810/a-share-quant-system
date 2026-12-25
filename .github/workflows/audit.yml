@@ -2,6 +2,10 @@
 name: Qiyun Quant Code Audit
 
 on:
+  pull_request:
+    paths:
+      - "v1553-audit/**"
+      - ".github/workflows/audit.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,15 +27,14 @@ jobs:
         run: |
           python - <<'PY'
           import ast
-          import os
           from pathlib import Path
           from collections import Counter
 
-          root = Path("backend/qiyun")
-          report = ["# Qiyun Quant Code Audit", ""]
+          root = Path("v1553-audit/backend/qiyun")
+          report = ["# Qiyun Quant V1.55.3 Code Audit", ""]
 
           if not root.is_dir():
-              raise SystemExit("backend/qiyun not found")
+              raise SystemExit("v1553-audit/backend/qiyun not found")
 
           files = sorted(root.rglob("*.py"))
           report += [
