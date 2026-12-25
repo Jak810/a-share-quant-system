@@ -302,6 +302,19 @@ def rank_research_family(
         raise ValueError("候选ID必须为非空字符串")
     if len(set(ids)) != len(ids):
         raise ValueError("实验家族存在重复候选ID")
+    # Validate numeric evidence before canonical JSON hashing: NaN/Infinity are
+    # not JSON values and must fail with a domain-specific p-value error.
+    for item in manifest.candidates:
+        if item.status == "completed":
+            raw = item.raw_p_value
+            if (isinstance(raw, bool) or not isinstance(raw, Real)
+                    or not isfinite(float(raw)) or not 0 <= float(raw) <= 1):
+                raise ValueError(f"{item.candidate_id}的原始p值必须位于[0, 1]且为有限实数")
+        elif item.status in {"failed", "abandoned"}:
+            if item.raw_p_value is not None or item.returns != ():
+                raise ValueError("失败或放弃的试验必须显式记录空收益和空p值")
+        else:
+            raise ValueError("实验状态仅支持completed、failed、abandoned")
     digest = manifest.sha256()
     if (not isinstance(expected_manifest_sha256, str)
             or digest != expected_manifest_sha256):
@@ -356,8 +369,10 @@ def rank_research_family(
         [item.returns for item in completed],
         partitions=manifest.partitions,
     )
+    # Only completed trials have validation metrics and can be ranked.
+    # Failed/abandoned trials remain in correction.family_size with p=1.0.
     ranked_ids = sorted(
-        ids,
+        (item.candidate_id for item in completed),
         key=lambda candidate_id: (
             not corrected[candidate_id].significant,
             -normalized_metrics[candidate_id][0],
