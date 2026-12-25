@@ -66,7 +66,7 @@ class PlanCorporateActionTests(unittest.TestCase):
         post_split_quantity = report.final_positions[0][1]
         self.assertGreater(post_split_quantity, 0)
         self.assertEqual(post_split_quantity % 200, 0)
-        pre_split_quantity = post_split_quantity // 2
+        pre_split_quantity = report.trades[0].quantity
         expected_dividend = pre_split_quantity * 0.10 * 0.90
         self.assertAlmostEqual(report.dividend_income, expected_dividend)
         self.assertAlmostEqual(report.dividend_receivable, expected_dividend)
