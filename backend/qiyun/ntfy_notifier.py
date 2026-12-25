@@ -6,6 +6,7 @@ This module sends notifications only; it has no broker or order-execution capabi
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import os
 import re
 from urllib.error import HTTPError, URLError
@@ -41,17 +42,18 @@ class NtfyPushNotifier:
             raise ValueError("ntfy topic仅允许1-64位字母、数字、下划线或连字符")
         if token is not None and (
             not isinstance(token, str) or not token.strip()
-            or "\n" in token or "\r" in token
+            or any(ord(char) < 32 or ord(char) == 127 for char in token)
         ):
             raise ValueError("ntfy token格式无效")
         if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-                or timeout <= 0 or timeout > 60):
+                or not math.isfinite(float(timeout)) or timeout <= 0 or timeout > 60):
             raise ValueError("ntfy超时必须在0到60秒之间")
         if not isinstance(base_url, str):
             raise ValueError("ntfy服务地址无效")
         parsed = urlsplit(base_url)
-        if (parsed.scheme != "https" or not parsed.netloc or parsed.username
-                or parsed.password or parsed.query or parsed.fragment):
+        if (parsed.scheme != "https" or not parsed.netloc or not parsed.hostname
+                or any(char.isspace() for char in parsed.netloc)
+                or parsed.username or parsed.password or parsed.query or parsed.fragment):
             raise ValueError("ntfy服务地址必须为无凭据、无查询参数的HTTPS地址")
         self.topic = topic
         self._token = token.strip() if token else None
@@ -74,7 +76,7 @@ class NtfyPushNotifier:
         if len(message.encode("utf-8")) > _MAX_MESSAGE_BYTES:
             raise ValueError("通知内容超过4096字节")
         if (not isinstance(title, str) or not title.strip()
-                or "\n" in title or "\r" in title
+                or any(ord(char) < 32 or ord(char) == 127 for char in title)
                 or len(title.encode("utf-8")) > 128):
             raise ValueError("通知标题无效")
         if isinstance(priority, bool) or not isinstance(priority, int) or not 1 <= priority <= 5:
