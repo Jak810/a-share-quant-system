@@ -10,7 +10,6 @@ import json
 import sys
 from dataclasses import asdict
 from datetime import date, datetime
-from pathlib import Path
 from typing import Sequence
 
 from .akshare_provider import AkShareDailyProvider
