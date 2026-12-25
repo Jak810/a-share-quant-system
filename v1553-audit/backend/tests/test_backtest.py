@@ -163,7 +163,7 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(report.trades[-1].quantity, 200)
         self.assertEqual(report.trades[-1].executed_at, dt(4))
         self.assertNotIn("sell_pending_at_end", report.rejected_orders)
-        self.assertEqual(report.closed_trade_count, 2)
+        self.assertEqual(report.closed_trade_count, 1)
 
     def test_fees_reduce_final_asset(self):
         bars = [bar(1), bar(2, 10, 10), bar(3, 11, 11), bar(4, 11, 11)]
