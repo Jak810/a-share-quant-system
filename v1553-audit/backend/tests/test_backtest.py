@@ -302,6 +302,44 @@ class CorporateActionBacktestTests(unittest.TestCase):
             engine.run([bar(1), bar(2)], [], corporate_actions=[action])
 
 
+    def test_pending_sell_quantity_is_rescaled_on_ex_date(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(1000, FeeSchedule(0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 5, 5), bar(4, 5, 5)]
+        orders = [
+            order("buy-before", Side.BUY, 1, qty=100),
+            order("sell-pending", Side.SELL, 2, qty=100),
+        ]
+        action = BacktestCorporateAction(
+            "split-pending-sell", "600000", dt(3).date(), 2, 1,
+            0, 0, dt(3).date(), "verified-source",
+        )
+        report = engine.run(bars, orders, corporate_actions=(action,))
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.trades[-1].order_id, "sell-pending")
+        self.assertEqual(report.trades[-1].quantity, 200)
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.final_asset, 1000)
+
+    def test_pending_buy_quantity_is_rescaled_on_ex_date(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(1000, FeeSchedule(0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 5, 5), bar(4, 5, 5)]
+        orders = [order("buy-pending", Side.BUY, 2, qty=100)]
+        action = BacktestCorporateAction(
+            "split-pending-buy", "600000", dt(3).date(), 2, 1,
+            0, 0, dt(3).date(), "verified-source",
+        )
+        report = engine.run(bars, orders, corporate_actions=(action,))
+        self.assertEqual(report.trade_count, 1)
+        self.assertEqual(report.trades[0].order_id, "buy-pending")
+        self.assertEqual(report.trades[0].quantity, 200)
+        self.assertAlmostEqual(report.final_asset, 1000)
+
     def test_sell_after_split_closes_adjusted_lot_and_reports_trade(self):
         from qiyun.backtest import BacktestCorporateAction
 
