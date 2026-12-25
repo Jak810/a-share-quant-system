@@ -484,6 +484,9 @@ class EventBacktester:
         trades: list[BacktestTrade],
         corporate_actions: Iterable[BacktestCorporateAction] = (),
     ) -> list[float]:
+        # Each lot stores [remaining quantity, unit cost, buy date,
+        # net dividend entitlement per share]. Entitlements are economic
+        # income earned on ex-date, independent of the later cash payable date.
         lots: dict[str, list[list[float | date]]] = {}
         results: list[float] = []
         actions = sorted(corporate_actions, key=lambda item: (item.effective_date, item.code, item.action_id))
@@ -496,13 +499,18 @@ class EventBacktester:
                 book_for_action = lots.get(action.code, [])
                 for lot in book_for_action:
                     if lot[2] < action.effective_date:
+                        # Award the entitlement to the pre-ex-date shares only.
+                        lot[3] = float(lot[3]) + action.cash_dividend_per_share * (1.0 - action.withholding_rate)
+                        # A split changes shares per unit but not total accrued
+                        # dividend value, so the per-share amount scales inversely.
                         scaled = float(lot[0]) * action.split_numerator / action.split_denominator
                         lot[0] = scaled
                         lot[1] = float(lot[1]) * action.split_denominator / action.split_numerator
+                        lot[3] = float(lot[3]) * action.split_denominator / action.split_numerator
                 applied_actions.add(action.action_id)
             book = lots.setdefault(t.code, [])
             if t.side == Side.BUY:
-                book.append([float(t.quantity), t.price + t.fees / t.quantity, d])
+                book.append([float(t.quantity), t.price + t.fees / t.quantity, d, 0.0])
                 continue
             remaining = float(t.quantity)
             pnl = -t.fees
@@ -512,9 +520,12 @@ class EventBacktester:
                 if lot[2] >= d:
                     continue
                 take = min(float(lot[0]), remaining)
-                pnl += take * (t.price - float(lot[1]))
+                pnl += take * (t.price - float(lot[1]) + float(lot[3]))
                 lot[0] = float(lot[0]) - take
                 remaining -= take
+            # A sell fill is a realized exit tranche even when other shares
+            # from the entry lot remain open. The ledger has already guaranteed
+            # that the complete sell order was matched to sellable holdings.
             if remaining == 0:
                 results.append(pnl)
         return results
