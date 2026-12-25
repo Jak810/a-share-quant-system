@@ -141,7 +141,7 @@ class PlanBacktester:
     def __init__(
         self,
         initial_cash: float,
-        fees: FeeSchedule,
+        fees: FeeSchedule | FeeScheduleBook,
         risk_config: RiskConfig | None = None,
         *,
         max_stop_pct: float = 0.10,
