@@ -145,6 +145,19 @@ class SQLitePaperAccountTests(unittest.TestCase):
         self.assertAlmostEqual(other.snapshot.total_asset, 50000.0)
         self.assertEqual(self.store.session_count("paper-main"), 1)
 
+    def test_trade_ids_are_scoped_to_account(self):
+        self.store.create_account("paper-other", 50000.0)
+        self.apply(DAY1, [fill("shared-id", DAY1, Side.BUY, 100, 10.0)],
+                   {"600000.SH": 10.0})
+        other = self.store.apply_session(
+            "paper-other", DAY1,
+            [fill("shared-id", DAY1, Side.BUY, 100, 10.0)],
+            {"600000.SH": 10.0}, data_source="test-bars",
+            data_sha256=DATA_SHA, calendar_source="test-calendar",
+            calendar_sha256=CAL_SHA,
+        )
+        self.assertEqual(other.snapshot.positions, {"600000.SH": 100})
+
     def test_latest_snapshot_survives_reopen(self):
         self.apply(DAY1, [fill("buy-1", DAY1, Side.BUY, 100, 10.0)],
                    {"600000.SH": 10.5})
