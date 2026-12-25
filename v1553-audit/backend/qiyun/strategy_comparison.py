@@ -36,23 +36,27 @@ class StrategyPeriodMetrics:
     total_slippage_cost: float
     rejected_orders: tuple[tuple[str, int], ...]
     entry_quantities: tuple[int, ...]
-
-
-@dataclass(frozen=True)
-class StrategyComparison:
-    strategy: str
-    train: StrategyPeriodMetrics
-    validation: StrategyPeriodMetrics
-    test: StrategyPeriodMetrics
-    validation_rank: int = 0
+    daily_returns: tuple[float, ...] = ()
 
 
 def _metrics(start: date, end: date, report) -> StrategyPeriodMetrics:
+    """Preserve realized daily equity returns for downstream statistical tests."""
+    previous_equity = report.initial_cash
+    daily_returns: list[float] = []
+    for _, equity in report.equity_curve:
+        if not isfinite(equity) or equity <= 0 or previous_equity <= 0:
+            raise ValueError("权益曲线必须为有限正数，无法生成验证期收益序列")
+        daily_return = equity / previous_equity - 1.0
+        if not isfinite(daily_return):
+            raise ValueError("逐日收益必须为有限数值")
+        daily_returns.append(daily_return)
+        previous_equity = equity
     return StrategyPeriodMetrics(
         start, end, report.net_return, report.max_drawdown, report.trade_count,
         report.total_fees, report.total_slippage_cost,
         tuple(sorted(report.rejected_orders.items())),
         tuple(trade.quantity for trade in report.trades if trade.side == Side.BUY),
+        tuple(daily_returns),
     )
 
 
