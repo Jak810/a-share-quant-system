@@ -43,13 +43,14 @@ def _metrics(start: date, end: date, report) -> StrategyPeriodMetrics:
     """Preserve realized daily equity returns for downstream statistical tests."""
     previous_equity = report.initial_cash
     daily_returns: list[float] = []
-    for _, equity in report.equity_curve:
+    for session_date, equity in report.equity_curve:
         if not isfinite(equity) or equity <= 0 or previous_equity <= 0:
-            raise ValueError("权益曲线必须为有限正数，无法生成验证期收益序列")
+            raise ValueError("权益曲线必须为有限正数，无法生成分段收益序列")
         daily_return = equity / previous_equity - 1.0
         if not isfinite(daily_return):
             raise ValueError("逐日收益必须为有限数值")
-        daily_returns.append(daily_return)
+        if start <= session_date < end:
+            daily_returns.append(daily_return)
         previous_equity = equity
     return StrategyPeriodMetrics(
         start, end, report.net_return, report.max_drawdown, report.trade_count,
