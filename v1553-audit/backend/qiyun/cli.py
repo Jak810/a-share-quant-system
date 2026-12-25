@@ -10,6 +10,7 @@ import json
 import sys
 from dataclasses import asdict
 from datetime import date, datetime
+from pathlib import Path
 from typing import Sequence
 
 from .akshare_provider import AkShareDailyProvider
@@ -161,7 +162,7 @@ def _backtest(args: argparse.Namespace) -> int:
     if args.corporate_actions_json:
         try:
             action_payload = json.loads(
-                __import__("pathlib").Path(args.corporate_actions_json).read_text(encoding="utf-8")
+                Path(args.corporate_actions_json).read_text(encoding="utf-8")
             )
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise ValueError("公司行为JSON无法读取或格式无效") from exc
