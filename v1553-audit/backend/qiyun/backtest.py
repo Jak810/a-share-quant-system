@@ -226,6 +226,14 @@ class BacktestTrade:
 
 @dataclass(frozen=True)
 class BacktestReport:
+    """Daily-bar research report with realized exit-tranche accounting.
+
+    closed_trade_count and win_rate count fully matched sell fills; each partial
+    exit is a separate realized tranche. realized_pnl includes net cash-dividend
+    entitlements earned by the shares sold in that tranche, regardless of whether
+    the issuer payable date has occurred. Entitlements on shares still held remain
+    in portfolio equity/receivables, not realized exit statistics.
+    """
     initial_cash: float
     final_asset: float
     net_return: float
