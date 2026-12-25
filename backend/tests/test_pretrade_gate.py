@@ -65,6 +65,26 @@ class PreTradeGateTests(unittest.TestCase):
         intent = dict(self.intent, shares=150)
         self.assertEqual(self.review(order_intent=intent).status, "BLOCKED")
 
+    def test_non_finite_prices_block(self):
+        for price in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(price=price):
+                result = self.review(order_intent=dict(self.intent, limit_price=price))
+                self.assertEqual(result.status, "BLOCKED")
+                self.assertFalse(result.order_created)
+
+    def test_invalid_share_types_and_ranges_block(self):
+        for shares in (100.5, True, 0, -100, 100_000_001, "100"):
+            with self.subTest(shares=repr(shares)):
+                result = self.review(order_intent=dict(self.intent, shares=shares))
+                self.assertEqual(result.status, "BLOCKED")
+                self.assertFalse(result.order_created)
+
+    def test_invalid_intent_and_evidence_types_block(self):
+        self.assertEqual(self.review(order_intent=None).status, "BLOCKED")
+        checks = dict(self.checks)
+        checks["market_data"] = object()
+        self.assertEqual(self.review(checks=checks).status, "BLOCKED")
+
     def test_missing_intent_blocks(self):
         intent = dict(self.intent); intent.pop("reason")
         self.assertEqual(self.review(order_intent=intent).status, "BLOCKED")

@@ -51,7 +51,7 @@ class OpportunityScanTests(unittest.TestCase):
             scan_opportunities(batch,masters,snap)
     def test_snapshot_date_must_match_latest_bar(self):
         masters,batch,snap=fixture()
-        b=batch.bars[0]
+        b=max((bar for bar in batch.bars if bar.code==masters[0].code),key=lambda bar:bar.timestamp)
         later=OHLCVBar(b.code,b.timestamp+timedelta(days=1),b.open,b.high,b.low,b.close,b.volume,b.amount,b.source,b.adjustment_basis,b.suspended,b.limit_up,b.limit_down)
         mixed=DataBatch(batch.bars+(later,),batch.source,batch.sha256,len(batch.bars)+1,batch.adjustment_basis)
         snap[0]={**snap[0],"date":"2026-02-01"}

@@ -1,6 +1,9 @@
 """多维市场风险状态与风险预算建议；仅给出上限建议，不覆盖账户硬风控。"""
 from __future__ import annotations
 from dataclasses import dataclass
+from decimal import Decimal
+from math import isfinite
+from numbers import Integral, Real
 from typing import Mapping
 
 
@@ -15,6 +18,16 @@ class RegimeAssessment:
     data_sufficient: bool
 
 
+def _finite_number(value: object) -> bool:
+    """Accept finite real numbers, but never bool or numeric-looking strings."""
+    if isinstance(value, bool) or not isinstance(value, (Real, Decimal)):
+        return False
+    try:
+        return isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def assess_market_risk(benchmark_label: str, volatility20: float,
                        breadth: Mapping | None = None,
                        min_breadth_samples: int = 1000) -> RegimeAssessment:
@@ -23,10 +36,14 @@ def assess_market_risk(benchmark_label: str, volatility20: float,
     缺少市场宽度时明确降级为基准指数模式；样本不足时不把局部样本冒充全市场。
     所有阈值均为透明工程初值，须用样本外数据校准。
     """
-    if benchmark_label not in {"risk_on", "neutral", "risk_off"}:
+    if not isinstance(benchmark_label, str) or benchmark_label not in {"risk_on", "neutral", "risk_off"}:
         raise ValueError("未知基准市场状态")
-    if not isinstance(volatility20, (int, float)) or volatility20 < 0 or volatility20 != volatility20:
-        raise ValueError("20日波动率必须为非负有限数")
+    if not _finite_number(volatility20) or float(volatility20) < 0:
+        raise ValueError("20日波动率必须为非负有限数，且不能是布尔值")
+    if (isinstance(min_breadth_samples, bool)
+            or not isinstance(min_breadth_samples, Integral)
+            or min_breadth_samples <= 0):
+        raise ValueError("最低市场宽度样本数必须为正整数")
     base = {"risk_on": 1.0, "neutral": 0.5, "risk_off": 0.0}[benchmark_label]
     reasons = [f"基准趋势状态：{benchmark_label}"]
     advance = limit_down_pressure = None
@@ -35,12 +52,19 @@ def assess_market_risk(benchmark_label: str, volatility20: float,
         reasons.append("未提供全市场宽度，采用基准指数降级判断")
     else:
         try:
-            count = int(breadth["valid_count"])
-            advance = float(breadth["advance_ratio"])
-            limit_down = int(breadth["limit_down"])
-        except (KeyError, TypeError, ValueError):
+            count = breadth["valid_count"]
+            advance_value = breadth["advance_ratio"]
+            limit_down = breadth["limit_down"]
+        except (KeyError, TypeError):
             raise ValueError("市场宽度必须包含valid_count、advance_ratio、limit_down")
-        if count < 0 or not 0 <= advance <= 1 or limit_down < 0:
+        if (isinstance(count, bool) or not isinstance(count, Integral)
+                or isinstance(limit_down, bool) or not isinstance(limit_down, Integral)
+                or not _finite_number(advance_value)):
+            raise ValueError("市场宽度数量必须为整数，涨幅比例必须为有限数值")
+        count, limit_down = int(count), int(limit_down)
+        advance = float(advance_value)
+        if (count < 0 or limit_down < 0 or limit_down > count
+                or not 0 <= advance <= 1):
             raise ValueError("市场宽度字段超出有效范围")
         sufficient = count >= min_breadth_samples
         if not sufficient:

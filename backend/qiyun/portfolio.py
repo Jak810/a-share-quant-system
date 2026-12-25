@@ -1,7 +1,7 @@
 """组合收益相关性诊断；输入必须是同频、同口径的日期收益率序列。"""
 from __future__ import annotations
 from dataclasses import dataclass
-from math import sqrt
+from math import fsum, sqrt
 from typing import Mapping, Sequence
 
 
@@ -17,12 +17,12 @@ class CorrelationPair:
 def _pearson(xs: Sequence[float], ys: Sequence[float]) -> float | None:
     if len(xs) != len(ys) or len(xs) < 3:
         return None
-    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    mx, my = fsum(xs) / len(xs), fsum(ys) / len(ys)
     dx, dy = [x - mx for x in xs], [y - my for y in ys]
-    sx, sy = sum(x*x for x in dx), sum(y*y for y in dy)
+    sx, sy = fsum(x*x for x in dx), fsum(y*y for y in dy)
     if sx <= 0 or sy <= 0:
         return None
-    return sum(a*b for a, b in zip(dx, dy)) / sqrt(sx * sy)
+    return fsum(a*b for a, b in zip(dx, dy)) / sqrt(sx * sy)
 
 
 def pairwise_correlations(returns: Mapping[str, Mapping[str, float]],

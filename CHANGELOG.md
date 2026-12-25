@@ -1,3 +1,128 @@
+# Changelog
+
+## 1.55.2 - 2026-12-22
+- 修复账户解锁审批的证据时效竞态：最终审批人在同一 `BEGIN IMMEDIATE` 写事务中重新检查四类报告的新鲜度、时间跨度和配置的数据源策略。
+- 若报告在双人审批期间过期或不再符合来源策略，解锁申请原子标记为 REJECTED，写入不可变审计事件，账户保持锁定。
+- 为对账引擎增加可注入时钟，便于确定性测试时间边界。
+- 新增回归测试覆盖首位审批后报告过期、第二位审批不得解锁。
+- 全量测试 537 项通过（Python 3.13，`-W error::ResourceWarning`）。
+- 此修复加固账户级解锁流程，不等于完成 G-002 的 UNKNOWN 订单权威状态恢复，也不提供真实券商身份信任根。
+
+
+## 1.55.1 - 2026-12-22
+- 在 `AlgorithmResearchRegistry.record_implementation` 状态转换处增加来源许可白名单，防止绕过全球发现收件箱许可门禁。
+- 未知、research-only、CC 类及专有许可不能直接进入实现状态。
+- 审计事件记录许可ID及许可门禁结果。
+- 新增两项回归测试；全量测试 536 项通过。
+- 本次修复不提供许可法律意见，不验证来源声明真实性，也不开放自动执行或生产交易权限。
+
+## V1.55.0（全球智能研究平台工程增量；非生产准入版本）
+
+- 新增 `global_research.py`：全球算法分类、来源发现收件箱、许可门禁、数据集清单、持久化实验队列、幂等、SQLite事务认领、worker租约恢复、运行器来源回显和实验指标schema校验。禁止直接执行发现到的任意代码；必须注入部署方可信运行器。
+- 新增 `public_research_sources.py`：Crossref、arXiv、GitHub公开元数据发现连接器；缺失许可信息一律UNKNOWN，不推断代码使用权。
+- 新增 `rss_news_connector.py`：HTTPS域名白名单RSS/Atom元数据连接器，只获取标题/链接/发布时间/摘要哈希，不抓取全文。
+- 新增 `news_intelligence.py`：透明中英关键词新闻/政策分类、方向/影响/来源可信度/不确定性/新颖度和证券别名映射；不冒充完整NLP/LLM。
+- 新增 `research_panel.py`：来源、统计、A股微观结构、反方四角色审查；否决优先，通过后仍需人工审查，永不授予执行权限。
+- 新增专项测试覆盖发现去重、许可阻断、点时数据集门禁、实验任务与租约恢复、运行器输出绑定、新闻分析和研究审查。
+- G-010/G-011/G-012更新为新增本地基础能力，仍需真实全球连接器、授权数据、隔离算力、独立统计验证、生产级LLM治理和端到端验收。
+- 本版本不连接券商，不获取生产交易权限，不代表全球数据覆盖或研究结果具有盈利能力。
+## V1.52.0（工程整改增量；非生产准入版本）
+
+- 将 `qiyun.execution_evidence` 接入 `UnifiedFillCoordinator.post_fill()`：成交写入强制要求独立成交报告验证器和签名报告，绑定账户/订单/证券/方向/数量/价格/费用/执行时间/来源序号/累计成交量；报告哈希、券商执行ID、来源序号、nonce与订单/预算/现金/持仓/快照证据在同一 SQLite 事务中提交。
+- 新增不可变 `execution_report_evidence` 与 `execution_report_quarantine`：执行报告证据纳入账户审计；重复执行ID/nonce、乱序序号及撤单后迟到成交进入隔离并冻结账户，不静默丢弃。缺失报告或缺少独立验证器时 fail-closed。
+- 新增成交报告原子入账、证据不可变、审计缺失锁定、迟到成交隔离等回归测试；当前全量测试490项通过，`-W error::ResourceWarning` 下无 ResourceWarning。G-024由 OPEN/BLOCKED 调整为 PARTIAL：本地 PAPER 账本集成已完成，生产券商来源验证器、真实成交对账与生产级分布式事务仍未完成。
+- 新增 PAPER 专用 `PaperOrderAdmissionService`：HMAC 凭证哈希入库，绑定账户/订单/预算/政策/风险快照；订单、预算预留和授权在同一事务签发；支持幂等、单次消费、过期、风险管理授权撤销和环境隔离。底层纸面订单创建现默认拒绝绕过准入服务。G-023由 OPEN/BLOCKED 调整为 PARTIAL；DecisionPipeline 集成和外部密钥托管仍未完成。
+- 生产 wheel 构建并隔离安装导入验证通过；wheel 54个归档条目，包含 `paper_order_admission.py`，不包含 `backend/tests`、`unsafe_builders`。G-021测试专用绕过入口隔离验收关闭。
+- 修复普通A股T+1可卖数量计算：交易日早于买入日及买入当日均不可卖；买入日后按持仓数量与可卖数量取较小值。ETF等T+0品种必须使用独立规则。
+- 修订GitHub导入工作流：不再硬编码V1.50归档名和固定PR分支，增加唯一归档检查、版本读取和运行ID分支；实际GitHub Actions尚未执行。
+- V1.51归档基线曾有479项测试通过；成交报告与PAPER授权接入后的本次全量回归为490项通过（Python 3.13，`-W error::ResourceWarning`）。
+- G-023 PAPER 专用授权参考实现已落地但决策链路/生产密钥仍未完成；G-024仅完成本地 PAPER 原子账本集成，生产来源验证和实盘对账未完成；本版本不具备实盘准入条件。
+
+## V1.50
+
+- 将 UNKNOWN 订单的账户级新增风险阻断放在 `RiskControlledOrderCoordinator.create_order()` 中：只要账户存在 UNKNOWN 订单，就拒绝新增订单。
+- 不将 UNKNOWN 直接写入 `reconciliation_locks`，避免阻断后续经独立验证的真实成交回报入账；订单/预算仍保持 UNKNOWN 与剩余风险冻结。
+- 新增测试验证 UNKNOWN 订单阻止新订单创建，同时不误用对账锁阻断成交恢复通道；另验证带有效成交快照的成交仍能如实入账并保持 UNKNOWN 状态。
+
+## V1.49（历史实现，已由 V1.50 修正）
+
+- 曾尝试在订单进入 `UNKNOWN` 时设置账户级 `reconciliation_locks`。
+- 后续审查发现通用对账锁会连带阻断需要如实入账的权威成交回报；V1.50 改为在受控订单创建入口检查 UNKNOWN 订单，不再自动设置该通用锁。
+
+## V1.48
+
+- 关闭 `RiskBudgetLedger.release_committed()` 旧入口：调用方自报 `evidence_id` 不能作为已占用风险释放的独立持仓减仓/平仓证据。
+- 新增负向测试，验证即使预留已转为 committed，调用旧释放入口也不会减少 reservation committed 或三级预算 committed。
+- 后续必须由可信成交/持仓证据协调器，在会计、持仓、敞口和预算统一事务中释放风险；当前保持 fail-closed。
+
+## V1.47
+
+- 修复集成审查流程：当调用方传入非 `CentralRiskResult` 类型对象时，不再直接访问 `.exposure` 并抛出 AttributeError，而是将敞口证据判为缺失并 fail-closed。
+- 新增错误类型中央风险结果回归测试，确认审查流程稳定返回 BLOCKED，不创建订单、不签发券商授权；本地全量测试465项通过。
+
+## V1.46
+
+- 关闭旧 `CentralRiskService.verify_result()` 对可由调用方自行构造的 `CentralRiskResult` / `ExposureSnapshot` 的信任：当前旧合同没有独立签名、时效证明或与预算预留事务绑定的证据，故一律 fail-closed。
+- 新增伪造风险快照与 OPEN/UNKNOWN 预算状态负向测试，防止旧结果封装被当作可信风险授权。
+- 这会阻断依赖旧 CentralRiskService 结果的集成决策路径，直到实现新的协调器签发、不可变、可独立验证的风险授权合同；这是有意的安全降级，不是功能已补齐。
+
+## V1.45
+
+- 将 HMACFixtureVerifier 与 HMACFixtureApprovalVerifier 从运行时 `qiyun.reconciliation` 移至测试专用支持层，避免测试密钥机制被误用为生产券商/审批身份信任根。
+- 运行时继续只定义验证协议，由部署侧注入经独立管理的生产验证器；新增回归测试确认测试HMAC类不出现在运行时模块。
+- V1.46 负向测试确认旧结果验证路径始终拒绝调用方构造的风险结果；完整测试报告见 `docs/V1_46_TEST_REPORT.md`。
+
+## V1.44
+
+- 将非受控预算预留和纸面订单构造器从 `backend/qiyun` 运行时模块移除，迁移到 `backend/tests/support/unsafe_builders.py` 测试专用层。
+- 全部测试改用显式 test-support fixture；新增回归测试确保运行时类不暴露这些旁路方法。
+- 此迁移关闭测试建数入口混入运行时 API 的问题；V1.45 增加生产 wheel 配置并验证测试支持代码不进入 wheel。
+- 本地验证环境为 Python 3.13；不代表 GitHub Actions Python 3.11 云端运行已完成。
+
+## V1.43 交付流程修订（不变更核心功能）
+
+- 修复 GitHub ZIP 导入工作流与实际归档根目录不匹配的问题。
+- 导入前校验归档结构与 CRC；导入后执行全量测试、ResourceWarning 严格检查、Python 编译和 JavaScript 语法检查。
+- 导入通过后创建独立交付 Pull Request，不再由导入工作流直接推送默认分支。
+- 常规 CI 覆盖 push / pull_request；静态审计报告作为 Actions artifact 提供。
+- 增加 G-021：运行时模块仍包含测试专用的非受控预算预留/纸面订单构造方法，必须在任何生产执行适配器接入前迁移至测试专用支持层。
+- 此修订未在用户 GitHub 仓库实际运行；不代表云端导入或 PR 已成功。
+
+## V1.43
+
+- 删除可被普通调用方直接调用的 `_reject_paper_order_uncontrolled_for_test()` 订单拒单与预算释放旁路；拒单旧入口保持 fail-closed。
+- 回归测试验证调用方自报拒单编号不能改变订单终态、关闭预算预留或减少账户 reserved。
+- 本版仍未实现生产级券商拒单证据认证和订单/预算/会计统一对账事务。
+
+## V1.42
+
+- 封闭旧版 `confirm_cancel()` 和 `reject_order()`：调用方自报 `confirmation_id` / `rejection_id` 不再构成权威终态证据，不能释放剩余风险预算；必须等待独立来源认证与统一对账事务。
+- 对 `CANCELLED` 终态订单收到迟到成交回报时，写入 `LATE_FILL_AFTER_CANCEL_QUARANTINED` 追加式事件并冻结账户；在缺少券商执行时间、来源序号、累计成交量等权威证据时，不擅自入账，也不静默丢弃。
+- 保留撤单待确认期间的部分成交处理：成交风险转为 committed，未成交部分保持预留，订单维持 `CANCEL_PENDING`。
+- 新增迟到成交隔离测试；更新撤单确认测试以验证无权威证据时不释放预算。
+- 限制：仍未实现生产级券商来源认证、订单/成交报告的统一原子恢复、乱序成交累计量协调；当前仍是SQLite单机纸面参考实现。
+
+## V1.38
+
+- 新增正式纸面订单入口的多进程分层预算竞争测试，覆盖账户总预算、股票分类预算、策略子预算。
+- 新增相同订单并发幂等创建和账户风险锁跨进程阻断测试。
+- 核对预算余额、订单/预留/nonce/事件唯一性及 SQLite 完整性。
+- 结果与限制见 `docs/V1_38_MULTIPROCESS_RISK_BUDGET_COMPETITION.md` 和 `docs/V1_38_TEST_REPORT.md`。
+
+## V1.37
+- 新增三个独立进程同时调用 `UnifiedFillCoordinator.post_fill()` 的真实SQLite多进程竞争测试：同成交同payload幂等、同成交不同payload冲突、不同成交ID争用同一订单数量。
+- 验证竞争后订单累计成交数量、会计持仓、统一成交记录及内部账本审计保持一致。
+- 全量测试结果及边界见 `docs/V1_37_TEST_REPORT.md` 和 `docs/V1_37_MULTIPROCESS_FILL_CONCURRENCY.md`。
+- 限制：尚未覆盖不同订单争用同一账户总预算的完整端到端并发，也不代表分布式/HA或真实券商生产准入。
+
+## V1.35
+- 成交阶段强制要求独立验证的成交后账户快照及完整组合风险证据；重新执行ETF底层穿透、行业/主题、相关性和流动性风险评估。
+- 成交前风险持仓与会计批次核对，成交后持仓数量与账本+实际成交核对；覆盖部分成交、完全卖出和空组合。
+- 在统一成交事务内复核快照哈希、组合风险摘要和中央风险重估；保存不可变成交组合风险证据。
+- 成交后组合风险失败时拒绝纸面成交并锁定账户；风险锁阻止后续订单创建及成交入账，审计可识别风险证据缺失。
+- 全量429项测试通过；ResourceWarning严格模式、compileall及ZIP完整性检查通过。
+- 限制：仅纸面SQLite单机参考实现；生产身份认证、真实券商数据源、生产HA、双人解锁、完整VaR/ES和盘口冲击模型尚未完成。
+
 ## 0.16.0
 - 新增有序行情供应商故障切换：主源获取超时/异常或空数据时才尝试备用源。
 - 非空响应一旦进入数据合同、范围、来源或本地存储校验，任何错误均直接失败，不以备用源掩盖数据错误或本地冲突。
@@ -226,3 +351,197 @@
 - 集成器消费上游报告，不负责下载真实行情、生成策略信号、拟合策略或验证上游声明的真实性。
 - 数据质量、策略研究和独立审批仍由调用方明确提供；上线前必须绑定可核验报告及审批记录。
 - `READY_FOR_HUMAN_REVIEW` 仅表示输入证据通过当前代码检查，不是交易许可；不创建订单、不连接券商。
+
+## V1.15 - Unified Risk Policy Runtime
+
+- Inject a single versioned risk-policy snapshot into application decision, portfolio-risk, and allocation paths.
+- Track policy identity and SHA-256 content digest in decision and pre-trade evidence.
+- Require central policy snapshots for PAPER and MANUAL_LIVE application flows; MANUAL_LIVE additionally requires full approval and effectiveness.
+- Keep GUARDED_AUTO disabled and preserve low-level research-only compatibility APIs.
+
+## V1.16 — 中央风险预算账本参考实现
+
+- 新增SQLite事务型账户/股票ETF分类/策略三级损失风险预算账本。
+- 实现原子预留、幂等请求、部分成交转占用、确认撤单/拒单释放未成交余额、UNKNOWN冻结、经外部证据引用的已占用风险回收。
+- 增加并发预算检查、账户隔离、政策版本快照字段和追加式事件记录。
+- 明确市场价值敞口账与集中度风险账不属于本模块，不得与损失风险预算混算。
+- 该账本尚未强制接入所有应用入口；SQLite实现不是多主机生产级高可用账本，不能据此开放实盘交易。
+
+## V1.17 - ETF look-through and independent exposure ledgers
+
+- Added dated/versioned ETF component snapshots with source, coverage, weight-closure and freshness validation.
+- Added bottom-up market-value exposure aggregation; direct holdings and ETF look-through exposures to the same underlying security are combined.
+- Added separate sector/theme concentration ledger with explicit unknown classifications.
+- Added `CentralRiskService` facade to validate policy/stage/look-through data before reserving V1.16 loss-risk budget.
+- Added tests for missing/stale/incomplete ETF data, invalid weights, overlap aggregation, classification gaps and budget reservation denial.
+- This is not yet wired into every legacy decision/allocation/pre-trade entry point; production readiness remains blocked.
+
+## V1.19 - Order lifecycle and budget atomicity
+- Added a paper-only order lifecycle ledger bound to existing central budget reservations.
+- Order creation, fills, reservation changes, and hierarchical budget movements share one SQLite transaction.
+- Added idempotent client order IDs and fill IDs, partial/full fill handling, cancel confirmation, UNKNOWN freeze, and explicit reconciliation reference workflow.
+- Added append-only order lifecycle events and adversarial lifecycle tests.
+- No broker connectivity, live order submission, or production HA claim.
+
+## V1.20 - 独立对账与账户异常锁定
+
+- 新增证据绑定的独立对账报告导入与不可变原始报告存储。
+- 增加订单、成交、持仓、现金报告接口；订单/成交与本地生命周期账本核对，预算账本做层级数值不变量检查。
+- 增加确定性 HMAC fixture verifier、重复报告幂等、同序号冲突与序号倒退拒绝。
+- 缺失报告、来源认证失败或账本差异触发账户 fail-closed 锁定。
+- 明确持仓/现金比较依赖纸面快照；尚未形成生产级五方全量账本对账，也没有券商连接或自动解锁。
+- 修复中央风险服务 SQLite 连接显式关闭；全量 ResourceWarning 严格模式检查未发现告警。
+
+## V1.21 - Persistent paper accounting ledger
+- Added a durable SQLite paper accounting ledger for cash, FIFO lots, fills, realized P&L and append-only accounting events.
+- Added atomic fill posting, exact Decimal string persistence, fill idempotency/conflict rejection, and A-share T+1 sellability checks.
+- Added dedicated accounting-ledger tests and documented production limitations; no broker integration or live order submission.
+
+## V1.22 - Unified paper fill transaction
+
+- Added a single SQLite transaction coordinator spanning central risk budget, order lifecycle, cash and position accounting.
+- Added immutable unified fill commit records and exactly-once idempotency checks.
+- Added rollback and restart-recovery tests. Paper-only; no broker connectivity or live order submission.
+
+## V1.23 - Unified transaction write boundary
+
+- Closed the independent `commit_fill`, `record_fill`, and `apply_fill` legacy write APIs with fail-closed `PermissionError` responses.
+- Kept `UnifiedFillCoordinator.post_fill` as the supported paper-fill write path across budget, order, cash, and positions.
+- Added regression tests proving legacy calls have no ledger side effects and the coordinator remains functional.
+- Documented remaining SQLite/process-boundary, lifecycle, risk-recalculation, and reconciliation limitations.
+
+## V1.24 - Internal multi-ledger audit and fail-closed account lock
+- Added per-account cross-ledger invariants across orders, fills, budget reservations/hierarchies, accounting fills, cash and lots.
+- Any missing ledger or invariant mismatch records an audit run and locks the account.
+- Unified fill posting now refuses accounts locked by reconciliation/internal audit.
+- Added positive and negative audit tests; no broker connectivity or live order submission.
+
+## V1.25 - Order lifecycle transaction boundary hardening
+- Added atomic paper-order rejection across order state, reservation status, all three hierarchical reserved balances, and append-only order/budget events.
+- Added budget-event recording for cancel confirmation and UNKNOWN reservation freeze.
+- Blocked standalone terminal budget release; terminal release must pass through the lifecycle transaction.
+- Disabled UNKNOWN cancellation recovery based solely on a caller-supplied confirmation identifier; UNKNOWN remains frozen until an evidence-verifying reconciliation coordinator exists.
+- Added regression coverage for atomic rejection and fail-closed UNKNOWN recovery.
+- No broker connectivity, live order submission, production identity verification, or automated account unlock.
+
+## V1.26 - Evidence-bound reconciliation and dual-control unlock
+- Added unlock requests bound to the latest successful reconciliation report-hash set; PASS never unlocks automatically.
+- Added signature-verifier injection and two-distinct-approver workflow; duplicate approvers cannot count twice.
+- Final approval rechecks latest reconciliation status, current report hashes and account lock under one SQLite write transaction before unlocking.
+- Added immutable approval and reconciliation audit-event records, plus regression tests for missing verifier, duplicate approver and stale evidence.
+- HMAC approval verifier is test-only; no production identity provider, broker trust root, live trading or broker connectivity is included.
+
+## V1.27 - Central risk revaluation reference engine
+- Added a Decimal-based fail-closed central revaluation service bound to risk policy ID/version/content hash.
+- Recomputes portfolio stop-risk for BUY and SELL; SELL is limited by explicitly supplied sellable quantity and does not automatically release budget.
+- Includes execution fee/slippage costs, account-equity-based per-trade cap, deterministic digest, and strict invalid-number/stop validation.
+- Added seven focused tests.
+- Important: this is not yet wired into `UnifiedFillCoordinator.post_fill`; caller-supplied fill risk remains an open write-boundary gap. Position/quote authenticity, ETF look-through, industry/theme/correlation and tail-risk integration remain incomplete. Paper/reference only; no broker connectivity or live trading.
+
+## V1.28
+- 将中央风险重估服务接入统一成交写入入口；未配置服务、缺少输入、订单字段不匹配、风险申报与重算不一致、政策版本不匹配均拒绝成交写入。
+- 将风险重估摘要和政策标识绑定到成交幂等载荷与结果。
+- 修复内部账本审计使用 SQLite `SUM(TEXT)` 可能发生浮点精度转换的问题，改用 Decimal 精确求和。
+- 新增强制重估拒绝路径测试；详见 `docs/V1_28_FILL_RISK_REVALUATION_ENFORCEMENT.md`。
+- 该版本仍是纸面参考实现；行情/账户快照未认证，且预留/订单创建阶段尚未强制重估，不构成实盘准入。
+
+## V1.29 - Snapshot-verified atomic risk reservation and paper-order creation
+- Added `RiskControlledOrderCoordinator` as a fail-closed path requiring an injected portfolio snapshot verifier; absence or failed verification blocks order creation.
+- Bound account/source/time/nonce/equity/positions to a canonical SHA-256 snapshot digest; enforced snapshot freshness and per-account nonce replay protection.
+- Recomputed risk centrally and atomically wrote account/asset/strategy reservations, reservation record, paper order, append-only events and immutable evidence in one SQLite transaction.
+- Bound order idempotency digest to snapshot digest, revaluation digest, policy identity/version/hash and order terms; budget failure leaves no order or reservation.
+- Added tests for missing/invalid verifier, stale/tampered snapshot, nonce replay, atomic rollback, idempotency and policy binding.
+- The verifier is an integration contract; the included test verifier is not production authentication. Quote/account data sources, ETF look-through and full portfolio risk controls remain incomplete. SQLite remains a single-host paper reference. Legacy low-level reserve/order APIs remain present and must be closed at the application boundary before production use. No broker connectivity or live order submission.
+
+
+## V1.30 - Legacy order-entry closure and snapshot lifecycle hardening
+- Closed public `RiskBudgetLedger.reserve()`; direct low-level budget reservation now raises `PermissionError` and points to `RiskControlledOrderCoordinator.create_order()`.
+- Closed public `OrderLifecycleLedger.create_paper_order()`; standalone order creation can no longer bypass snapshot verification and central revaluation.
+- Closed the legacy `CentralRiskService.assess_and_reserve()` facade because it accepted caller-declared risk amounts and bypassed the trusted snapshot/revaluation flow. `DecisionPipeline` therefore fails closed when supplied only this legacy result path.
+- Kept low-level uncontrolled fixture helpers private for existing ledger/state-machine unit tests only; they are not application entry points and must never be exposed by a production service/API.
+- Revalidated snapshot source attestation and freshness after acquiring the SQLite write lock; snapshots expiring while waiting for the transaction are rejected before any reservation/order writes.
+- Rejected non-finite snapshot timestamps and non-finite system-clock readings.
+- Added tests for closed public bypasses and in-transaction expiry. Full suite: 393 passed with ResourceWarning promoted to errors; compile and archive checks recorded in `docs/V1_30_TEST_REPORT.md`.
+- Paper/reference only. The test verifier is not production authentication; SQLite is single-host only; no broker connectivity, live order submission, or GitHub push.
+
+## V1.31 - Fill-stage snapshot attestation and replay protection
+- `UnifiedFillCoordinator.post_fill()` now requires a distinct fill-stage account snapshot and injected verifier; missing verifier/snapshot fails closed.
+- Validates snapshot account/source/nonce, finite timestamp, canonical content hash and freshness; repeats freshness and source verification inside the SQLite write transaction.
+- Requires central risk inputs (positions and equity) to exactly match the attested snapshot and snapshot account to match the order account.
+- Adds immutable snapshot evidence and per-account nonce replay protection in the same transaction as fill, budget, order, accounting and unified-commit writes.
+- Binds snapshot digest/nonce to the fill idempotency payload.
+- Full strict suite: 397 passed; compileall passed. Test verifier is not production authentication; snapshot timing semantics, independent broker reconciliation, ETF/industry/theme/correlation/liquidity risks and production HA remain open. No broker connectivity, live order submission or GitHub push.
+
+## V1.32 - Independent account evidence chain and report consistency
+- Added configurable per-report authoritative source policy for ORDERS/FILLS/POSITIONS/CASH.
+- Added report freshness and cross-report timestamp-skew checks, plus strict semantic validation for orders, fills, positions and cash values.
+- Bound dual-control unlock approvals to complete signed evidence envelopes (source, account, report type, as-of, sequence, payload digest and signature), not payload hashes alone.
+- Added regression tests for stale evidence, time skew, invalid numeric payloads, source-policy mismatch and envelope-bound approval digests.
+- Full strict suite: 402 passed; reconciliation suite: 20 passed; compileall passed. HMAC remains test-only; source policy configuration is not itself authentication. No broker connectivity, live order submission or GitHub push.
+
+## V1.33 - Unified bottom-up portfolio risk assessment
+- Added a fail-closed unified portfolio risk report combining ETF look-through, underlying security aggregation, sector/theme concentration, high-correlation connected clusters and liquidity exit-day estimates.
+- Required a complete, fresh pairwise correlation matrix for all current underlying holdings when more than one underlying security is present; stale, insufficient, duplicate, extra or missing pair evidence blocks the report.
+- Required fresh liquidity observations for every underlying security and blocked when estimated liquidation days exceed the configured threshold.
+- Fixed a classification-integrity gap: conflicting sector/theme metadata for the same underlying security across direct holdings and ETF components now blocks the exposure snapshot.
+- Added deterministic evidence digest binding limits, ETF exposure digest, correlation observations and liquidity evidence.
+- Added focused tests for look-through aggregation, concentration breaches, correlation clusters, missing/stale data, liquidity and classification conflicts.
+- This assessment module is not yet mandatory in order reservation/fill transaction paths; PASS is not a trade authorization. Paper/reference only; no broker connectivity, live orders or GitHub push.
+
+## V1.34 - Unified portfolio risk enforced at order reservation
+- Bound ETF look-through, security classification, liquidity and correlation evidence into the canonical signed portfolio snapshot.
+- Required current holdings to reconcile exactly to attested position quantities and marks.
+- Evaluated projected post-order holdings: BUY adds proposed market value; SELL reduces only attested holdings. Projected ETF, sector/theme, correlation-cluster and liquidity checks now gate reservation/order creation.
+- Added an explicit valid zero-invested exposure state for a fully exited portfolio.
+- Rehashed the full snapshot and reran portfolio and central stop-risk calculations after acquiring the SQLite write lock; evidence mutation or calculation drift aborts before writes.
+- Persisted the projected portfolio-risk evidence digest in the immutable order evidence record and request idempotency digest.
+- Added tests for missing evidence, holding reconciliation, concentration breaches, projected BUY breaches, full exit and in-transaction evidence mutation.
+- Paper/reference only. Production source authentication, policy approval integration, broker data, HA/DR, full covariance/tail-risk and realistic market-impact modelling remain unimplemented. No broker connectivity, live orders or GitHub push.
+
+## V1.36 — SQLite 完整性、备份恢复与故障验证
+
+- 新增 SQLite integrity_check / foreign_key_check。
+- 新增 SQLite Online Backup API 在线一致性备份、验证后原子发布。
+- 新增默认拒绝覆盖的恢复流程；显式离线覆盖需调用方授权。
+- 新增 8 线程并发写、事务提交前进程崩溃回滚、损坏数据库拒绝、备份/恢复和覆盖保护测试。
+- 明确单机 SQLite 参考实现不等于 HA、异地灾备或生产级恢复能力。
+
+## V1.39.1 — Final delivery governance baseline
+- Added the frozen final-delivery master plan covering all previously approved scope, the global algorithm research platform, and the global news/policy/event engine.
+- Added a traceable gap register with explicit OPEN/PARTIAL/EXTERNAL/BLOCKED statuses and closure criteria.
+- No broker connectivity, live trading, or production credentials were added.
+
+## V1.40 — Algorithm research governance foundation
+- Added a SQLite-backed research-only candidate registry with immutable experiment, validation, approval, and lifecycle event records.
+- Enforced dataset cutoff timestamps, content hashes, bias-control checklist completeness, and independent human approval (discoverer/validator cannot self-approve).
+- Research release candidates remain explicitly non-executable; no production deployment or broker permission is created.
+- Added six automated tests. This is governance infrastructure, not the complete global research platform.
+
+
+## V1.41 — Global news and policy evidence foundation
+- Added source registry with explicit trust tier and license-policy metadata.
+- Added immutable article metadata ingestion, content-hash story clustering across reposts, publication/retrieval timestamp checks, evidence-linked event records, and point-in-time event queries.
+- Raw article text is not stored; no crawler, paid feed, NLP classifier, truth verifier, or trading signal is implemented.
+- Added eight automated tests.
+
+## 1.53.0
+
+- 新增本地资源成本预算治理：按账户/资源类别/UTC月份硬限额，任务前预留、任务后按实际费用结算、取消释放、幂等及不可变审计。
+- 新增多进程并发预算竞争测试；更新最终交付缺口登记册，G-019调整为PARTIAL，等待供应商计量与告警接入。
+- 将DecisionPipeline的PAPER候选接入独立PAPER准入服务：候选不自动创建订单，显式准入时必须提交可信组合快照并再次通过中央风险/预算校验。
+
+
+## 1.54.0
+
+- 新增独立权威订单终态报告接入合同：必须注入外部来源验证器，校验账户/订单/证券/方向/数量/累计成交量/来源/序号/时间/nonce，并拒绝无签名、过期、乱序及冲突报告。
+- 对权威CANCELLED/REJECTED报告，在单机SQLite `BEGIN IMMEDIATE`事务内原子写入不可变报告证据、更新订单终态、释放未成交预算并记录追加式审计事件。
+- 若券商报告累计成交量高于本地已入账数量，不释放预算、不伪造取消成功，锁定账户并要求先经统一成交报告协调器入账。
+- 报告序号按来源/账户全局单调递增；重复序号、nonce重放、内容冲突触发账户锁定。
+- 新增5项专项测试。该实现仅为单机PAPER参考适配；真实券商来源信任根、UNKNOWN全账户对账恢复、跨进程/多节点生产事务和真实账户验收仍未关闭。
+
+## 1.55.3
+
+- 修复对账PASS门禁：四类外部报告齐全不再足以判定账户对账通过；必须同时提供独立本地持仓与现金账本快照，并且包含positions/cash字段且逐项一致。
+- 缺失本地快照、缺字段或快照类型无效均失败关闭并锁定账户，避免在没有本地现金/持仓账本比对时错误解锁。
+- 新增回归测试，确保完整券商报告但缺少本地快照时不能获得PASS。
+- 该参考实现仍不具备真实券商信任根或生产级持仓现金账本；不得据此宣称UNKNOWN恢复已完成。

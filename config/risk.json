@@ -1,10 +1,27 @@
 {
-  "risk_per_trade": 0.02,
-  "max_single_name": 0.25,
-  "max_total_exposure": 0.50,
-  "max_stop_distance": 0.10,
-  "max_daily_loss": 0.03,
-  "max_drawdown": 0.15,
-  "lot_size": 100,
-  "note": "2%/25%/50%沿用已确认约束；3%单日亏损与15%最大回撤是暂定保守参数，需确认后方可用于实盘策略。"
+  "schema_version": 1,
+  "policy_id": "ASHARE-BASE-RISK",
+  "version": "1.0.0-draft",
+  "status": "draft",
+  "effective_from": null,
+  "approval": {
+    "approved_by": null,
+    "approved_at": null,
+    "approval_reference": null
+  },
+  "parameters": {
+    "risk_per_trade": {"value": 0.02, "approval_status": "approved"},
+    "max_single_name": {"value": 0.25, "approval_status": "approved"},
+    "max_total_exposure": {"value": 0.5, "approval_status": "approved"},
+    "max_stop_distance": {"value": 0.1, "approval_status": "pending"},
+    "max_daily_loss": {"value": 0.03, "approval_status": "unapproved"},
+    "max_drawdown": {"value": 0.15, "approval_status": "unapproved"},
+    "lot_size": {"value": 100, "approval_status": "approved"}
+  },
+  "notes": [
+    "2%单笔风险、25%单股上限、50%总敞口为已确认基础硬约束；策略只能收紧，不能放宽。",
+    "10%最大止损距离尚待正式政策确认。",
+    "3%单日亏损和15%最大回撤为暂定值，未经用户正式批准，不得标记为已批准实盘政策。",
+    "本文件当前为草案，只允许分析/模拟用途。"
+  ]
 }

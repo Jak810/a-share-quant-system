@@ -28,11 +28,14 @@ class TradeObservation:
         if not all(isinstance(x, str) and x.strip() for x in
                    (self.event_id, self.strategy_id, self.regime, self.source_ref)):
             raise ValueError("事件ID、策略、市场状态和来源不能为空")
-        if self.occurred_at.tzinfo is None or self.occurred_at.utcoffset() is None:
-            raise ValueError("成交观察时间必须带时区")
-        if not math.isfinite(self.net_pnl):
-            raise ValueError("净盈亏必须是有限数值")
-        if self.partition not in {"research", "train", "validation", "test"}:
+        if (not isinstance(self.occurred_at, datetime)
+                or self.occurred_at.tzinfo is None or self.occurred_at.utcoffset() is None):
+            raise ValueError("成交观察时间必须为带时区datetime")
+        if (isinstance(self.net_pnl, bool)
+                or not isinstance(self.net_pnl, (int, float))
+                or not math.isfinite(self.net_pnl)):
+            raise ValueError("净盈亏必须是有限数值且不得为bool")
+        if not isinstance(self.partition, str) or self.partition not in {"research", "train", "validation", "test"}:
             raise ValueError("未知样本分区")
 
 
@@ -77,6 +80,14 @@ class StrategyEvidenceStore:
             occurred_at TEXT NOT NULL, net_pnl REAL NOT NULL, source_ref TEXT NOT NULL,
             partition_name TEXT NOT NULL)""")
         self._db.execute("CREATE INDEX IF NOT EXISTS idx_strategy_evidence ON strategy_observations(strategy_id, regime, partition_name, occurred_at)")
+        self._db.executescript("""
+            CREATE TRIGGER IF NOT EXISTS strategy_observations_no_update
+            BEFORE UPDATE ON strategy_observations
+            BEGIN SELECT RAISE(ABORT,'strategy evidence is append-only'); END;
+            CREATE TRIGGER IF NOT EXISTS strategy_observations_no_delete
+            BEFORE DELETE ON strategy_observations
+            BEGIN SELECT RAISE(ABORT,'strategy evidence is append-only'); END;
+        """)
         self._db.commit()
 
     def append(self, item: TradeObservation) -> bool:
@@ -117,8 +128,21 @@ class StrategyEvidenceStore:
 def propose_regime_weight(store: StrategyEvidenceStore, strategy_id: str, regime: str,
                           current_weight: float, min_train: int = 30,
                           min_test: int = 20, max_step: float = 0.05) -> AdaptationProposal:
-    if not 0 <= current_weight <= 1 or not 0 < max_step <= 0.25:
-        raise ValueError("权重或调整步长无效")
+    if (isinstance(current_weight, bool)
+            or not isinstance(current_weight, (int, float))
+            or not math.isfinite(current_weight) or not 0 <= current_weight <= 1):
+        raise ValueError("当前权重必须是[0,1]内的有限数值且不得为bool")
+    if (isinstance(max_step, bool) or not isinstance(max_step, (int, float))
+            or not math.isfinite(max_step) or not 0 < max_step <= 0.25):
+        raise ValueError("调整步长必须是(0,0.25]内的有限数值且不得为bool")
+    for name, value in (("min_train", min_train), ("min_test", min_test)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{name}必须为正整数且不得为bool")
+    if not isinstance(store, StrategyEvidenceStore):
+        raise TypeError("store必须为StrategyEvidenceStore")
+    if (not isinstance(strategy_id, str) or not strategy_id.strip()
+            or not isinstance(regime, str) or not regime.strip()):
+        raise ValueError("策略和市场状态标识必须为非空字符串")
     train = store.performance(strategy_id, regime, "train")
     test = store.performance(strategy_id, regime, "test")
     if train.trades < min_train or test.trades < min_test:

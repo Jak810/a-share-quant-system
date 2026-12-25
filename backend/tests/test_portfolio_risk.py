@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from decimal import Decimal
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qiyun.models import Account, Position, RiskConfig
 from qiyun.portfolio import CorrelationPair
@@ -74,6 +75,41 @@ class PortfolioRiskTests(unittest.TestCase):
         account = Account(1_000_000, 1_000_000, ())
         with self.assertRaises(ValueError):
             assess_portfolio_risk(account, {}, max_sector_exposure=0)
+
+    def test_decimal_thresholds_are_supported(self):
+        account = Account(1_000_000, 1_000_000, ())
+        report = assess_portfolio_risk(
+            account, {}, max_sector_exposure=Decimal("0.3"),
+            high_correlation_threshold=Decimal("0.8"),
+        )
+        self.assertTrue(report.valid)
+
+    def test_invalid_correlation_object_blocks_without_exception(self):
+        account = Account(1_000_000, 1_000_000, ())
+        report = assess_portfolio_risk(account, {}, correlations=[None])
+        self.assertFalse(report.valid)
+        self.assertIn("相关性数据无效", report.blockers)
+
+    def test_aggregate_overflow_blocks_with_finite_report_fields(self):
+        account = Account(1e308, 0, (
+            Position("A", 9_000_000_000_000_000_000, 1, 1e289),
+            Position("B", 9_000_000_000_000_000_000, 1, 1e289),
+        ))
+        report = assess_portfolio_risk(account, {})
+        self.assertFalse(report.valid)
+        self.assertIsNone(report.total_exposure)
+        self.assertTrue(any("计算结果无效" in blocker for blocker in report.blockers))
+
+    def test_concentration_overflow_blocks_without_leaking_exception(self):
+        account = Account(1e-200, 0, (Position("A", 100, 1, 1e100),))
+        report = assess_portfolio_risk(account, {"A": "科技"})
+        self.assertFalse(report.valid)
+        self.assertIsNone(report.concentration_hhi)
+        self.assertTrue(any("集中度计算结果无效" in blocker for blocker in report.blockers))
+
+    def test_large_finite_account_values_are_not_rejected_by_tolerance_overflow(self):
+        report = assess_portfolio_risk(Account(1.7e308, 1.7e308), {})
+        self.assertTrue(report.valid)
 
 
 if __name__ == "__main__":

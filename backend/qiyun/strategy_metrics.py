@@ -2,6 +2,19 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from math import isfinite
+from numbers import Real
+
+
+def _finite_number(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name}必须为有限数值且不得为布尔值")
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError(f"{name}必须为有限数值且不得为布尔值") from None
+    if not isfinite(number):
+        raise ValueError(f"{name}必须为有限数值且不得为布尔值")
+    return number
 
 
 @dataclass(frozen=True)
@@ -15,14 +28,20 @@ class StrategyScorecard:
     max_drawdown: float
 
     def __post_init__(self) -> None:
-        if not self.strategy_id.strip():
-            raise ValueError("strategy_id不能为空")
-        if self.trades < 0 or not 0 <= self.wins <= self.trades:
+        if (not isinstance(self.strategy_id, str) or not self.strategy_id.strip()
+                or self.strategy_id != self.strategy_id.strip() or len(self.strategy_id) > 128
+                or any(ord(char) < 32 or ord(char) == 127 for char in self.strategy_id)):
+            raise ValueError("strategy_id必须为规范的非空字符串")
+        if (isinstance(self.trades, bool) or not isinstance(self.trades, int)
+                or isinstance(self.wins, bool) or not isinstance(self.wins, int)
+                or self.trades < 0 or not 0 <= self.wins <= self.trades):
             raise ValueError("交易数或盈利次数无效")
-        if min(self.gross_profit, self.gross_loss, self.max_drawdown) < 0:
-            raise ValueError("利润、亏损绝对值和回撤不得为负")
-        if not all(isfinite(x) for x in (self.gross_profit, self.gross_loss, self.net_pnl, self.max_drawdown)):
-            raise ValueError("指标必须是有限数值")
+        gross_profit = _finite_number(self.gross_profit, "gross_profit")
+        gross_loss = _finite_number(self.gross_loss, "gross_loss")
+        _finite_number(self.net_pnl, "net_pnl")
+        max_drawdown = _finite_number(self.max_drawdown, "max_drawdown")
+        if min(gross_profit, gross_loss) < 0 or not 0 <= max_drawdown <= 1:
+            raise ValueError("利润和亏损绝对值不得为负，回撤必须在0到1之间")
 
     @property
     def win_rate(self) -> float | None:
@@ -30,9 +49,12 @@ class StrategyScorecard:
 
     @property
     def profit_factor(self) -> float | None:
+        # A zero-loss sample has no finite denominator and is not evidence
+        # for an unbounded profit factor or an automatic research weight increase.
         if self.gross_loss == 0:
-            return None if self.gross_profit == 0 else float("inf")
-        return self.gross_profit / self.gross_loss
+            return None
+        ratio = self.gross_profit / self.gross_loss
+        return ratio if isfinite(ratio) else None
 
 
 @dataclass(frozen=True)
@@ -47,8 +69,15 @@ class WeightProposal:
 def propose_weight(scorecard: StrategyScorecard, current_weight: float,
                    min_trades: int = 30, max_step: float = 0.05) -> WeightProposal:
     """Suggest a bounded research weight change; never mutates production config."""
-    if not 0 <= current_weight <= 1 or not 0 < max_step <= 0.25:
+    if not isinstance(scorecard, StrategyScorecard):
+        raise TypeError("scorecard必须为StrategyScorecard")
+    current = _finite_number(current_weight, "current_weight")
+    step = _finite_number(max_step, "max_step")
+    if not 0 <= current <= 1 or not 0 < step <= 0.25:
         raise ValueError("权重或调整步长无效")
+    if isinstance(min_trades, bool) or not isinstance(min_trades, int) or min_trades < 1:
+        raise ValueError("min_trades必须为正整数")
+    current_weight, max_step = current, step
     if scorecard.trades < min_trades:
         return WeightProposal(scorecard.strategy_id, current_weight, current_weight,
                               f"样本不足：{scorecard.trades}/{min_trades}，不调整")

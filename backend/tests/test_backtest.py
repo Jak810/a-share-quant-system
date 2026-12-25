@@ -1,11 +1,14 @@
 import unittest
+import json
+import tempfile
 import sys
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from qiyun.backtest import (BacktestOrder, EventBacktester, FeeSchedule,
-                            HistoricalBar, chronological_split, walk_forward_splits)
+from qiyun.backtest import (BacktestCorporateAction, BacktestOrder, EventBacktester,
+                            FeeSchedule, FeeScheduleBook, HistoricalBar,
+                            chronological_split, walk_forward_splits)
 from qiyun.ledger import Side
 
 UTC = timezone.utc
@@ -44,6 +47,56 @@ class BacktestTests(unittest.TestCase):
         report = self.engine.run(bars, orders)
         self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 1)
 
+    def test_blocked_sell_retries_until_next_tradable_session(self):
+        # Buy 100 shares, signal a sell, hit a limit-down session, then
+        # recover automatically on the next tradable session without a new signal.
+        bars = [
+            bar(1, 10, 10),
+            bar(2, 10, 10),
+            bar(3, 9, 9, limit_down=True),
+            bar(4, 8.5, 8.5),
+            bar(5, 8, 8),
+        ]
+        orders = [
+            order("b1", Side.BUY, 1),
+            order("s1", Side.SELL, 2),
+        ]
+        report = self.engine.run(bars, orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 1)
+        self.assertEqual(report.trades[0].side, Side.BUY)
+        self.assertEqual(report.trades[1].side, Side.SELL)
+        self.assertEqual(report.trades[1].order_id, "s1")
+        self.assertEqual(report.trades[1].executed_at, dt(4))
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+        self.assertEqual(report.closed_trade_count, 1)
+
+    def test_sell_retries_across_consecutive_limit_down_and_suspension(self):
+        bars = [
+            bar(1), bar(2),
+            bar(3, limit_down=True),
+            bar(4, limit_down=True),
+            bar(5, suspended=True),
+            bar(6, 8, 8),
+        ]
+        orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 2)]
+        report = self.engine.run(bars, orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 2)
+        self.assertEqual(report.rejected_orders["suspended"], 1)
+        self.assertEqual(report.trades[-1].order_id, "s1")
+        self.assertEqual(report.trades[-1].executed_at, dt(6))
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+
+    def test_blocked_sell_remains_explicitly_pending_when_history_ends(self):
+        bars = [bar(1), bar(2), bar(3, limit_down=True)]
+        orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 2)]
+        report = self.engine.run(bars, orders)
+        self.assertEqual(report.rejected_orders["limit_down_sell_blocked"], 1)
+        self.assertEqual(report.rejected_orders["sell_pending_at_end"], 1)
+        self.assertEqual(report.trade_count, 1)
+
     def test_suspension_rejects_fill(self):
         report = self.engine.run([bar(1), bar(2, suspended=True)], [order("b1", Side.BUY, 1)])
         self.assertEqual(report.rejected_orders["suspended"], 1)
@@ -54,6 +107,66 @@ class BacktestTests(unittest.TestCase):
         report = self.engine.run([bar(1), bar(2)], orders)
         self.assertEqual(report.trade_count, 1)
         self.assertEqual(report.rejected_orders["t_plus_one"], 1)
+
+    def test_t_plus_one_sell_retries_on_next_session(self):
+        # Buy and sell are both signalled on day 1. The day-2 sell is blocked
+        # by T+1, retained, and filled on day 3 without another signal.
+        orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 1)]
+        report = self.engine.run([bar(1), bar(2), bar(3)], orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.rejected_orders["t_plus_one"], 1)
+        self.assertEqual(report.trades[-1].order_id, "s1")
+        self.assertEqual(report.trades[-1].executed_at, dt(3))
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+
+    def test_same_session_sell_is_t_plus_one_regardless_of_input_order(self):
+        # A sell listed before the buy must not be dropped as insufficient
+        # holdings; same-session buys are applied first, then T+1 blocks the sell.
+        orders = [order("s1", Side.SELL, 1), order("b1", Side.BUY, 1)]
+        report = self.engine.run([bar(1), bar(2), bar(3)], orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.trades[0].side, Side.BUY)
+        self.assertEqual(report.trades[1].side, Side.SELL)
+        self.assertEqual(report.trades[1].order_id, "s1")
+        self.assertEqual(report.trades[1].executed_at, dt(3))
+        self.assertEqual(report.rejected_orders["t_plus_one"], 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+
+    def test_duplicate_sell_intents_cannot_create_duplicate_exit_fills(self):
+        # Two distinct sell IDs target the same 100-share position. Exactly
+        # one may close it; the other is terminally rejected, never retried.
+        orders = [
+            order("b1", Side.BUY, 1),
+            order("s1", Side.SELL, 2),
+            order("s2", Side.SELL, 2),
+        ]
+        report = self.engine.run([bar(1), bar(2), bar(3), bar(4)], orders)
+        sells = [trade for trade in report.trades if trade.side == Side.SELL]
+        self.assertEqual(len(sells), 1)
+        self.assertEqual(sells[0].order_id, "s1")
+        self.assertEqual(sells[0].quantity, 100)
+        self.assertEqual(report.rejected_orders["insufficient_position"], 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+        self.assertEqual(report.closed_trade_count, 1)
+
+    def test_t_plus_one_waits_until_all_requested_shares_are_sellable(self):
+        # Two 100-share lots are bought on the same session. On the next
+        # session neither is sellable; one session later only the first lot
+        # is sellable; the 200-share exit must wait for both lots.
+        orders = [
+            order("b1", Side.BUY, 1),
+            order("b2", Side.BUY, 2),
+            order("s1", Side.SELL, 2, qty=200),
+        ]
+        report = self.engine.run([bar(1), bar(2), bar(3), bar(4)], orders)
+        self.assertEqual(report.trade_count, 3)
+        self.assertEqual(report.rejected_orders["t_plus_one"], 1)
+        self.assertEqual(report.trades[-1].order_id, "s1")
+        self.assertEqual(report.trades[-1].quantity, 200)
+        self.assertEqual(report.trades[-1].executed_at, dt(4))
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+        self.assertEqual(report.closed_trade_count, 1)
 
     def test_fees_reduce_final_asset(self):
         bars = [bar(1), bar(2, 10, 10), bar(3, 11, 11), bar(4, 11, 11)]
@@ -91,7 +204,7 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual([d for d, _ in report.equity_curve], [dt(1).date(), dt(2).date()])
 
     def test_slippage_is_applied_adversely_and_reported(self):
-        engine = EventBacktester(100000, FeeSchedule(0, 0, slippage_bps=10))
+        engine = EventBacktester(100000, FeeSchedule(0, 0, 0, 0, slippage_bps=10))
         report = engine.run([bar(1), bar(2, 10, 10)], [order("b1", Side.BUY, 1)])
         self.assertAlmostEqual(report.trades[0].price, 10.01)
         self.assertAlmostEqual(report.total_slippage_cost, 1.0)
@@ -99,7 +212,7 @@ class BacktestTests(unittest.TestCase):
 
     def test_invalid_slippage_rejected(self):
         with self.assertRaises(ValueError):
-            FeeSchedule(0, 0, slippage_bps=10000)
+            FeeSchedule(0, 0, 0, 0, slippage_bps=10000)
 
     def test_invalid_prices_and_lot_size_rejected(self):
         with self.assertRaises(ValueError):
@@ -136,5 +249,333 @@ class BacktestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             chronological_split([datetime(2026, 1, i) for i in (1, 2, 3)])
 
-if __name__ == "__main__":
-    unittest.main()
+
+class CorporateActionBacktestTests(unittest.TestCase):
+    def test_bonus_issue_and_cash_dividend_preserve_economic_value(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [
+            bar(1, 10, 10),
+            bar(2, 10, 10),
+            bar(3, 4.75, 4.75),
+            bar(4, 4.75, 4.75),
+        ]
+        orders = [order("buy-1", Side.BUY, 1, qty=1000)]
+        actions = [BacktestCorporateAction(
+            action_id="corp-2026-01", code="600000",
+            effective_date=dt(3).date(), split_numerator=2,
+            split_denominator=1, cash_dividend_per_share=0.5,
+            withholding_rate=0, payable_date=dt(4).date(),
+            source="verified-corporate-action-feed",
+        )]
+        report = engine.run(bars, orders, corporate_actions=actions)
+
+        self.assertEqual(report.trade_count, 1)
+        self.assertAlmostEqual(report.final_asset, 10000)
+        self.assertAlmostEqual(report.equity_curve[1][1], 10000)
+        self.assertAlmostEqual(report.equity_curve[2][1], 10000)
+        self.assertAlmostEqual(report.equity_curve[3][1], 10000)
+
+    def test_dividend_receivable_is_not_spendable_before_payable_date(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.5, 9.5), bar(4, 9.5, 9.5)]
+        actions = [BacktestCorporateAction(
+            action_id="div-1", code="600000",
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=1, cash_dividend_per_share=0.5,
+            withholding_rate=0, payable_date=dt(4).date(),
+            source="verified-corporate-action-feed",
+        )]
+        # A second buy on the ex-date must not spend the unpaid receivable.
+        orders = [
+            order("buy-1", Side.BUY, 1, qty=1000),
+            order("buy-2", Side.BUY, 2, qty=100),
+        ]
+        report = engine.run(bars, orders, corporate_actions=actions)
+        self.assertEqual(report.rejected_orders.get("insufficient_cash"), 1)
+        self.assertEqual(report.trades[0].quantity, 1000)
+
+    def test_new_shares_are_not_entitled_to_pre_ex_date_dividend(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(20000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.5, 9.5), bar(4, 9.5, 9.5)]
+        actions = [BacktestCorporateAction(
+            action_id="div-2", code="600000",
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=1, cash_dividend_per_share=0.5,
+            withholding_rate=0, payable_date=dt(4).date(),
+            source="verified-corporate-action-feed",
+        )]
+        orders = [
+            order("buy-before", Side.BUY, 1, qty=1000),
+            order("buy-ex-date", Side.BUY, 2, qty=100),
+        ]
+        report = engine.run(bars, orders, corporate_actions=actions)
+        # Only the 1,000 shares held before the ex-date receive the dividend.
+        self.assertAlmostEqual(report.final_asset, 20000)
+        self.assertEqual(report.trade_count, 2)
+
+    def test_fractional_post_action_lot_is_rejected(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(2000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3)]
+        actions = [BacktestCorporateAction(
+            action_id="fractional", code="600000",
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=3, cash_dividend_per_share=0,
+            withholding_rate=0, payable_date=dt(3).date(),
+            source="verified-corporate-action-feed",
+        )]
+        orders = [order("buy-101", Side.BUY, 1, qty=100)]
+        with self.assertRaisesRegex(ValueError, "fractional"):
+            engine.run(bars, orders, corporate_actions=actions)
+
+    def test_duplicate_or_missing_effective_session_corporate_action_rejected(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        action = BacktestCorporateAction(
+            action_id="duplicate", code="600000",
+            effective_date=dt(3).date(), split_numerator=1,
+            split_denominator=1, cash_dividend_per_share=0,
+            withholding_rate=0, payable_date=dt(3).date(),
+            source="verified-corporate-action-feed",
+        )
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            engine.run([bar(1), bar(2), bar(3)], [], corporate_actions=[action, action])
+        with self.assertRaisesRegex(ValueError, "effective date"):
+            engine.run([bar(1), bar(2)], [], corporate_actions=[action])
+
+
+    def test_pending_sell_quantity_is_rescaled_on_ex_date(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(1000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 5, 5), bar(4, 5, 5)]
+        orders = [
+            order("buy-before", Side.BUY, 1, qty=100),
+            order("sell-pending", Side.SELL, 2, qty=100),
+        ]
+        action = BacktestCorporateAction(
+            "split-pending-sell", "600000", dt(3).date(), 2, 1,
+            0, 0, dt(3).date(), "verified-source",
+        )
+        report = engine.run(bars, orders, corporate_actions=(action,))
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.trades[-1].order_id, "sell-pending")
+        self.assertEqual(report.trades[-1].quantity, 200)
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.final_asset, 1000)
+
+    def test_pending_buy_quantity_is_rescaled_on_ex_date(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(1000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 5, 5), bar(4, 5, 5)]
+        orders = [order("buy-pending", Side.BUY, 2, qty=100)]
+        action = BacktestCorporateAction(
+            "split-pending-buy", "600000", dt(3).date(), 2, 1,
+            0, 0, dt(3).date(), "verified-source",
+        )
+        report = engine.run(bars, orders, corporate_actions=(action,))
+        self.assertEqual(report.trade_count, 1)
+        self.assertEqual(report.trades[0].order_id, "buy-pending")
+        self.assertEqual(report.trades[0].quantity, 200)
+        self.assertAlmostEqual(report.final_asset, 1000)
+
+    def test_sell_after_split_closes_adjusted_lot_and_reports_trade(self):
+        from qiyun.backtest import BacktestCorporateAction
+
+        engine = EventBacktester(1000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 5, 5), bar(4, 5, 5)]
+        orders = [
+            order("buy-before-split", Side.BUY, 1, qty=100),
+            order("sell-after-split", Side.SELL, 3, qty=200),
+        ]
+        actions = [BacktestCorporateAction(
+            action_id="split-sell", code="600000",
+            effective_date=dt(3).date(), split_numerator=2,
+            split_denominator=1, cash_dividend_per_share=0,
+            withholding_rate=0, payable_date=dt(3).date(),
+            source="verified-corporate-action-feed",
+        )]
+        report = engine.run(bars, orders, corporate_actions=actions)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.final_asset, 1000)
+
+    def test_dividend_entitlement_is_realized_when_sold_before_payable_date(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.6, 9.6)]
+        action = BacktestCorporateAction(
+            "div-before-payable", "600000", dt(3).date(), 1, 1,
+            0.5, 0.0, date(2026, 1, 10), "verified-source",
+        )
+        orders = [
+            order("buy-entitled", Side.BUY, 1, qty=100),
+            order("sell-entitled", Side.SELL, 2, qty=100),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.realized_pnl, 10.0)
+        self.assertEqual(report.win_rate, 1.0)
+        self.assertEqual(report.profit_factor, float("inf"))
+        # The receivable remains an asset at the end even though it is unpaid.
+        self.assertAlmostEqual(report.final_asset, 10010.0)
+
+    def test_dividend_is_allocated_across_partial_exit_tranches_once(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.6, 9.6)]
+        action = BacktestCorporateAction(
+            "div-partial-exits", "600000", dt(3).date(), 1, 1,
+            0.5, 0.0, dt(4).date(), "verified-source",
+        )
+        orders = [
+            order("buy-200", Side.BUY, 1, qty=200),
+            order("sell-first-100", Side.SELL, 2, qty=100),
+            order("sell-second-100", Side.SELL, 3, qty=100),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 2)
+        self.assertAlmostEqual(report.realized_pnl, 20.0)
+        self.assertEqual(report.win_rate, 1.0)
+        self.assertEqual(report.profit_factor, float("inf"))
+        self.assertAlmostEqual(report.final_asset, 10020.0)
+
+    def test_dividend_entitlement_survives_bonus_share_adjustment(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 4.75, 4.75), bar(4, 4.8, 4.8)]
+        action = BacktestCorporateAction(
+            "dividend-plus-split", "600000", dt(3).date(), 2, 1,
+            0.5, 0.0, date(2026, 1, 10), "verified-source",
+        )
+        orders = [
+            order("buy-before-actions", Side.BUY, 1, qty=1000),
+            order("sell-after-actions", Side.SELL, 3, qty=2000),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.realized_pnl, 100.0)
+        self.assertEqual(report.win_rate, 1.0)
+        self.assertEqual(report.profit_factor, float("inf"))
+        self.assertAlmostEqual(report.final_asset, 10100.0)
+
+    def test_buy_on_ex_date_receives_no_dividend_entitlement(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.2, 9.2)]
+        action = BacktestCorporateAction(
+            "div-no-ex-date-buyer", "600000", dt(3).date(), 1, 1,
+            0.5, 0.0, dt(4).date(), "verified-source",
+        )
+        orders = [
+            order("buy-on-ex-date", Side.BUY, 2, qty=100),
+            order("sell-after-ex-date", Side.SELL, 3, qty=100),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.realized_pnl, -40.0)
+        self.assertEqual(report.win_rate, 0.0)
+        self.assertEqual(report.profit_factor, 0.0)
+
+class EffectiveDatedFeeScheduleTests(unittest.TestCase):
+    def _load(self, schedules):
+        from qiyun.backtest import FeeScheduleBook
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": schedules}), encoding="utf-8")
+            return FeeScheduleBook.from_json(path)
+
+    @staticmethod
+    def _entry(start, end, *, tax="0", transfer="0", commission="0"):
+        return {
+            "effective_from": start,
+            "effective_to": end,
+            "commission_rate": commission,
+            "minimum_commission_cny": "0",
+            "stamp_duty_sell_rate": tax,
+            "transfer_fee_rate": transfer,
+            "slippage_bps": "0",
+        }
+
+    def test_selects_fee_schedule_by_execution_date(self):
+        book = self._load([
+            self._entry("2026-01-01", "2026-01-02", tax="0.0005"),
+            self._entry("2026-01-03", None, tax="0.001"),
+        ])
+        self.assertEqual(book.for_date(dt(2).date()).sell_tax_rate, 0.0005)
+        self.assertEqual(book.for_date(dt(3).date()).sell_tax_rate, 0.001)
+
+    def test_missing_tax_or_transfer_rate_is_rejected(self):
+        entry = self._entry("2026-01-01", None)
+        del entry["stamp_duty_sell_rate"]
+        with self.assertRaisesRegex(ValueError, "stamp_duty_sell_rate"):
+            self._load([entry])
+
+        entry = self._entry("2026-01-01", None)
+        del entry["transfer_fee_rate"]
+        with self.assertRaisesRegex(ValueError, "transfer_fee_rate"):
+            self._load([entry])
+
+    def test_uncovered_date_and_overlapping_periods_fail_closed(self):
+        book = self._load([self._entry("2026-01-02", None)])
+        with self.assertRaisesRegex(ValueError, "没有生效费率"):
+            book.for_date(dt(1).date())
+
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            self._load([
+                self._entry("2026-01-01", "2026-01-03"),
+                self._entry("2026-01-03", None),
+            ])
+
+    def test_backtest_uses_fee_schedule_effective_on_each_fill_date(self):
+        book = self._load([
+            self._entry("2026-01-01", "2026-01-02"),
+            self._entry("2026-01-03", None, tax="0.001"),
+        ])
+        engine = EventBacktester(2000, book)
+        bars = [bar(1), bar(2), bar(3)]
+        orders = [
+            order("buy", Side.BUY, 1, qty=100),
+            order("sell", Side.SELL, 2, qty=100),
+        ]
+        report = engine.run(bars, orders)
+        self.assertAlmostEqual(report.total_fees, 1.0)
+
+    def test_backtest_rejects_uncovered_execution_dates_before_running(self):
+        book = self._load([self._entry("2026-01-02", None)])
+        engine = EventBacktester(2000, book)
+        with self.assertRaisesRegex(ValueError, "没有生效费率"):
+            engine.run([bar(1), bar(2)], [order("buy", Side.BUY, 1, qty=100)])
+
+
+    def test_fee_schedule_book_validates_complete_session_coverage(self):
+        book = self._load([
+            self._entry("2026-01-01", "2026-01-02"),
+            self._entry("2026-01-03", None),
+        ])
+        book.validate_dates([dt(1).date(), dt(2).date(), dt(3).date()])
+        with self.assertRaisesRegex(ValueError, "没有生效费率"):
+            book.validate_dates([dt(1).date(), date(2025, 12, 31)])
+
+    def test_fee_schedule_cannot_omit_tax_or_transfer_rates(self):
+        from qiyun.backtest import FeeSchedule
+
+        with self.assertRaises(TypeError):
+            FeeSchedule(0.0003, 5)
+
+    def test_boolean_fee_values_are_not_accepted_from_config(self):
+        entry = self._entry("2026-01-01", None)
+        entry["stamp_duty_sell_rate"] = True
+        with self.assertRaisesRegex(ValueError, "费用配置数值无效"):
+            self._load([entry])
+

@@ -22,14 +22,25 @@ class BarRequest:
     adjustment_basis: str = "raw"
 
     def __post_init__(self) -> None:
-        if not self.codes or any(not c.strip() for c in self.codes):
-            raise ValueError("证券代码列表不能为空")
+        import re
+        if (not isinstance(self.codes, tuple) or not self.codes
+                or any(not isinstance(code, str) or not code
+                       or code != code.strip() or len(code) > 32
+                       or re.fullmatch(r"[A-Za-z0-9._-]+", code) is None
+                       for code in self.codes)):
+            raise ValueError("证券代码列表必须为规范化非空标识元组")
         if len(set(self.codes)) != len(self.codes):
             raise ValueError("证券代码列表不能重复")
+        if type(self.start) is not date or type(self.end) is not date:
+            raise ValueError("行情请求起止日期必须为date，不得传入datetime")
         if self.end < self.start:
             raise ValueError("结束日期不能早于开始日期")
         if self.adjustment_basis not in {"raw", "forward", "backward"}:
             raise ValueError("复权口径仅允许raw/forward/backward")
+
+
+class ProviderTransportError(RuntimeError):
+    """Explicit provider transport failure eligible for ordered failover."""
 
 
 class MarketDataProvider(Protocol):
@@ -106,12 +117,21 @@ class SQLiteMarketStore:
 
     def write_calendar(self, exchange: str, dates: Iterable[tuple[date, bool]],
                        source: str, batch_sha256: str) -> int:
-        if exchange not in {"SSE", "SZSE", "BSE"} or not source.strip() or len(batch_sha256) != 64:
+        import re
+        if (exchange not in {"SSE", "SZSE", "BSE"}
+                or not isinstance(source, str) or not source
+                or source != source.strip() or len(source) > 128
+                or any(ord(char) < 32 or ord(char) == 127 for char in source)
+                or not isinstance(batch_sha256, str)
+                or re.fullmatch(r"[0-9a-f]{64}", batch_sha256) is None):
             raise ValueError("交易日历交易所、来源或批次哈希无效")
         rows = list(dates)
         if not rows:
             raise ValueError("交易日历记录不能为空")
-        if len({d for d, _ in rows}) != len(rows):
+        if any(not isinstance(row, tuple) or len(row) != 2 or type(row[0]) is not date
+               for row in rows):
+            raise ValueError("交易日历日期必须为date且每行包含开市状态")
+        if len({day for day, _ in rows}) != len(rows):
             raise ValueError("交易日历日期不能重复")
         inserted = 0
         with self._connect() as con:
@@ -133,8 +153,15 @@ class SQLiteMarketStore:
 
     def load_bars(self, codes: Sequence[str], start: date, end: date,
                   source: str | None = None, adjustment_basis: str = "raw") -> tuple[OHLCVBar, ...]:
-        if not codes or end < start:
-            raise ValueError("证券列表不能为空且日期范围必须有效")
+        if isinstance(codes, (str, bytes)):
+            raise ValueError("codes必须为证券代码序列，不得为字符串")
+        request = BarRequest(tuple(codes), start, end, adjustment_basis)
+        if source is not None and (
+                not isinstance(source, str) or not source or source != source.strip()
+                or len(source) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in source)):
+            raise ValueError("source必须为规范化来源标识")
+        codes = request.codes
+        start, end, adjustment_basis = request.start, request.end, request.adjustment_basis
         placeholders = ",".join("?" for _ in codes)
         sql = ("SELECT code,timestamp,open,high,low,close,volume,amount,source,adjustment_basis,"
                "suspended,limit_up,limit_down FROM market_bars WHERE code IN (" + placeholders + ") "
@@ -152,9 +179,50 @@ class SQLiteMarketStore:
                 if key in seen:
                     raise ValueError("同一证券时间存在多个数据来源，请明确指定source")
                 seen.add(key)
-        return tuple(OHLCVBar(row[0], datetime.fromisoformat(row[1]), *row[2:]) for row in rows)
+        bars = []
+        for row in rows:
+            flags = row[10:13]
+            if any(type(flag) is not int or flag not in (0, 1) for flag in flags):
+                raise ValueError("本地行情库包含无效停牌/涨跌停标志")
+            bars.append(OHLCVBar(
+                row[0], datetime.fromisoformat(row[1]), *row[2:10],
+                bool(row[10]), bool(row[11]), bool(row[12]),
+            ))
+        return tuple(bars)
+
+    def audit_dataset(
+        self, codes: Sequence[str], start: date, end: date, *,
+        source: str, adjustment_basis: str,
+        expected_observations,
+        source_lineage_verified: bool,
+        corporate_actions_point_in_time: bool,
+        trading_calendar_verified: bool,
+        future_available_at_count: int,
+    ):
+        """Audit a selected store snapshot against an explicit expected panel.
+
+        The expected panel must come from verified exchange sessions and
+        point-in-time security lifecycles. External attestations are mandatory
+        inputs; the store does not manufacture them.
+        """
+        from .data_quality import audit_market_bars
+        bars = self.load_bars(codes, start, end, source=source,
+                              adjustment_basis=adjustment_basis)
+        if not bars:
+            raise ValueError("指定范围内没有行情数据")
+        return audit_market_bars(
+            bars, expected_observations=expected_observations,
+            source_lineage_verified=source_lineage_verified,
+            corporate_actions_point_in_time=corporate_actions_point_in_time,
+            trading_calendar_verified=trading_calendar_verified,
+            future_available_at_count=future_available_at_count,
+        )
 
     def is_open_day(self, exchange: str, day: date, source: str) -> bool | None:
+        if (exchange not in {"SSE", "SZSE", "BSE"} or type(day) is not date
+                or not isinstance(source, str) or not source or source != source.strip()
+                or len(source) > 128 or any(ord(char) < 32 or ord(char) == 127 for char in source)):
+            raise ValueError("交易日历查询参数无效")
         with self._connect() as con:
             row = con.execute("SELECT is_open FROM trading_calendar WHERE exchange=? AND trade_date=? AND source=?",
                               (exchange, day.isoformat(), source)).fetchone()
@@ -163,20 +231,39 @@ class SQLiteMarketStore:
 
 def sync_provider(provider: MarketDataProvider, request: BarRequest,
                   store: SQLiteMarketStore) -> SyncReport:
-    if not provider.provider_id.strip():
-        raise ValueError("供应商标识不能为空")
+    if not isinstance(request, BarRequest) or not isinstance(store, SQLiteMarketStore):
+        raise TypeError("sync_provider必须接收BarRequest和SQLiteMarketStore")
+    if not callable(getattr(provider, "fetch_bars", None)):
+        raise TypeError("行情供应商必须提供可调用fetch_bars")
+    provider_id = getattr(provider, "provider_id", None)
+    if (not isinstance(provider_id, str) or not provider_id
+            or provider_id != provider_id.strip() or len(provider_id) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in provider_id)):
+        raise ValueError("供应商标识必须为规范化非空字符串")
     bars = tuple(provider.fetch_bars(request))
     if not bars:
         raise ValueError("供应商未返回行情数据")
-    if any(b.source != provider.provider_id for b in bars):
+    if any(not isinstance(bar, OHLCVBar) for bar in bars):
+        raise TypeError("供应商必须返回OHLCVBar序列")
+    keys = [(bar.code, bar.timestamp) for bar in bars]
+    if len(set(keys)) != len(keys):
+        raise ValueError("供应商返回重复证券与时间记录")
+    if any(bar.source != provider_id for bar in bars):
         raise ValueError("行情来源与供应商标识不一致")
-    if any(b.code not in request.codes or not (request.start <= b.timestamp.date() <= request.end)
-           or b.adjustment_basis != request.adjustment_basis for b in bars):
+    if any(bar.code not in request.codes
+           or not (request.start <= bar.timestamp.date() <= request.end)
+           or bar.adjustment_basis != request.adjustment_basis for bar in bars):
         raise ValueError("供应商返回了请求范围之外或复权口径不符的数据")
+    received_codes = {bar.code for bar in bars}
+    missing_codes = tuple(sorted(set(request.codes) - received_codes))
+    if missing_codes:
+        raise ValueError("供应商未覆盖全部请求证券:" + ",".join(missing_codes))
     import hashlib
-    canonical = "\n".join("|".join(map(str, store._bar_values(b, "")[:-1])) for b in sorted(bars, key=lambda x:(x.timestamp,x.code)))
+    ordered = tuple(sorted(bars, key=lambda bar: (bar.timestamp, bar.code)))
+    canonical = "\n".join(
+        "|".join(map(str, store._bar_values(bar, "")[:-1])) for bar in ordered
+    )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    batch = DataBatch(tuple(sorted(bars,key=lambda x:(x.timestamp,x.code))), provider.provider_id,
-                      digest, len(bars), request.adjustment_basis)
+    batch = DataBatch(ordered, provider_id, digest, len(ordered), request.adjustment_basis)
     inserted, unchanged = store.write_batch(batch)
-    return SyncReport(provider.provider_id, len(request.codes), len(bars), inserted, unchanged, digest)
+    return SyncReport(provider_id, len(request.codes), len(ordered), inserted, unchanged, digest)

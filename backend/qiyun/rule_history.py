@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -93,10 +94,16 @@ class HistoricalRuleStore:
                 value_json TEXT NOT NULL, source TEXT NOT NULL, batch_sha256 TEXT NOT NULL)""")
             con.execute("CREATE INDEX IF NOT EXISTS idx_rule_lookup ON historical_rules(rule_type,scope_type,scope_key,source,effective_from,effective_to)")
 
+    @contextmanager
     def _connect(self):
+        """Yield a transaction-scoped connection and always close it."""
         con = sqlite3.connect(self.path)
-        con.execute("PRAGMA foreign_keys=ON")
-        return con
+        try:
+            con.execute("PRAGMA foreign_keys=ON")
+            with con:
+                yield con
+        finally:
+            con.close()
 
     @staticmethod
     def _overlap(a_from: date, a_to: date | None, b_from: date, b_to: date | None) -> bool:

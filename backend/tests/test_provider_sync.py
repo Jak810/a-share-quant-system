@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from qiyun.data_ingest import OHLCVBar
-from qiyun.market_store import BarRequest, SQLiteMarketStore
+from qiyun.market_store import BarRequest, ProviderTransportError, SQLiteMarketStore
 from qiyun.provider_sync import sync_with_failover
 
 TZ = timezone(timedelta(hours=8))
@@ -66,5 +66,40 @@ class ProviderFailoverTests(unittest.TestCase):
     def test_empty_provider_list_rejected(self):
         with self.assertRaisesRegex(ValueError, "至少需要"):
             sync_with_failover([], self.request, self.store)
+
+    def test_transport_error_details_are_redacted(self):
+        with self.assertRaises(RuntimeError) as caught:
+            sync_with_failover(
+                [Provider("primary", error=ProviderTransportError("api_token=secret-value"))],
+                self.request, self.store,
+            )
+        self.assertNotIn("secret-value", str(caught.exception))
+        self.assertIn("ProviderTransportError", str(caught.exception))
+
+    def test_data_contract_exceptions_do_not_trigger_provider_failover(self):
+        with self.assertRaisesRegex(ValueError,"malformed vendor payload"):
+            sync_with_failover(
+                [Provider("primary",error=ValueError("malformed vendor payload")),
+                 Provider("backup",[bar("backup")])],
+                self.request,self.store,
+            )
+        self.assertEqual(self.store.load_bars(["000001.SZ"],date(2026,1,1),date(2026,1,31)),())
+
+    def test_explicit_transport_error_triggers_provider_failover(self):
+        result=sync_with_failover(
+            [Provider("primary",error=ProviderTransportError("temporary outage")),
+             Provider("backup",[bar("backup")])],
+            self.request,self.store,
+        )
+        self.assertTrue(result.used_fallback)
+        self.assertEqual([attempt.status for attempt in result.attempts],["fetch_failed","success"])
+
+    def test_partial_provider_contract_error_does_not_fallback(self):
+        partial = Provider("primary", [bar()])
+        backup = Provider("backup", [bar("backup")])
+        request = BarRequest(("000001.SZ","000002.SZ"),date(2026,1,1),date(2026,1,31))
+        with self.assertRaisesRegex(ValueError,"未覆盖全部请求证券"):
+            sync_with_failover([partial,backup],request,self.store)
+        self.assertEqual(self.store.load_bars(["000001.SZ","000002.SZ"],date(2026,1,1),date(2026,1,31)),())
 
 if __name__ == "__main__": unittest.main()
