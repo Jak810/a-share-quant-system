@@ -412,6 +412,80 @@ class CorporateActionBacktestTests(unittest.TestCase):
         self.assertEqual(report.closed_trade_count, 1)
         self.assertAlmostEqual(report.final_asset, 1000)
 
+    def test_dividend_entitlement_is_realized_when_sold_before_payable_date(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.6, 9.6)]
+        action = BacktestCorporateAction(
+            "div-before-payable", "600000", dt(3).date(), 1, 1,
+            0.5, 0.0, date(2026, 1, 10), "verified-source",
+        )
+        orders = [
+            order("buy-entitled", Side.BUY, 1, qty=100),
+            order("sell-entitled", Side.SELL, 2, qty=100),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.realized_pnl, 10.0)
+        self.assertEqual(report.win_rate, 1.0)
+        self.assertEqual(report.profit_factor, float("inf"))
+        # The receivable remains an asset at the end even though it is unpaid.
+        self.assertAlmostEqual(report.final_asset, 10010.0)
+
+    def test_dividend_is_allocated_across_partial_exit_tranches_once(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.6, 9.6)]
+        action = BacktestCorporateAction(
+            "div-partial-exits", "600000", dt(3).date(), 1, 1,
+            0.5, 0.0, dt(4).date(), "verified-source",
+        )
+        orders = [
+            order("buy-200", Side.BUY, 1, qty=200),
+            order("sell-first-100", Side.SELL, 2, qty=100),
+            order("sell-second-100", Side.SELL, 3, qty=100),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 2)
+        self.assertAlmostEqual(report.realized_pnl, 20.0)
+        self.assertEqual(report.win_rate, 1.0)
+        self.assertEqual(report.profit_factor, float("inf"))
+        self.assertAlmostEqual(report.final_asset, 10020.0)
+
+    def test_dividend_entitlement_survives_bonus_share_adjustment(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1, 10, 10), bar(2, 10, 10),
+                bar(3, 4.75, 4.75), bar(4, 4.8, 4.8)]
+        action = BacktestCorporateAction(
+            "dividend-plus-split", "600000", dt(3).date(), 2, 1,
+            0.5, 0.0, date(2026, 1, 10), "verified-source",
+        )
+        orders = [
+            order("buy-before-actions", Side.BUY, 1, qty=1000),
+            order("sell-after-actions", Side.SELL, 3, qty=2000),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.realized_pnl, 100.0)
+        self.assertEqual(report.win_rate, 1.0)
+        self.assertEqual(report.profit_factor, float("inf"))
+        self.assertAlmostEqual(report.final_asset, 10100.0)
+
+    def test_buy_on_ex_date_receives_no_dividend_entitlement(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.2, 9.2)]
+        action = BacktestCorporateAction(
+            "div-no-ex-date-buyer", "600000", dt(3).date(), 1, 1,
+            0.5, 0.0, dt(4).date(), "verified-source",
+        )
+        orders = [
+            order("buy-on-ex-date", Side.BUY, 2, qty=100),
+            order("sell-after-ex-date", Side.SELL, 3, qty=100),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.realized_pnl, -40.0)
+        self.assertEqual(report.win_rate, 0.0)
+        self.assertEqual(report.profit_factor, 0.0)
+
 class EffectiveDatedFeeScheduleTests(unittest.TestCase):
     def _load(self, schedules):
         from qiyun.backtest import FeeScheduleBook
