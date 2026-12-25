@@ -6,12 +6,15 @@ does not pretend to be a multi-security portfolio allocator.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from math import isfinite
 from typing import Callable, Sequence
 
-from .backtest import BacktestOrder, EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import (
+    BacktestCorporateAction, BacktestOrder, EventBacktester,
+    FeeSchedule, FeeScheduleBook, HistoricalBar,
+)
 from .ledger import Side
 from .models import MAX_ORDER_SHARES, RiskConfig
 from .signals import (
@@ -53,12 +56,72 @@ def _metrics(start: date, end: date, report) -> StrategyPeriodMetrics:
     )
 
 
+def _adjusted_signal_bars(
+    bars: Sequence[HistoricalBar],
+    corporate_actions: Sequence[BacktestCorporateAction],
+) -> tuple[HistoricalBar, ...]:
+    """Put each security's historical prices on its common ex-action basis.
+
+    Signal families use relative price relationships. Future action factors
+    are applied uniformly to that security's pre-ex-date observations, while
+    execution always uses untouched raw bars.
+    """
+    if any(not isinstance(action, BacktestCorporateAction) for action in corporate_actions):
+        raise TypeError("corporate_actions必须为BacktestCorporateAction序列")
+    if not corporate_actions:
+        return tuple(bars)
+    grouped: dict[str, list[HistoricalBar]] = {}
+    for bar in bars:
+        grouped.setdefault(bar.code, []).append(bar)
+    action_ids = [action.action_id for action in corporate_actions]
+    action_keys = [(action.code, action.effective_date) for action in corporate_actions]
+    if len(set(action_ids)) != len(action_ids):
+        raise ValueError("重复公司行为action_id")
+    if len(set(action_keys)) != len(action_keys):
+        raise ValueError("同一证券同一除权日存在重复公司行为")
+
+    factors_by_code: dict[str, list[tuple[date, float]]] = {
+        code: [] for code in grouped
+    }
+    for action in corporate_actions:
+        if action.code not in grouped:
+            raise ValueError("公司行为证券与基准行情不一致")
+        ordered_code = sorted(grouped[action.code], key=lambda bar: bar.timestamp)
+        indices = [
+            index for index, bar in enumerate(ordered_code)
+            if bar.timestamp.date() == action.effective_date
+        ]
+        if len(indices) != 1 or indices[0] == 0:
+            raise ValueError("公司行为除权日必须有唯一行情且存在前收盘")
+        previous_close = ordered_code[indices[0] - 1].close
+        if action.cash_dividend_per_share >= previous_close:
+            raise ValueError("现金分红不得达到或超过除权日前收盘价")
+        factor = (
+            action.split_denominator / action.split_numerator
+            * (previous_close - action.cash_dividend_per_share) / previous_close
+        )
+        if not isfinite(factor) or factor <= 0:
+            raise ValueError("公司行为信号价格调整因子无效")
+        factors_by_code[action.code].append((action.effective_date, factor))
+
+    adjusted: list[HistoricalBar] = []
+    for bar in sorted(bars, key=lambda item: (item.timestamp, item.code)):
+        factor = 1.0
+        for effective_date, action_factor in factors_by_code[bar.code]:
+            if bar.timestamp.date() < effective_date:
+                factor *= action_factor
+        if not isfinite(factor) or factor <= 0:
+            raise ValueError("累计公司行为信号价格调整因子无效")
+        adjusted.append(replace(bar, open=bar.open * factor, close=bar.close * factor))
+    return tuple(adjusted)
+
+
 def _risk_size_orders(
     orders,
     bars: Sequence[HistoricalBar],
     *,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     stop_distance_pct: float,
     risk_config: RiskConfig,
 ) -> tuple[BacktestOrder, ...]:
@@ -74,8 +137,16 @@ def _risk_size_orders(
             signal_bar = bars_by_signal.get((order.code, order.signal_at))
             if signal_bar is None:
                 raise ValueError("买入信号缺少对应的已完成K线")
+            next_sessions = [
+                bar for bar in bars
+                if bar.code == order.code and bar.timestamp.date() > order.signal_at.date()
+            ]
+            fee_date = (min(next_sessions, key=lambda bar: bar.timestamp).timestamp.date()
+                        if next_sessions else signal_bar.timestamp.date())
+            fee_schedule = (fees.for_date(fee_date)
+                            if isinstance(fees, FeeScheduleBook) else fees)
             reference_price = signal_bar.close
-            slippage = fees.slippage_bps / 10000
+            slippage = fee_schedule.slippage_bps / 10000
             estimated_fill = reference_price * (1 + slippage)
             per_share_risk = estimated_fill * stop_distance_pct
             risk_budget = initial_cash * risk_config.risk_per_trade
@@ -99,7 +170,7 @@ def _risk_size_orders(
             while low < high:
                 middle = (low + high + 1) // 2
                 shares = middle * risk_config.lot_size
-                fee = fees.calculate(Side.BUY, shares, estimated_fill)
+                fee = fee_schedule.calculate(Side.BUY, shares, estimated_fill)
                 total_cost = shares * estimated_fill + fee
                 if isfinite(total_cost) and total_cost <= initial_cash:
                     low = middle
@@ -185,7 +256,7 @@ def run_baseline_strategy_comparison(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     stop_distance_pct: float,
     risk_config: RiskConfig | None = None,
     sma_fast: int = 5,
@@ -196,6 +267,7 @@ def run_baseline_strategy_comparison(
     mean_reversion_exit_z: float = 0.0,
     breakout_entry_lookback: int = 20,
     breakout_exit_lookback: int = 10,
+    corporate_actions: Sequence[BacktestCorporateAction] = (),
 ) -> tuple[StrategyComparison, ...]:
     """Compare four long-only baselines using explicit stop-distance risk sizing.
 
@@ -226,8 +298,12 @@ def run_baseline_strategy_comparison(
         raise ValueError("initial_cash必须为有限正数")
     if not isfinite(initial_cash) or initial_cash <= 0:
         raise ValueError("initial_cash必须为有限正数")
-    if not isinstance(fees, FeeSchedule):
-        raise TypeError("fees必须为FeeSchedule")
+    if not isinstance(fees, (FeeSchedule, FeeScheduleBook)):
+        raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
+    if (not isinstance(corporate_actions, Sequence)
+            or isinstance(corporate_actions, (str, bytes))
+            or any(not isinstance(item, BacktestCorporateAction) for item in corporate_actions)):
+        raise TypeError("corporate_actions必须为BacktestCorporateAction序列")
     if (isinstance(stop_distance_pct, bool)
             or not isinstance(stop_distance_pct, (int, float))
             or not isfinite(stop_distance_pct) or not 0 < stop_distance_pct < 1):
@@ -250,17 +326,18 @@ def run_baseline_strategy_comparison(
     if not first_date < train_end < validation_end < test_end <= last_date:
         raise ValueError("行情必须覆盖训练、验证和测试区间边界")
 
+    signal_bars = _adjusted_signal_bars(bars, corporate_actions)
     strategies: tuple[tuple[str, Callable[[], tuple]], ...] = (
         ("sma_crossover", lambda: sma_crossover_orders(
-            bars, fast_window=sma_fast, slow_window=sma_slow, quantity=risk_config.lot_size)),
+            signal_bars, fast_window=sma_fast, slow_window=sma_slow, quantity=risk_config.lot_size)),
         ("time_series_momentum", lambda: time_series_momentum_orders(
-            bars, lookback=momentum_lookback, quantity=risk_config.lot_size)),
+            signal_bars, lookback=momentum_lookback, quantity=risk_config.lot_size)),
         ("mean_reversion", lambda: mean_reversion_orders(
-            bars, lookback=mean_reversion_lookback,
+            signal_bars, lookback=mean_reversion_lookback,
             entry_z=mean_reversion_entry_z, exit_z=mean_reversion_exit_z,
             quantity=risk_config.lot_size)),
         ("close_breakout", lambda: close_breakout_orders(
-            bars, entry_lookback=breakout_entry_lookback,
+            signal_bars, entry_lookback=breakout_entry_lookback,
             exit_lookback=breakout_exit_lookback, quantity=risk_config.lot_size)),
     )
     state_parameters = dict(
@@ -295,7 +372,7 @@ def run_baseline_strategy_comparison(
             if include_start:
                 anchor_index = next((
                     index for index in range(len(bars))
-                    if _strategy_state(name, bars[:index + 1], **state_parameters) is not None
+                    if _strategy_state(name, signal_bars[:index + 1], **state_parameters) is not None
                 ), None)
             else:
                 anchor_index = max(
@@ -304,7 +381,7 @@ def run_baseline_strategy_comparison(
                     default=None,
                 )
             if anchor_index is not None:
-                anchor_history = bars[:anchor_index + 1]
+                anchor_history = signal_bars[:anchor_index + 1]
                 active = _strategy_state(name, anchor_history, **state_parameters)
                 anchor = bars[anchor_index]
                 if active is True:
@@ -324,7 +401,13 @@ def run_baseline_strategy_comparison(
                 risk_config=risk_config,
             )
             visible_bars = tuple(bar for bar in bars if bar.timestamp.date() < end)
-            report = EventBacktester(initial_cash, fees).run(visible_bars, eligible)
+            period_actions = tuple(
+                action for action in corporate_actions
+                if start <= action.effective_date < end
+            )
+            report = EventBacktester(initial_cash, fees).run(
+                visible_bars, eligible, period_actions
+            )
             results.append(_metrics(start, end, report))
         unranked.append(StrategyComparison(name, *results))
 
