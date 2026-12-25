@@ -77,7 +77,15 @@ def scan_universe(batch: DataBatch, security_master: Sequence[SecurityMasterReco
         rec=master.get(code)
         if rec is None: excluded["missing_master"]+=1; continue
         rows=sorted(rows,key=lambda b:b.timestamp); last=rows[-1]; day=last.timestamp.date()
-        if not rec.active or day<rec.listed_on or (rec.delisted_on and day>rec.delisted_on):
+        # `active` describes the security master’s current status, not its
+        # status at the historical scan date. A currently delisted security
+        # remains part of the point-in-time universe before its delisting date.
+        # If it is inactive but has no effective delisting date, lifecycle
+        # history is incomplete and the record remains excluded.
+        lifecycle_unknown = not rec.active and rec.delisted_on is None
+        before_listing = day < rec.listed_on
+        after_delisting = rec.delisted_on is not None and day > rec.delisted_on
+        if lifecycle_unknown or before_listing or after_delisting:
             excluded["inactive_or_not_listed"]+=1; continue
         if config.exclude_st and rec.is_st: excluded["st"]+=1; continue
         if rec.is_etf and not config.include_etf: excluded["etf"]+=1; continue
