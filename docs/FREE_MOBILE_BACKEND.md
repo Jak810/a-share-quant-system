@@ -16,7 +16,7 @@
 
 ## 当前代码
 
-- `cloudflare/worker/src/index.js`：Worker API，含健康检查、密码登录、短期 Bearer 会话令牌、登出、只读账户概览和日净值历史。
+- `cloudflare/worker/src/index.js`：Worker API，含健康检查、密码登录、短期 Bearer 会话令牌、登出、只读账户概览和日净值历史。登录成功后令牌由 API JSON 返回；前端尚未实现，因此目前没有可用的手机登录流程。
 - `cloudflare/worker/migrations/0001_initial.sql`：D1 schema。
 - `cloudflare/worker/wrangler.toml`：部署配置模板。必须先替换 D1 database ID。
 - API 只允许指定 Pages Origin，并要求自定义请求头；会话令牌只保存在页面内存中，不写入 localStorage/sessionStorage；刷新后需重新登录。密码只作为 Cloudflare Worker Secret 配置，不得写入仓库或网页。
@@ -30,11 +30,11 @@
 3. 通过 Wrangler 或 Cloudflare Dashboard 执行 `migrations/0001_initial.sql`。
 4. 配置 Worker Secret `MOBILE_PASSWORD`（强随机密码），并设置 `APP_ORIGIN=https://jak810.github.io`。
 5. 部署 Worker，记录其 HTTPS URL。不要把密码、Cloudflare API Token 或任何交易账户信息发到聊天或提交到 Git。
-6. 在部署前完成接口安全测试；启用 Cloudflare 侧登录尝试速率限制。不要在未完成账户数据导入和恢复演练前用它保存正式模拟盘账本。
+6. 在部署前完成接口安全测试；启用 Cloudflare 侧登录尝试速率限制/防暴力破解规则，并验证规则确实生效。当前登录密码摘要比较尚未实现严格的常量时间比较，且没有应用层登录失败计数/封禁机制；在这些缺口补齐并复测前，不得公开部署或输入真实账户数据。不要在未完成账户数据导入和恢复演练前用它保存正式模拟盘账本。
 
 ## 后续工作
 
-- 将手机端登录表单和 API 状态展示接入 Worker；登录密码只在登录请求中发送，服务端以 HttpOnly Cookie 维持会话，前端不持久化密钥。
+- 将手机端登录表单和 API 状态展示接入 Worker；登录密码只在登录请求中发送，API 返回短期 Bearer Token，前端仅在运行内存中保存令牌，服务端只持久化令牌摘要。
 - 编写 Python PAPER 日终任务，把经过验证的市场数据、交易日历摘要、成交与净值以幂等方式写入 D1；服务端写入必须使用独立机器凭据，不得复用浏览器登录密码。
 - 设计 Worker 内部写入接口、签名/重放保护、速率限制、审计记录和备份导出。
 - 完成真实部署、空库验证、登录/登出、未授权访问拒绝、跨域拒绝、数据读回、重复日幂等、备份恢复测试后，才可将页面状态改为“后台已连接”。
