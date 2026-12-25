@@ -19,6 +19,13 @@ from .ledger import Side
 from .signals import sma_crossover_orders
 
 
+def _require_sha256(value: object, name: str) -> str:
+    if (not isinstance(value, str) or len(value) != 64
+            or any(char not in "0123456789abcdef" for char in value)):
+        raise ValueError(f"{name}必须为64位小写SHA-256十六进制摘要")
+    return value
+
+
 @dataclass(frozen=True)
 class SmaParameters:
     fast_window: int
@@ -327,10 +334,8 @@ def run_registered_sma_parameter_grid(
                         ("run_id", run_id), ("created_by", created_by)):
         if not isinstance(value, str) or not value or value != value.strip():
             raise ValueError(name + "必须为规范非空字符串")
-    if not isinstance(dataset_sha256, str) or len(dataset_sha256) != 64:
-        raise ValueError("dataset_sha256必须为64位SHA-256")
-    if not isinstance(artifact_sha256, str) or len(artifact_sha256) != 64:
-        raise ValueError("artifact_sha256必须为64位SHA-256")
+    dataset_sha256 = _require_sha256(dataset_sha256, "dataset_sha256")
+    artifact_sha256 = _require_sha256(artifact_sha256, "artifact_sha256")
     if clock is None:
         clock = lambda: datetime.now(timezone.utc)
     if not callable(clock):
