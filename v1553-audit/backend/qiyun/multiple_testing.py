@@ -213,3 +213,149 @@ def adjust_p_values(
                                   key=lambda item: (adjusted[item[0]], item[0]))
     )
     return PValueCorrectionResult(method, alpha_value, family_size, rows)
+
+
+@dataclass(frozen=True)
+class ResearchFamilyCandidate:
+    candidate_id: str
+    returns: tuple[float, ...]
+    raw_p_value: float
+
+
+@dataclass(frozen=True)
+class ResearchFamilyManifest:
+    """Immutable-by-value manifest of every attempted candidate in one family."""
+    family_id: str
+    candidates: tuple[ResearchFamilyCandidate, ...]
+    partitions: int = 8
+
+    def sha256(self) -> str:
+        import hashlib
+        import json
+        payload = {
+            "family_id": self.family_id,
+            "partitions": self.partitions,
+            "candidates": [
+                {"candidate_id": item.candidate_id,
+                 "returns": list(item.returns),
+                 "raw_p_value": item.raw_p_value}
+                for item in self.candidates
+            ],
+        }
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                             allow_nan=False).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+
+@dataclass(frozen=True)
+class FamilyRankedCandidate:
+    candidate_id: str
+    validation_net_return: float
+    validation_max_drawdown: float
+    raw_p_value: float
+    adjusted_p_value: float
+    significant: bool
+    rank: int
+
+
+@dataclass(frozen=True)
+class ResearchFamilyRanking:
+    family_id: str
+    manifest_sha256: str
+    pbo: PBOResult
+    correction: PValueCorrectionResult
+    candidates: tuple[FamilyRankedCandidate, ...]
+    admitted_for_further_review: tuple[str, ...]
+
+
+def rank_research_family(
+    manifest: ResearchFamilyManifest,
+    validation_metrics: dict[str, tuple[Real, Real]],
+    *,
+    expected_manifest_sha256: str,
+    alpha: float = 0.05,
+    correction_method: str = "benjamini_hochberg",
+    max_pbo: float = 0.20,
+) -> ResearchFamilyRanking:
+    """Rank candidates only with complete-family statistical evidence.
+
+    The manifest must enumerate every attempted trial, including failed or
+    abandoned trials as candidates with their observed return series and
+    p-values. The caller pins the manifest digest in the experiment record.
+    PBO is a family-wide gate; adjusted p-values and validation return/drawdown
+    determine ordering. This is a research gate, not permission to trade.
+    """
+    if not isinstance(manifest, ResearchFamilyManifest):
+        raise TypeError("manifest必须为ResearchFamilyManifest")
+    if not isinstance(manifest.family_id, str) or not manifest.family_id.strip():
+        raise ValueError("family_id必须为非空字符串")
+    if not isinstance(manifest.candidates, tuple) or len(manifest.candidates) < 4:
+        raise ValueError("实验家族必须以tuple列出至少4个候选/尝试")
+    ids = [item.candidate_id for item in manifest.candidates]
+    if any(not isinstance(item, ResearchFamilyCandidate) for item in manifest.candidates):
+        raise ValueError("实验家族包含无效候选记录")
+    if any(not isinstance(item, str) or not item.strip() for item in ids):
+        raise ValueError("候选ID必须为非空字符串")
+    if len(set(ids)) != len(ids):
+        raise ValueError("实验家族存在重复候选ID")
+    digest = manifest.sha256()
+    if (not isinstance(expected_manifest_sha256, str)
+            or digest != expected_manifest_sha256):
+        raise ValueError("实验家族清单摘要不匹配，拒绝排名")
+    if not isinstance(validation_metrics, dict) or set(validation_metrics) != set(ids):
+        raise ValueError("验证指标必须与完整实验家族候选ID完全一致")
+    if isinstance(max_pbo, bool) or not isinstance(max_pbo, Real):
+        raise ValueError("max_pbo必须为[0, 1]内有限数值")
+    pbo_limit = float(max_pbo)
+    if not isfinite(pbo_limit) or not 0 <= pbo_limit <= 1:
+        raise ValueError("max_pbo必须为[0, 1]内有限数值")
+
+    normalized_metrics: dict[str, tuple[float, float]] = {}
+    for candidate_id, pair in validation_metrics.items():
+        if not isinstance(pair, tuple) or len(pair) != 2:
+            raise ValueError("验证指标必须为(净收益, 最大回撤)二元组")
+        net_return, drawdown = pair
+        if (isinstance(net_return, bool) or not isinstance(net_return, Real)
+                or isinstance(drawdown, bool) or not isinstance(drawdown, Real)):
+            raise ValueError("验证收益和回撤必须为有限实数")
+        net_value, drawdown_value = float(net_return), float(drawdown)
+        if (not isfinite(net_value) or not isfinite(drawdown_value)
+                or drawdown_value < 0):
+            raise ValueError("验证收益和回撤必须为有限数值且回撤不得为负")
+        normalized_metrics[candidate_id] = (net_value, drawdown_value)
+
+    p_values = {item.candidate_id: item.raw_p_value for item in manifest.candidates}
+    correction = adjust_p_values(p_values, method=correction_method, alpha=alpha)
+    corrected = {item.hypothesis: item for item in correction.hypotheses}
+    pbo = probability_of_backtest_overfitting(
+        [item.returns for item in manifest.candidates],
+        partitions=manifest.partitions,
+    )
+    ranked_ids = sorted(
+        ids,
+        key=lambda candidate_id: (
+            not corrected[candidate_id].significant,
+            -normalized_metrics[candidate_id][0],
+            normalized_metrics[candidate_id][1],
+            candidate_id,
+        ),
+    )
+    rows = tuple(
+        FamilyRankedCandidate(
+            candidate_id,
+            normalized_metrics[candidate_id][0],
+            normalized_metrics[candidate_id][1],
+            corrected[candidate_id].raw_p_value,
+            corrected[candidate_id].adjusted_p_value,
+            corrected[candidate_id].significant,
+            rank,
+        )
+        for rank, candidate_id in enumerate(ranked_ids, 1)
+    )
+    eligible = tuple(
+        row.candidate_id for row in rows
+        if row.significant and pbo.probability_of_backtest_overfitting <= pbo_limit
+    )
+    return ResearchFamilyRanking(
+        manifest.family_id, digest, pbo, correction, rows, eligible,
+    )
