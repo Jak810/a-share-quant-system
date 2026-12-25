@@ -125,6 +125,22 @@ class AuctionEngineTests(unittest.TestCase):
             execute_auction_orders((order(),), observation(),
                                    (allocation(), allocation()), self.spec)
 
+    def test_positive_allocation_is_rejected_when_auction_has_no_match(self):
+        with self.assertRaisesRegex(ValueError, "无竞价撮合量"):
+            execute_auction_orders((order(),), observation(matched=0, price=None),
+                                   (allocation(),), self.spec)
+
+    def test_buy_limit_must_cover_clearing_price(self):
+        with self.assertRaisesRegex(ValueError, "买入限价低于"):
+            execute_auction_orders((order(price=9.99),), observation(),
+                                   (allocation(),), self.spec)
+
+    def test_non_china_timezone_is_rejected(self):
+        other_tz = timezone(timedelta(hours=-5))
+        bad = order(submitted=datetime(DAY.year, DAY.month, DAY.day, 9, 19, tzinfo=other_tz))
+        with self.assertRaisesRegex(ValueError, "UTC+8"):
+            execute_auction_orders((bad,), observation(), (allocation(),), self.spec)
+
 
 if __name__ == "__main__":
     unittest.main()
