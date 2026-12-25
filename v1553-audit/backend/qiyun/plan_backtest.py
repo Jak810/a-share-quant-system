@@ -326,3 +326,52 @@ class PlanBacktester:
             tuple(sorted(rejected.items())), bool(pending_plan), bool(position),
             ((code, held),) if held else (),
         )
+
+
+
+@dataclass(frozen=True)
+class PlanWalkForwardResult:
+    train: PlanBacktestReport
+    validation: PlanBacktestReport
+    test: PlanBacktestReport
+
+
+def run_plan_walk_forward(
+    bars: Sequence[PlanBar],
+    *,
+    train_end: date,
+    validation_end: date,
+    test_end: date,
+    initial_cash: float,
+    fees: FeeSchedule,
+    risk_config: RiskConfig | None = None,
+    max_stop_pct: float = 0.10,
+) -> PlanWalkForwardResult:
+    """Run independent train/validation/test ledgers with historical warm-up.
+
+    Date ranges are left-closed/right-open. Each segment may use all completed
+    OHLC history before its start to build a plan, but it starts with fresh cash
+    and no inherited position. A plan built on the segment's first bar can only
+    fill from the following session.
+    """
+    if not bars:
+        raise ValueError("历史行情不能为空")
+    if any(type(value) is not date for value in (train_end, validation_end, test_end)):
+        raise ValueError("分段边界必须为date")
+    if not train_end < validation_end < test_end:
+        raise ValueError("必须满足train_end < validation_end < test_end")
+    dates = [bar.timestamp.date() for bar in bars]
+    if dates != sorted(dates) or len(set(dates)) != len(dates):
+        raise ValueError("行情日期必须严格递增且不得重复")
+    first_date, last_date = dates[0], dates[-1]
+    if not first_date < train_end < validation_end < test_end <= last_date:
+        raise ValueError("行情必须覆盖训练、验证和测试区间边界")
+
+    engine = PlanBacktester(
+        initial_cash, fees, risk_config, max_stop_pct=max_stop_pct
+    )
+    return PlanWalkForwardResult(
+        train=engine.run(bars, start_date=first_date, end_date=train_end),
+        validation=engine.run(bars, start_date=train_end, end_date=validation_end),
+        test=engine.run(bars, start_date=validation_end, end_date=test_end),
+    )
