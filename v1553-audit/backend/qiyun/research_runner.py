@@ -314,6 +314,34 @@ def run_registered_sma_parameter_grid(
                     or isinstance(slow, bool) or not isinstance(slow, int)
                     or fast < 1 or slow <= fast):
                 raise ValueError("每组参数必须满足1 <= fast_window < slow_window")
+            if isinstance(fees, FeeSchedule):
+                fee_config = {
+                    "kind": "static",
+                    "commission_rate": fees.commission_rate,
+                    "minimum_commission": fees.minimum_commission,
+                    "sell_tax_rate": fees.sell_tax_rate,
+                    "transfer_rate": fees.transfer_rate,
+                    "slippage_bps": fees.slippage_bps,
+                }
+            elif isinstance(fees, FeeScheduleBook):
+                fee_config = {
+                    "kind": "effective_dated",
+                    "schedules": [
+                        {
+                            "effective_from": item.effective_from.isoformat(),
+                            "effective_to": (item.effective_to.isoformat()
+                                             if item.effective_to is not None else None),
+                            "commission_rate": item.fees.commission_rate,
+                            "minimum_commission": item.fees.minimum_commission,
+                            "sell_tax_rate": item.fees.sell_tax_rate,
+                            "transfer_rate": item.fees.transfer_rate,
+                            "slippage_bps": item.fees.slippage_bps,
+                        }
+                        for item in fees.schedules
+                    ],
+                }
+            else:
+                raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
             config = {
                 "strategy": "sma_crossover",
                 "fast_window": fast, "slow_window": slow,
@@ -321,13 +349,7 @@ def run_registered_sma_parameter_grid(
                 "validation_end": validation_end.isoformat(),
                 "test_end": test_end.isoformat(),
                 "initial_cash": float(initial_cash), "quantity": quantity,
-                "fees": {
-                    "commission_rate": fees.commission_rate,
-                    "minimum_commission": fees.minimum_commission,
-                    "sell_tax_rate": fees.sell_tax_rate,
-                    "transfer_rate": fees.transfer_rate,
-                    "slippage_bps": fees.slippage_bps,
-                },
+                "fees": fee_config,
             }
             config_bytes = json.dumps(
                 config, sort_keys=True, separators=(",", ":"),
