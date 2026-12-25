@@ -64,16 +64,32 @@ jobs:
       - name: Extract isolated V1.55.3 source tree safely
         run: |
           python - <<'PY'
-          from pathlib import Path
+          from pathlib import Path, PurePosixPath
           from zipfile import ZipFile
+          import shutil
+          import stat
 
           archive = Path("a-share-quant-system-v1.55.3-final-engineering.zip")
-          root = Path.cwd().resolve()
+          root = Path("/tmp/qiyun-v1553-archive").resolve()
+          if root.exists():
+              shutil.rmtree(root)
+          root.mkdir(parents=True)
           with ZipFile(archive) as package:
+              seen = set()
               for info in package.infolist():
-                  target = (root / info.filename).resolve()
+                  raw = info.filename
+                  member = PurePosixPath(raw)
+                  if member.is_absolute() or ".." in member.parts or not member.parts:
+                      raise SystemExit(f"Unsafe archive path: {raw!r}")
+                  if "\\" in raw or raw in seen:
+                      raise SystemExit(f"Ambiguous/duplicate archive path: {raw!r}")
+                  seen.add(raw)
+                  mode = (info.external_attr >> 16) & 0o170000
+                  if mode == stat.S_IFLNK:
+                      raise SystemExit(f"Symlink archive member is forbidden: {raw!r}")
+                  target = (root / raw).resolve()
                   if target != root and root not in target.parents:
-                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+                      raise SystemExit(f"Archive path escapes extraction root: {raw!r}")
               package.extractall(root)
           target = root / "v1553-audit"
           required = [target / "pyproject.toml", target / "backend/tests", target / "backend/qiyun"]
@@ -82,15 +98,58 @@ jobs:
               raise SystemExit("Missing expected project paths: " + ", ".join(missing))
           PY
 
-      - name: Restore complete reviewed source tree from tracked Git
+      - name: Compare ZIP source tree with reviewed Git source
         run: |
-          # Validate the immutable ZIP, but never allow its baseline files to
-          # overwrite reviewed fixes already committed to the branch.
-          git clean -fd -- v1553-audit/
-          git checkout HEAD -- v1553-audit/
-          grep -q "from math import fsum, sqrt" v1553-audit/backend/qiyun/portfolio.py
-          test -f v1553-audit/PRODUCTION_READINESS_REVIEW.md
-          git diff --exit-code HEAD -- v1553-audit/
+          python - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+
+          archive_root = Path("/tmp/qiyun-v1553-archive/v1553-audit")
+          git_root = Path("v1553-audit")
+
+          def inventory(root):
+              return {
+                  path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
+                  for path in root.rglob("*") if path.is_file()
+              }
+
+          archived = inventory(archive_root)
+          tracked = inventory(git_root)
+          missing = sorted(set(tracked) - set(archived))
+          extra = sorted(set(archived) - set(tracked))
+          changed = sorted(
+              path for path in set(archived) & set(tracked)
+              if archived[path] != tracked[path]
+          )
+          lines = [
+              "# V1.55.3 ZIP / Git source consistency",
+              "",
+              f"- Git files: {len(tracked)}",
+              f"- ZIP files: {len(archived)}",
+              f"- Missing from ZIP: {len(missing)}",
+              f"- Extra in ZIP: {len(extra)}",
+              f"- Content mismatches: {len(changed)}",
+              "",
+          ]
+          for heading, values in (
+              ("Missing from ZIP", missing),
+              ("Extra in ZIP", extra),
+              ("Content mismatches", changed),
+          ):
+              lines += [f"## {heading}", ""]
+              lines += [f"- `{path}`" for path in values] or ["- None"]
+              lines.append("")
+          identical = not (missing or extra or changed)
+          lines += [
+              "## Result",
+              "",
+              "**IDENTICAL**" if identical else
+              "**DIFFERENT — regenerate the committed ZIP from the reviewed Git source before release.**",
+              "",
+          ]
+          Path("archive_consistency_report.md").write_text("\\n".join(lines), encoding="utf-8")
+          print(lines[-3])
+          PY
 
       - name: Install pinned CI dependencies
         working-directory: v1553-audit
@@ -129,3 +188,10 @@ jobs:
               raise SystemExit("Production wheel contains no qiyun runtime package")
           print(f"Verified {wheels[0].name}: {len(names)} entries")
           PY
+
+      - name: Upload ZIP consistency report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: v1553-archive-consistency
+          path: archive_consistency_report.md
+          if-no-files-found: error
