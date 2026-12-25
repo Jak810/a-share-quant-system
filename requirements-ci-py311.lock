@@ -1,6 +1,6 @@
 # Reproducible CI dependency set for CPython 3.11.18.
 # Versions captured from the passing 2026-12-25 V1.55.3 acceptance run.
-# Update deliberately, then run pip-audit and the full test/wheel gates.
+# Update deliberately, then run pip-audit and the full test and compile gates.
 pip==26.3.1
 setuptools==84.2.1
 build==1.6.1
