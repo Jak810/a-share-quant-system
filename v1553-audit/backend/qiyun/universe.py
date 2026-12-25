@@ -40,7 +40,12 @@ class SecurityMasterRecord:
 
 @dataclass(frozen=True)
 class SecurityAttributePeriod:
-    """Effective-dated security attributes; effective_to is exclusive."""
+    """Effective-dated attributes; source/hash are provenance, not authentication.
+
+    effective_to is exclusive. A configured trust/signature verifier and
+    retrieval/availability-time manifest are still required before these
+    records can support candidate-grade research.
+    """
     code: str
     effective_from: date
     effective_to: date | None
@@ -156,7 +161,7 @@ def scan_universe(batch: DataBatch, security_master: Sequence[SecurityMasterReco
             attribute_evidence = (
                 f"历史属性={attributes.effective_from.isoformat()}至"
                 f"{attributes.effective_to.isoformat() if attributes.effective_to else '开放区间'};"
-                f"来源={attributes.source};摘要={attributes.source_sha256}"
+                f"来源标识={attributes.source};内容摘要={attributes.source_sha256};签名未验证"
             )
         elif require_point_in_time_attributes:
             excluded["historical_attributes_missing"] += 1
