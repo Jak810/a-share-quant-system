@@ -13,7 +13,7 @@ from math import floor, isfinite
 from typing import Sequence
 
 from .backtest import FeeSchedule
-from .ledger import Fill, Lot, PaperLedger, Side
+from .ledger import Fill, PaperLedger, Side
 from .models import RiskConfig
 from .strategy import StrategyInputError, StrategyPlan, build_plan
 
