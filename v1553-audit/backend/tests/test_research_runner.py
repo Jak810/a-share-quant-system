@@ -152,6 +152,28 @@ class SmaGridResearchTests(unittest.TestCase):
         self.assertEqual(result[0].validation.trade_count, 1)
         self.assertEqual(result[0].test.trade_count, 1)
 
+    def test_sma_segment_seed_uses_only_data_available_at_its_boundary(self):
+        closes = [10, 10, 12, 13, 14, 13, 12, 11, 10, 9]
+        history = [
+            HistoricalBar(
+                "600000",
+                datetime(2025, 1, 1, 15, tzinfo=timezone.utc) + timedelta(days=i),
+                close, close, "unit-test",
+            )
+            for i, close in enumerate(closes)
+        ]
+        result = run_sma_parameter_grid(
+            history, fast_windows=(1,), slow_windows=(2,),
+            train_end=history[3].timestamp.date(),
+            validation_end=history[6].timestamp.date(),
+            test_end=history[-1].timestamp.date(),
+            initial_cash=100000, fees=FeeSchedule(0, 0, 0, 0),
+        )
+        # The boundary is long even though later unseen prices reverse the
+        # trend. Validation must seed from day 4, while test starts flat at day 7.
+        self.assertEqual(result[0].validation.trade_count, 1)
+        self.assertEqual(result[0].test.trade_count, 0)
+
     def test_flat_sma_state_does_not_seed_a_segment_position(self):
         history = [
             HistoricalBar(
