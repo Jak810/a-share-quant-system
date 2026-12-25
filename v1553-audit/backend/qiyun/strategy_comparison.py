@@ -1,6 +1,6 @@
 """Comparable single-security baseline strategy experiments.
 
-All strategies use the same daily bars, fixed lot size, fee schedule, cash,
+All strategies use the same daily bars, fixed lot size, effective-dated fee schedule, cash,
 next-session execution rules and chronological partitions. This deliberately
 does not pretend to be a multi-security portfolio allocator.
 """
@@ -11,7 +11,7 @@ from datetime import date
 from math import isfinite
 from typing import Callable, Sequence
 
-from .backtest import EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import EventBacktester, FeeSchedule, FeeScheduleBook, HistoricalBar
 from .signals import (
     close_breakout_orders,
     mean_reversion_orders,
@@ -56,7 +56,7 @@ def run_baseline_strategy_comparison(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     quantity: int = 100,
     sma_fast: int = 5,
     sma_slow: int = 20,
@@ -89,8 +89,8 @@ def run_baseline_strategy_comparison(
         raise ValueError("initial_cash必须为有限正数")
     if not isfinite(initial_cash) or initial_cash <= 0:
         raise ValueError("initial_cash必须为有限正数")
-    if not isinstance(fees, FeeSchedule):
-        raise TypeError("fees必须为FeeSchedule")
+    if not isinstance(fees, (FeeSchedule, FeeScheduleBook)):
+        raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0 or quantity % 100:
         raise ValueError("A股股票基准订单数量必须为正数且为100股整数倍")
 
