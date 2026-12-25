@@ -271,6 +271,7 @@ def execute_auction_orders(
 def apply_auction_executions(
     orders: tuple[AuctionOrder, ...],
     executions: tuple[AuctionExecution, ...],
+    observation: AuctionObservation,
     *,
     ledger,
     fee_calculator,
@@ -284,7 +285,6 @@ def apply_auction_executions(
     trade IDs remain unchanged.
     """
     from copy import deepcopy
-    from collections.abc import Callable
     from .ledger import Fill, PaperLedger, Side
 
     if not isinstance(ledger, PaperLedger):
@@ -303,8 +303,11 @@ def apply_auction_executions(
     fills = []
     for result in executions:
         order = by_order[result.order_id]
-        if result.execution_phase is not order.phase:
-            raise ValueError("竞价执行阶段与订单不一致")
+        if (result.execution_phase is not order.phase
+                or observation.phase is not order.phase
+                or observation.session_date != order.session_date
+                or observation.exchange is not order.exchange):
+            raise ValueError("竞价执行阶段或撮合观察与订单不一致")
         if result.filled_quantity < 0 or result.filled_quantity > order.quantity:
             raise ValueError("竞价成交数量超出订单范围")
         if result.filled_quantity == 0:
@@ -320,11 +323,7 @@ def apply_auction_executions(
         trade_id = f"auction:{order.session_date.isoformat()}:{order.phase.value}:{order.order_id}"
         fill = Fill(
             trade_id, order.code, side, result.filled_quantity,
-            result.fill_price, fees, order.submitted_at.replace(
-                hour=15 if order.phase is AuctionPhase.CLOSING else 9,
-                minute=0 if order.phase is AuctionPhase.CLOSING else 25,
-                second=0, microsecond=0,
-            ),
+            result.fill_price, fees, observation.uncrossed_at,
             f"auction:{order.phase.value}:{result.execution_source}",
         )
         staged.apply(fill)
