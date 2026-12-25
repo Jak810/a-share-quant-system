@@ -1,6 +1,8 @@
 import hashlib
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
 from qiyun.backtest import FeeSchedule, FeeScheduleBook, HistoricalBar
