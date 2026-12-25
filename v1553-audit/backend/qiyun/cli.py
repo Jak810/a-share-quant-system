@@ -11,7 +11,6 @@ import sys
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from typing import Sequence
 
 from .akshare_provider import AkShareDailyProvider
@@ -230,15 +229,6 @@ def _backtest(args: argparse.Namespace) -> int:
 def _signal(args: argparse.Namespace) -> int:
     if args.end < args.start:
         raise ValueError("--end不能早于--start")
-    # AkShare qfq/hfq series may be adjusted using corporate actions that
-    # occurred after a historical requested end date. Such a series leaks
-    # future information into a historical signal. Only raw prices are safe
-    # for historical as-of requests until an as-of adjustment snapshot exists.
-    shanghai_today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
-    if args.adjustment != "raw" and args.end < shanghai_today:
-        raise ValueError(
-            "历史日期信号禁止使用前复权/后复权行情；当前数据源无法提供截至--end的点时复权快照"
-        )
     store = SQLiteMarketStore(args.store)
     bars = store.load_bars(
         (args.code,), args.start, args.end,
