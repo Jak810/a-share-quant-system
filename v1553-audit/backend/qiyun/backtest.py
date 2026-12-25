@@ -7,7 +7,7 @@ not production execution code.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from math import isfinite
 from typing import Iterable
@@ -239,6 +239,20 @@ class EventBacktester:
         for actions_on_day in action_schedule.values():
             actions_on_day.sort(key=lambda item: (item.code, item.action_id))
 
+        def adjust_pending_order(order: BacktestOrder, action: BacktestCorporateAction) -> BacktestOrder:
+            # An order signalled before the ex-date is denominated in pre-action
+            # shares. Preserve its economic share intent when it executes after
+            # the split; signals created on/after ex-date already use new units.
+            if order.code != action.code or order.signal_at.date() >= action.effective_date:
+                return order
+            scaled = order.quantity * action.split_numerator
+            if scaled % action.split_denominator:
+                raise ValueError("公司行为导致待执行订单产生碎股，拒绝猜测取整规则")
+            quantity = scaled // action.split_denominator
+            if quantity <= 0 or quantity > 2**31 - 1 or quantity % 100:
+                raise ValueError("公司行为调整后的待执行订单数量不符合整手或数量边界")
+            return replace(order, quantity=quantity)
+
         # Dividend entitlements are receivables on the ex-date, not spendable
         # cash. They enter cash only on/after the verified payable date.
         dividend_receivables: list[tuple[date, float]] = []
@@ -267,6 +281,19 @@ class EventBacktester:
                         raise ValueError("公司行为调整后的单位成本无效")
                     lot.quantity = new_quantity
                     lot.unit_cost = new_unit_cost
+
+                # Adjust only orders that were signalled before this ex-date.
+                for key, scheduled_orders in list(schedule.items()):
+                    if key[0] == action.code and key[1].date() >= action.effective_date:
+                        schedule[key] = [
+                            adjust_pending_order(order, action)
+                            for order in scheduled_orders
+                        ]
+                if action.code in pending_sells:
+                    pending_sells[action.code] = [
+                        adjust_pending_order(order, action)
+                        for order in pending_sells[action.code]
+                    ]
 
             due_dividends = sum(
                 amount for payable_date, amount in dividend_receivables
