@@ -322,7 +322,8 @@ def apply_auction_executions(
             trade_id, order.code, side, result.filled_quantity,
             result.fill_price, fees, order.submitted_at.replace(
                 hour=15 if order.phase is AuctionPhase.CLOSING else 9,
-                minute=0, second=0, microsecond=0,
+                minute=0 if order.phase is AuctionPhase.CLOSING else 25,
+                second=0, microsecond=0,
             ),
             f"auction:{order.phase.value}:{result.execution_source}",
         )
