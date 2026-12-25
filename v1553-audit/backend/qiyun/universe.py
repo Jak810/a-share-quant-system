@@ -22,11 +22,18 @@ class SecurityMasterRecord:
     is_etf: bool = False
     active: bool = True
     def __post_init__(self):
-        if not all(x.strip() for x in (self.code,self.name,self.exchange,self.board,self.industry)):
-            raise ValueError("证券主数据代码、名称、交易所、板块和行业不能为空")
+        fields = (self.code, self.name, self.exchange, self.board, self.industry)
+        if any(not isinstance(value, str) or not value.strip() for value in fields):
+            raise ValueError("证券主数据代码、名称、交易所、板块和行业必须为非空字符串")
         if self.exchange not in {"SSE","SZSE","BSE"}:
             raise ValueError("交易所必须明确为SSE/SZSE/BSE")
-        if self.delisted_on and self.delisted_on < self.listed_on:
+        if type(self.listed_on) is not date:
+            raise ValueError("上市日期必须为date")
+        if self.delisted_on is not None and type(self.delisted_on) is not date:
+            raise ValueError("退市日期必须为date或None")
+        if any(type(value) is not bool for value in (self.is_st, self.is_etf, self.active)):
+            raise ValueError("ST、ETF和active状态必须为bool")
+        if self.delisted_on is not None and self.delisted_on < self.listed_on:
             raise ValueError("退市日期不能早于上市日期")
 
 @dataclass(frozen=True)
