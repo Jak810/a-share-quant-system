@@ -1,7 +1,10 @@
+import json
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
-from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.backtest import FeeSchedule, FeeScheduleBook, HistoricalBar
 from qiyun.strategy_comparison import run_baseline_strategy_comparison
 
 
@@ -62,6 +65,64 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
         # The crossover is signalled on the session before train_end. Its
         # next-session fill would land on train_end, outside [first, train_end).
         self.assertEqual(sma.train.trade_count, 0)
+
+    def test_accepts_effective_dated_fee_book(self):
+        closes = [10 + ((i % 16) if i % 32 < 16 else (32 - i % 32)) * 0.1
+                  for i in range(48)]
+        bars = make_bars(closes)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": [{
+                "effective_from": "2025-01-01",
+                "effective_to": None,
+                "commission_rate": "0.0003",
+                "minimum_commission_cny": "5",
+                "stamp_duty_sell_rate": "0.0005",
+                "transfer_fee_rate": "0.00001",
+                "slippage_bps": "5",
+            }]}), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            results = run_baseline_strategy_comparison(
+                bars,
+                train_end=bars[15].timestamp.date(),
+                validation_end=bars[30].timestamp.date(),
+                test_end=bars[45].timestamp.date(),
+                initial_cash=100000,
+                fees=book,
+                sma_fast=2, sma_slow=5, momentum_lookback=3,
+                mean_reversion_lookback=5,
+                breakout_entry_lookback=5, breakout_exit_lookback=3,
+            )
+        self.assertEqual(len(results), 4)
+
+    def test_strategy_comparison_rejects_uncovered_fee_dates(self):
+        closes = [10 + ((i % 16) if i % 32 < 16 else (32 - i % 32)) * 0.1
+                  for i in range(48)]
+        bars = make_bars(closes)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": [{
+                "effective_from": "2025-01-10",
+                "effective_to": None,
+                "commission_rate": "0.0003",
+                "minimum_commission_cny": "5",
+                "stamp_duty_sell_rate": "0.0005",
+                "transfer_fee_rate": "0.00001",
+                "slippage_bps": "5",
+            }]}), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            with self.assertRaisesRegex(ValueError, "没有生效费率"):
+                run_baseline_strategy_comparison(
+                    bars,
+                    train_end=bars[15].timestamp.date(),
+                    validation_end=bars[30].timestamp.date(),
+                    test_end=bars[45].timestamp.date(),
+                    initial_cash=100000,
+                    fees=book,
+                    sma_fast=2, sma_slow=5, momentum_lookback=3,
+                    mean_reversion_lookback=5,
+                    breakout_entry_lookback=5, breakout_exit_lookback=3,
+                )
 
     def test_rejects_multi_security_and_invalid_partitions(self):
         bars = make_bars([10 + i * 0.1 for i in range(20)])
