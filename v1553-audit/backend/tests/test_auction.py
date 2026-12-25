@@ -76,7 +76,7 @@ class AuctionEngineTests(unittest.TestCase):
         late_signal = dt(DAY, 9, 26)
         with self.assertRaisesRegex(ValueError, "信号不得使用撮合结果"):
             execute_auction_orders(
-                (order(signal=late_signal),), observation(),
+                (order(signal=late_signal, submitted=dt(DAY, 9, 27)),), observation(),
                 (allocation(),), self.spec
             )
 
