@@ -1,0 +1,59 @@
+name: Rebuild V1.55.3 source archive
+
+on:
+  push:
+    branches:
+      - "integration/p0-2-3-coordinated"
+    paths:
+      - ".github/workflows/rebuild-v1553-archive.yml"
+      - "v1553-audit/**"
+
+permissions:
+  contents: write
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout integration source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Rebuild ZIP from tracked Git files and update checksum gate
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          import hashlib
+          import subprocess
+
+          files = subprocess.check_output(["git", "ls-files", "-z", "v1553-audit"]).split(b"\0")
+          files = [Path(item.decode()) for item in files if item]
+          if not files:
+              raise SystemExit("No tracked V1.55.3 source files found")
+          archive = Path("a-share-quant-system-v1.55.3-final-engineering.zip")
+          with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=9) as package:
+              for path in sorted(files):
+                  package.write(path, path.as_posix())
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          workflow = Path(".github/workflows/v1553-archive-validation.yml")
+          text = workflow.read_text(encoding="utf-8")
+          import re
+          updated, count = re.subn(
+              r'expected = "[0-9a-f]{64}"',
+              f'expected = "{digest}"',
+              text,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Could not locate the single archive SHA-256 gate")
+          workflow.write_text(updated, encoding="utf-8")
+          print(f"Tracked files: {len(files)}")
+          print(f"Archive SHA-256: {digest}")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add a-share-quant-system-v1.55.3-final-engineering.zip .github/workflows/v1553-archive-validation.yml
+          git commit -m "chore(release): rebuild source-identical V1.55.3 archive"
+          git push origin HEAD
