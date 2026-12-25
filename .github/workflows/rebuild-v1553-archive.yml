@@ -37,23 +37,11 @@ jobs:
               for path in sorted(files):
                   package.write(path, path.as_posix())
           digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-          workflow = Path(".github/workflows/v1553-archive-validation.yml")
-          text = workflow.read_text(encoding="utf-8")
-          import re
-          updated, count = re.subn(
-              r'expected = "[0-9a-f]{64}"',
-              f'expected = "{digest}"',
-              text,
-              count=1,
-          )
-          if count != 1:
-              raise SystemExit("Could not locate the single archive SHA-256 gate")
-          workflow.write_text(updated, encoding="utf-8")
           print(f"Tracked files: {len(files)}")
           print(f"Archive SHA-256: {digest}")
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add a-share-quant-system-v1.55.3-final-engineering.zip .github/workflows/v1553-archive-validation.yml
+          git add a-share-quant-system-v1.55.3-final-engineering.zip
           git commit -m "chore(release): rebuild source-identical V1.55.3 archive"
           git push origin HEAD
