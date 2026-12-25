@@ -45,7 +45,7 @@ jobs:
           from zipfile import ZipFile
 
           archive = Path("a-share-quant-system-v1.55.3-final-engineering.zip")
-          expected = "3ccc40476209b9c6c376ba6043bb738abf9180dc2d71aa3a3fb6433999736857"
+          expected = "6878b5d2f492e86584e78cb9dc8352b3fd301c0aceb2bf0d70517e401e45f537"
           if not archive.is_file():
               raise SystemExit(f"Missing archive: {archive}")
           actual = sha256(archive.read_bytes()).hexdigest()
