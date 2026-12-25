@@ -102,7 +102,7 @@ class SQLitePaperAccountTests(unittest.TestCase):
     def test_trade_id_cannot_be_reused_on_later_day(self):
         self.apply(DAY1, [fill("same-id", DAY1, Side.BUY, 100, 10.0)],
                    {"600000.SH": 10.0})
-        with self.assertRaisesRegex(ValueError, "重复成交trade_id"):
+        with self.assertRaisesRegex(ValueError, "重复成交\\s*trade_id"):
             self.apply(DAY2, [fill("same-id", DAY2, Side.BUY, 100, 10.0)],
                        {"600000.SH": 10.0})
 
