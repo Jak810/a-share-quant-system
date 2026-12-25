@@ -56,9 +56,9 @@ class PlanBacktesterTests(unittest.TestCase):
         plan = plan_for(history)
         entry = min(x.price for x in plan.entries if x.kind == "limit" and x.actionable)
         entry_bar = next_bar(61, open_=entry, high=entry + 0.08,
-                             low=entry - 0.01, close=entry + 0.03)
+                             low=plan.stop - 0.01, close=entry + 0.03)
         stop_bar = next_bar(62, open_=plan.stop - 0.02, high=plan.stop + 0.01,
-                            low=plan.stop - 0.03, close=plan.stop - 0.02)
+                            low=plan.stop - 0.03, close=plan.stop - 0.02, limit_down=True)
         retry_bar = next_bar(63, open_=plan.stop - 0.05, high=plan.stop,
                              low=plan.stop - 0.08, close=plan.stop - 0.06)
         report = self.engine.run([*history, entry_bar, stop_bar, retry_bar])
@@ -66,6 +66,7 @@ class PlanBacktesterTests(unittest.TestCase):
         self.assertEqual(report.trades[0].executed_at, entry_bar.timestamp)
         self.assertEqual(report.trades[1].executed_at, retry_bar.timestamp)
         self.assertIn(("t_plus_one_stop_triggered", 1), report.rejected)
+        self.assertIn(("stop_exit_blocked", 1), report.rejected)
         self.assertEqual(report.final_positions, ())
 
     def test_same_day_stop_and_target_uses_conservative_stop_first(self):
