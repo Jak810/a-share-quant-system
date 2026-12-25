@@ -471,7 +471,7 @@ class CorporateActionBacktestTests(unittest.TestCase):
 
     def test_buy_on_ex_date_receives_no_dividend_entitlement(self):
         engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
-        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.6, 9.6)]
+        bars = [bar(1), bar(2), bar(3, 9.6, 9.6), bar(4, 9.2, 9.2)]
         action = BacktestCorporateAction(
             "div-no-ex-date-buyer", "600000", dt(3).date(), 1, 1,
             0.5, 0.0, dt(4).date(), "verified-source",
