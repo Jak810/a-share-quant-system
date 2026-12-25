@@ -176,7 +176,7 @@ class CliWorkflowTests(unittest.TestCase):
         # historical end date. Reject before loading any bars from the store.
         with tempfile.TemporaryDirectory() as tmp:
             error = io.StringIO()
-            with redirect_stderr(error):
+            with contextlib.redirect_stderr(error):
                 result = main([
                     "signal", "--store", str(Path(tmp) / "missing.sqlite3"),
                     "--code", "600000", "--source", "test-feed",
