@@ -3,7 +3,8 @@ import unittest
 from unittest.mock import patch
 
 from qiyun.multiple_testing import (_winner_oos_rank_fraction, probability_of_backtest_overfitting,
-                                    adjust_p_values)
+                                    adjust_p_values, ResearchFamilyCandidate,
+                                    ResearchFamilyManifest, rank_research_family)
 
 
 class MultipleTestingCorrectionTests(unittest.TestCase):
@@ -139,6 +140,123 @@ class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
             probability_of_backtest_overfitting(rows, partitions=4),
             probability_of_backtest_overfitting(rows, partitions=4),
         )
+
+
+class CompleteResearchFamilyRankingTests(unittest.TestCase):
+    def _manifest(self):
+        rows = []
+        for i in range(4):
+            returns = tuple(
+                ((i + 1) * (j + 2) % 11 - 5) / 100 + (i * j % 3) / 1000
+                for j in range(16)
+            )
+            rows.append(ResearchFamilyCandidate(
+                f"candidate-{i}", returns, (i + 1) / 100,
+            ))
+        return ResearchFamilyManifest("family-2026-01", tuple(rows), partitions=4)
+
+    def _metrics(self, manifest):
+        return {
+            item.candidate_id: (0.10 - index * 0.01, 0.05 + index * 0.01)
+            for index, item in enumerate(manifest.candidates)
+        }
+
+    def test_complete_family_digest_and_correction_feed_ranking(self):
+        manifest = self._manifest()
+        result = rank_research_family(
+            manifest, self._metrics(manifest),
+            expected_manifest_sha256=manifest.sha256(),
+        )
+        self.assertEqual(result.correction.family_size, 4)
+        self.assertEqual(result.pbo.candidate_count, 4)
+        self.assertEqual([item.rank for item in result.candidates], [1, 2, 3, 4])
+        self.assertEqual(result.manifest_sha256, manifest.sha256())
+        self.assertTrue(all(item.adjusted_p_value >= item.raw_p_value
+                            for item in result.candidates))
+
+    def test_manifest_digest_mismatch_fails_closed(self):
+        manifest = self._manifest()
+        with self.assertRaisesRegex(ValueError, "摘要不匹配"):
+            rank_research_family(
+                manifest, self._metrics(manifest),
+                expected_manifest_sha256="0" * 64,
+            )
+
+    def test_missing_or_extra_validation_candidate_fails_closed(self):
+        manifest = self._manifest()
+        metrics = self._metrics(manifest)
+        with self.assertRaisesRegex(ValueError, "完全一致"):
+            rank_research_family(
+                manifest, {key: value for key, value in metrics.items()
+                           if key != "candidate-3"},
+                expected_manifest_sha256=manifest.sha256(),
+            )
+        with self.assertRaisesRegex(ValueError, "完全一致"):
+            rank_research_family(
+                manifest, {**metrics, "unregistered": (0.1, 0.1)},
+                expected_manifest_sha256=manifest.sha256(),
+            )
+
+    def test_duplicate_trial_ids_fail_closed(self):
+        manifest = self._manifest()
+        duplicate = ResearchFamilyManifest(
+            manifest.family_id,
+            manifest.candidates + (manifest.candidates[0],),
+            partitions=4,
+        )
+        metrics = {**self._metrics(manifest), "unused": (0.0, 0.0)}
+        with self.assertRaisesRegex(ValueError, "重复候选ID"):
+            rank_research_family(
+                duplicate, metrics,
+                expected_manifest_sha256=duplicate.sha256(),
+            )
+
+    def test_failed_and_abandoned_trials_remain_in_correction_family(self):
+        manifest = self._manifest()
+        expanded = ResearchFamilyManifest(
+            manifest.family_id,
+            manifest.candidates + (
+                ResearchFamilyCandidate("failed-run-1", (), None, "failed"),
+                ResearchFamilyCandidate("abandoned-run-2", (), None, "abandoned"),
+            ),
+            partitions=4,
+        )
+        result = rank_research_family(
+            expanded, self._metrics(manifest),
+            expected_manifest_sha256=expanded.sha256(),
+        )
+        self.assertEqual(result.correction.family_size, 6)
+        self.assertEqual(result.pbo.candidate_count, 4)
+        corrected = {item.hypothesis: item.adjusted_p_value
+                     for item in result.correction.hypotheses}
+        self.assertEqual(corrected["failed-run-1"], 1.0)
+        self.assertEqual(corrected["abandoned-run-2"], 1.0)
+
+    def test_missing_p_value_fails_closed(self):
+        manifest = self._manifest()
+        incomplete = ResearchFamilyManifest(
+            manifest.family_id,
+            tuple(ResearchFamilyCandidate(item.candidate_id, item.returns, float("nan"))
+                  if item.candidate_id == "candidate-2" else item
+                  for item in manifest.candidates),
+            partitions=4,
+        )
+        with self.assertRaisesRegex(ValueError, "p值"):
+            rank_research_family(
+                incomplete, self._metrics(incomplete),
+                expected_manifest_sha256=incomplete.sha256(),
+            )
+
+    def test_pbo_gate_blocks_all_candidates_when_family_overfits(self):
+        # Use the normal deterministic family but force a strict threshold.
+        manifest = self._manifest()
+        result = rank_research_family(
+            manifest, self._metrics(manifest),
+            expected_manifest_sha256=manifest.sha256(),
+            max_pbo=0.0,
+        )
+        if result.pbo.probability_of_backtest_overfitting > 0:
+            self.assertEqual(result.admitted_for_further_review, ())
 
 
 if __name__ == "__main__":
