@@ -1,6 +1,11 @@
 name: Deploy free mobile PWA
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/deploy-mobile-pwa.yml"
   push:
     branches: [main]
     paths:
