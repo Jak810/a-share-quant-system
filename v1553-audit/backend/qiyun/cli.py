@@ -1,0 +1,218 @@
+"""Command-line entry points for safe local research workflows.
+
+Commands never connect to a broker. Historical exchange flags must be supplied
+explicitly; the CLI does not infer them from ticker prefixes or current rules.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from datetime import date, datetime
+from typing import Sequence
+
+from .akshare_provider import AkShareDailyProvider
+from .backtest import FeeSchedule
+from .data_ingest import load_ohlcv_csv
+from .historical_flags import HistoricalFlagsCsvResolver
+from .market_store import BarRequest, SQLiteMarketStore, sync_provider
+from .plan_backtest import PlanBar, run_plan_walk_forward
+from .strategy import build_plan
+
+
+def _date(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("日期必须使用YYYY-MM-DD") from exc
+
+
+def _json_default(value):
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if hasattr(value, "value"):
+        return value.value
+    raise TypeError(f"不能序列化类型: {type(value).__name__}")
+
+
+def _emit(payload: object) -> None:
+    print(json.dumps(payload, ensure_ascii=False, default=_json_default,
+                     sort_keys=True, allow_nan=False))
+
+
+def _add_store_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--store", required=True, help="SQLite行情库文件路径")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="qiyun",
+        description="启运量化研究CLI（仅研究/回测，不连接券商）",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    update = commands.add_parser("update", help="导入CSV行情或使用AkShare同步")
+    _add_store_argument(update)
+    update_source = update.add_mutually_exclusive_group(required=True)
+    update_source.add_argument("--csv", help="含完整OHLCV及历史交易标记的标准CSV")
+    update_source.add_argument("--akshare", action="store_true", help="使用AkShare日线适配器")
+    update.add_argument("--source", help="CSV声明的数据来源标识")
+    update.add_argument("--flags-csv", help="AkShare所需的权威历史交易标记CSV")
+    update.add_argument("--codes", nargs="+", help="AkShare证券代码列表")
+    update.add_argument("--start", type=_date, help="AkShare起始日期")
+    update.add_argument("--end", type=_date, help="AkShare结束日期")
+    update.add_argument("--adjustment", choices=("raw", "forward", "backward"), default="raw")
+
+    backtest = commands.add_parser("backtest", help="运行StrategyPlan的训练/验证/测试回测")
+    _add_store_argument(backtest)
+    backtest.add_argument("--code", required=True)
+    backtest.add_argument("--source", required=True)
+    backtest.add_argument("--start", type=_date, required=True)
+    backtest.add_argument("--end", type=_date, required=True)
+    backtest.add_argument("--train-end", type=_date, required=True)
+    backtest.add_argument("--validation-end", type=_date, required=True)
+    backtest.add_argument("--test-end", type=_date, required=True)
+    backtest.add_argument("--initial-cash", type=float, required=True)
+    backtest.add_argument("--commission-rate", type=float, required=True)
+    backtest.add_argument("--minimum-commission", type=float, required=True)
+    backtest.add_argument("--sell-tax-rate", type=float, required=True)
+    backtest.add_argument("--transfer-rate", type=float, required=True)
+    backtest.add_argument("--slippage-bps", type=float, required=True)
+    backtest.add_argument("--max-stop-pct", type=float, default=0.10)
+
+    signal = commands.add_parser("signal", help="基于历史OHLC生成结构策略计划")
+    _add_store_argument(signal)
+    signal.add_argument("--code", required=True)
+    signal.add_argument("--source", required=True)
+    signal.add_argument("--start", type=_date, required=True)
+    signal.add_argument("--end", type=_date, required=True)
+    signal.add_argument("--adjustment", choices=("raw", "forward", "backward"), default="raw")
+    signal.add_argument("--max-stop-pct", type=float, default=0.10)
+
+    return parser
+
+
+def _update(args: argparse.Namespace) -> int:
+    store = SQLiteMarketStore(args.store)
+    if args.csv:
+        if not args.source:
+            raise ValueError("CSV导入必须显式提供--source")
+        batch = load_ohlcv_csv(args.csv, expected_source=args.source)
+        inserted, unchanged = store.write_batch(batch)
+        _emit({
+            "status": "success",
+            "provider": batch.source,
+            "batch_sha256": batch.sha256,
+            "received_bars": batch.row_count,
+            "inserted_bars": inserted,
+            "unchanged_bars": unchanged,
+            "adjustment_basis": batch.adjustment_basis,
+        })
+        return 0
+
+    if not args.flags_csv or not args.codes or args.start is None or args.end is None:
+        raise ValueError("AkShare更新必须提供--flags-csv、--codes、--start和--end")
+    request = BarRequest(tuple(args.codes), args.start, args.end, args.adjustment)
+    resolver = HistoricalFlagsCsvResolver.from_csv(args.flags_csv)
+    provider = AkShareDailyProvider(flags_resolver=resolver)
+    report = sync_provider(provider, request, store)
+    _emit(asdict(report))
+    return 0
+
+
+def _backtest(args: argparse.Namespace) -> int:
+    if args.end < args.start:
+        raise ValueError("--end不能早于--start")
+    store = SQLiteMarketStore(args.store)
+    bars = store.load_bars(
+        (args.code,), args.start, args.end,
+        source=args.source, adjustment_basis="raw",
+    )
+    if len(bars) < 61:
+        raise ValueError("计划回测至少需要61根完整OHLC日K")
+    plan_bars = tuple(
+        PlanBar(
+            bar.code, bar.timestamp, bar.open, bar.high, bar.low, bar.close,
+            bar.source, bar.suspended, bar.limit_up, bar.limit_down,
+        )
+        for bar in bars
+    )
+    fees = FeeSchedule(
+        args.commission_rate, args.minimum_commission, args.sell_tax_rate,
+        args.transfer_rate, args.slippage_bps,
+    )
+    result = run_plan_walk_forward(
+        plan_bars,
+        train_end=args.train_end,
+        validation_end=args.validation_end,
+        test_end=args.test_end,
+        initial_cash=args.initial_cash,
+        fees=fees,
+        max_stop_pct=args.max_stop_pct,
+    )
+    _emit({
+        "status": "research_only",
+        "code": args.code,
+        "source": args.source,
+        "adjustment_basis": "raw",
+        "train": asdict(result.train),
+        "validation": asdict(result.validation),
+        "test": asdict(result.test),
+        "warning": (
+            "当前计划回测未接入公司行为事件；若样本期包含拆股、送转或分红，"
+            "必须先完成公司行为校正后才能用于策略验收。"
+        ),
+    })
+    return 0
+
+
+def _signal(args: argparse.Namespace) -> int:
+    if args.end < args.start:
+        raise ValueError("--end不能早于--start")
+    store = SQLiteMarketStore(args.store)
+    bars = store.load_bars(
+        (args.code,), args.start, args.end,
+        source=args.source, adjustment_basis=args.adjustment,
+    )
+    if len(bars) < 61:
+        raise ValueError("结构计划至少需要61根完整OHLC日K")
+    if any(bar.suspended for bar in bars[-61:]):
+        raise ValueError("最近61根K线包含停牌日，拒绝生成结构计划")
+    history = [
+        {"open": bar.open, "high": bar.high, "low": bar.low,
+         "close": bar.close, "volume": bar.volume}
+        for bar in bars[-61:]
+    ]
+    plan = build_plan(args.code, history, bars[-1].close, args.max_stop_pct)
+    _emit({
+        "status": "research_only",
+        "code": args.code,
+        "as_of": bars[-1].timestamp.isoformat(),
+        "source": args.source,
+        "adjustment_basis": args.adjustment,
+        "plan": asdict(plan),
+        "warning": "仅为研究计划，不构成交易指令或自动委托。",
+    })
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "update":
+            return _update(args)
+        if args.command == "backtest":
+            return _backtest(args)
+        if args.command == "signal":
+            return _signal(args)
+        parser.error("未知命令")
+    except Exception as exc:
+        print(f"qiyun: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

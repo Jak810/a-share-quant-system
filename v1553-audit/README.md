@@ -253,3 +253,54 @@ V1.38 在正式纸面订单创建入口增加多进程预算竞争验证，覆�
 `backend/qiyun/unified_fill.py` 的成交入口现在强制独立成交报告验证器和签名报告，并将逐笔报告证据与统一成交、预算、现金、持仓及成交后快照在同一SQLite事务入账。重复/乱序/撤单后迟到报告进入不可变隔离记录并冻结账户。缺少权威成交报告时拒绝入账。
 
 当前全量后端测试490项通过（Python 3.13，`-W error::ResourceWarning`）。生产wheel隔离安装通过，排除测试支持代码。以上是单机SQLite PAPER参考实现；真实券商签名/来源验证器、DecisionPipeline准入集成、生产密钥托管、UNKNOWN权威恢复、生产HA/灾备、境内部署和独立验收仍未完成。本版本不连接券商、不提交真实订单、不具备实盘准入条件。详见 `docs/FINAL_DELIVERY_GAP_REGISTER.md`。
+
+
+## V1.55.3 CLI（研究/回测，不连接券商）
+
+在 `v1553-audit/` 项目根目录安装后，可使用统一命令：
+
+```bash
+python -m pip install -e .
+qiyun --help
+```
+
+### 更新行情
+
+导入带完整OHLCV和显式历史标记的标准CSV：
+
+```bash
+qiyun update --store data/market.sqlite --csv data/ohlcv.csv --source vendor_name
+```
+
+使用AkShare时，必须额外提供权威历史交易标记CSV；不能缺省或按证券代码猜测：
+
+```bash
+qiyun update --store data/market.sqlite --akshare \
+  --codes 600000 000001 --start 2024-01-01 --end 2026-12-31 \
+  --adjustment raw --flags-csv data/historical_flags.csv
+```
+
+历史标记CSV表头必须恰好为：
+
+`code,date,suspended,limit_up,limit_down`
+
+每个AkShare返回的证券/交易日都必须有一行；缺失、重复或不明确的标记会拒绝更新。此解析器只读取显式标记，不负责推导板块、ST、上市阶段或交易所规则。
+
+### 生成结构计划
+
+```bash
+qiyun signal --store data/market.sqlite --code 600000 --source vendor_name \
+  --start 2026-01-01 --end 2026-12-31 --adjustment raw
+```
+
+### 计划回测
+
+```bash
+qiyun backtest --store data/market.sqlite --code 600000 --source vendor_name \
+  --start 2024-01-01 --end 2026-12-31 \
+  --train-end 2025-06-30 --validation-end 2026-01-01 --test-end 2026-10-01 \
+  --initial-cash 100000 --commission-rate 0.0003 --minimum-commission 5 \
+  --sell-tax-rate 0.0005 --transfer-rate 0.00001 --slippage-bps 5
+```
+
+计划回测要求完整OHLC、明确停牌/涨跌停标记、显式费率和独立训练/验证/测试账本。当前计划回测尚未把公司行为事件接入执行引擎，也不自动验证交易日历；样本期如包含拆股、送转、分红，或输入日期未经可信交易日历核验，结果只能作为探索性输出，不得作为策略准入或盈利结论。所有CLI命令均不创建券商委托。

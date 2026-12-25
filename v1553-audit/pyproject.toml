@@ -8,6 +8,9 @@ dependencies = []
 [tool.unittest]
 start-directory = "backend/tests"
 
+[project.scripts]
+qiyun = "qiyun.cli:main"
+
 [project.optional-dependencies]
 market-data = ["akshare>=1.16.0"]
 
