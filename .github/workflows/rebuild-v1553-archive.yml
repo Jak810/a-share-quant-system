@@ -42,7 +42,7 @@ jobs:
           workflow = Path(".github/workflows/v1553-archive-validation.yml")
           tracked = subprocess.check_output(
               ["git", "ls-files", "-z", "v1553-audit"]
-          ).split(b"\\0")
+          ).split(b"\0")
           files = [Path(raw.decode("utf-8")) for raw in tracked if raw]
           if not files or not Path("v1553-audit/pyproject.toml").is_file():
               raise SystemExit("Tracked V1.55.3 source tree is incomplete")
