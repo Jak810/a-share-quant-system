@@ -55,7 +55,7 @@ class SQLitePaperAccount:
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS paper_fills (
-                    trade_id TEXT PRIMARY KEY,
+                    trade_id TEXT NOT NULL,
                     account_id TEXT NOT NULL REFERENCES paper_accounts(account_id),
                     session_date TEXT NOT NULL,
                     code TEXT NOT NULL,
@@ -65,7 +65,8 @@ class SQLitePaperAccount:
                     fees REAL NOT NULL CHECK(fees >= 0),
                     executed_at TEXT NOT NULL,
                     source TEXT NOT NULL,
-                    realized_pnl REAL NOT NULL
+                    realized_pnl REAL NOT NULL,
+                    PRIMARY KEY(account_id, trade_id)
                 );
                 CREATE INDEX IF NOT EXISTS idx_paper_fills_account_date
                     ON paper_fills(account_id, session_date);
