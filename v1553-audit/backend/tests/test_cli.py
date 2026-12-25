@@ -133,7 +133,17 @@ class CliWorkflowTests(unittest.TestCase):
                     "slippage_bps": 5,
                 }]
             }), encoding="utf-8")
-            actions_path.write_text("[]", encoding="utf-8")
+            actions_path.write_text(json.dumps([{
+                "action_id": "cli-action-1",
+                "code": "600000",
+                "effective_date": date(2026, 3, 17).isoformat(),
+                "split_numerator": 1,
+                "split_denominator": 1,
+                "cash_dividend_per_share": 0.10,
+                "withholding_rate": 0.10,
+                "payable_date": date(2026, 3, 18).isoformat(),
+                "source": "verified-test-actions",
+            }]), encoding="utf-8")
 
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main([
@@ -159,7 +169,7 @@ class CliWorkflowTests(unittest.TestCase):
                 ]), 0)
             result = json.loads(output.getvalue())
             self.assertEqual(result["fee_schedule_mode"], "effective_dated")
-            self.assertFalse(result["corporate_actions_supplied"])
+            self.assertTrue(result["corporate_actions_supplied"])
 
     def test_update_requires_source_for_csv_and_flags_for_akshare(self):
         with tempfile.TemporaryDirectory() as tmp:
