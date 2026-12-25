@@ -216,19 +216,24 @@ class PlanBacktester:
                                 # A buy limit may receive price improvement on a
                                 # downward opening gap; never fill above its limit.
                                 fill_price = min(bar.open, entry_price)
-                                execute(Side.BUY, shares, fill_price, bar, entry_name)
-                                lots = shares // self.risk_config.lot_size
-                                first = (lots + 2) // 3
-                                second = (lots - first + 1) // 2
-                                third = lots - first - second
-                                tranches = [
-                                    first * self.risk_config.lot_size,
-                                    second * self.risk_config.lot_size,
-                                    third * self.risk_config.lot_size,
-                                ]
-                                position = _PositionPlan(
-                                    pending_plan, shares, day, tranches, set()
-                                )
+                                if fill_price <= stop:
+                                    # An opening gap through the structural stop
+                                    # invalidates the entry; do not buy below stop.
+                                    reject("entry_gap_below_stop")
+                                else:
+                                    execute(Side.BUY, shares, fill_price, bar, entry_name)
+                                    lots = shares // self.risk_config.lot_size
+                                    first = (lots + 2) // 3
+                                    second = (lots - first + 1) // 2
+                                    third = lots - first - second
+                                    tranches = [
+                                        first * self.risk_config.lot_size,
+                                        second * self.risk_config.lot_size,
+                                        third * self.risk_config.lot_size,
+                                    ]
+                                    position = _PositionPlan(
+                                        pending_plan, shares, day, tranches, set()
+                                    )
                         pending_candidates = ()
                         pending_plan = None
                 # A-share limit orders are modeled as session orders: any
