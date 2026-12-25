@@ -261,6 +261,8 @@ V1.38 在正式纸面订单创建入口增加多进程预算竞争验证，覆�
 
 ```bash
 python -m pip install -e .
+# 如需AkShare数据适配器：
+python -m pip install -e ".[market-data]"
 qiyun --help
 ```
 
