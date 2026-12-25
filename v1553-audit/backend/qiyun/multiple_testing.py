@@ -219,7 +219,8 @@ def adjust_p_values(
 class ResearchFamilyCandidate:
     candidate_id: str
     returns: tuple[float, ...]
-    raw_p_value: float
+    raw_p_value: float | None
+    status: str = "completed"
 
 
 @dataclass(frozen=True)
@@ -238,7 +239,8 @@ class ResearchFamilyManifest:
             "candidates": [
                 {"candidate_id": item.candidate_id,
                  "returns": list(item.returns),
-                 "raw_p_value": item.raw_p_value}
+                 "raw_p_value": item.raw_p_value,
+                 "status": item.status}
                 for item in self.candidates
             ],
         }
@@ -291,9 +293,9 @@ def rank_research_family(
         raise ValueError("family_id必须为非空字符串")
     if not isinstance(manifest.candidates, tuple) or len(manifest.candidates) < 4:
         raise ValueError("实验家族必须以tuple列出至少4个候选/尝试")
-    ids = [item.candidate_id for item in manifest.candidates]
     if any(not isinstance(item, ResearchFamilyCandidate) for item in manifest.candidates):
         raise ValueError("实验家族包含无效候选记录")
+    ids = [item.candidate_id for item in manifest.candidates]
     if any(not isinstance(item, str) or not item.strip() for item in ids):
         raise ValueError("候选ID必须为非空字符串")
     if len(set(ids)) != len(ids):
@@ -302,8 +304,24 @@ def rank_research_family(
     if (not isinstance(expected_manifest_sha256, str)
             or digest != expected_manifest_sha256):
         raise ValueError("实验家族清单摘要不匹配，拒绝排名")
-    if not isinstance(validation_metrics, dict) or set(validation_metrics) != set(ids):
-        raise ValueError("验证指标必须与完整实验家族候选ID完全一致")
+    completed = [item for item in manifest.candidates if item.status == "completed"]
+    failed = [item for item in manifest.candidates if item.status in {"failed", "abandoned"}]
+    if len(completed) < 4:
+        raise ValueError("完整实验家族至少需要4个成功完成且有收益序列的候选")
+    if len(completed) + len(failed) != len(manifest.candidates):
+        raise ValueError("实验状态仅支持completed、failed、abandoned")
+    for item in manifest.candidates:
+        if item.status == "completed":
+            if not isinstance(item.returns, tuple) or not item.returns:
+                raise ValueError("已完成候选必须提供收益序列")
+            if item.raw_p_value is None:
+                raise ValueError("已完成候选必须提供原始p值")
+        else:
+            if item.returns != () or item.raw_p_value is not None:
+                raise ValueError("失败或放弃的试验必须显式记录空收益和空p值")
+    completed_ids = {item.candidate_id for item in completed}
+    if not isinstance(validation_metrics, dict) or set(validation_metrics) != completed_ids:
+        raise ValueError("验证指标必须与完整家族中已完成候选ID完全一致")
     if isinstance(max_pbo, bool) or not isinstance(max_pbo, Real):
         raise ValueError("max_pbo必须为[0, 1]内有限数值")
     pbo_limit = float(max_pbo)
@@ -324,11 +342,16 @@ def rank_research_family(
             raise ValueError("验证收益和回撤必须为有限数值且回撤不得为负")
         normalized_metrics[candidate_id] = (net_value, drawdown_value)
 
-    p_values = {item.candidate_id: item.raw_p_value for item in manifest.candidates}
+    # Failed/abandoned trials remain in the correction family with p=1.0;
+    # they are not silently omitted from the multiple-testing denominator.
+    p_values = {
+        item.candidate_id: (item.raw_p_value if item.status == "completed" else 1.0)
+        for item in manifest.candidates
+    }
     correction = adjust_p_values(p_values, method=correction_method, alpha=alpha)
     corrected = {item.hypothesis: item for item in correction.hypotheses}
     pbo = probability_of_backtest_overfitting(
-        [item.returns for item in manifest.candidates],
+        [item.returns for item in completed],
         partitions=manifest.partitions,
     )
     ranked_ids = sorted(
