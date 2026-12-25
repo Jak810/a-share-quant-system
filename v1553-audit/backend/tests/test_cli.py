@@ -171,6 +171,21 @@ class CliWorkflowTests(unittest.TestCase):
             self.assertEqual(result["fee_schedule_mode"], "effective_dated")
             self.assertTrue(result["corporate_actions_supplied"])
 
+    def test_historical_signal_rejects_non_point_in_time_adjustment(self):
+        # qfq/hfq data may incorporate corporate actions after the requested
+        # historical end date. Reject before loading any bars from the store.
+        with tempfile.TemporaryDirectory() as tmp:
+            error = io.StringIO()
+            with redirect_stderr(error):
+                result = main([
+                    "signal", "--store", str(Path(tmp) / "missing.sqlite3"),
+                    "--code", "600000", "--source", "test-feed",
+                    "--start", "2026-01-01", "--end", "2026-04-01",
+                    "--adjustment", "forward",
+                ])
+            self.assertEqual(result, 2)
+            self.assertIn("历史日期信号禁止使用前复权/后复权行情", error.getvalue())
+
     def test_update_requires_source_for_csv_and_flags_for_akshare(self):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = str(Path(tmp) / "market.sqlite")
