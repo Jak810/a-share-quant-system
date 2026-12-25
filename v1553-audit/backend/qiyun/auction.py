@@ -265,3 +265,69 @@ def execute_auction_orders(
     if total_filled > observation.matched_volume:
         raise ValueError("订单分配总成交量超过竞价总撮合量")
     return tuple(results)
+
+
+
+def apply_auction_executions(
+    orders: tuple[AuctionOrder, ...],
+    executions: tuple[AuctionExecution, ...],
+    *,
+    ledger,
+    fee_calculator,
+) -> tuple:
+    """Atomically apply confirmed auction fills to the paper ledger.
+
+    The caller must first obtain executions from execute_auction_orders using
+    point-in-time, order-level allocation evidence. Zero-fill outcomes are
+    retained by the caller as execution records and do not mutate the ledger.
+    A failed fill rejects the whole batch: cash, lots, realized P&L and applied
+    trade IDs remain unchanged.
+    """
+    from copy import deepcopy
+    from collections.abc import Callable
+    from .ledger import Fill, PaperLedger, Side
+
+    if not isinstance(ledger, PaperLedger):
+        raise ValueError("ledger必须为PaperLedger")
+    if not callable(fee_calculator):
+        raise ValueError("fee_calculator必须可调用")
+    order_ids = [item.order_id for item in orders]
+    execution_ids = [item.order_id for item in executions]
+    if len(order_ids) != len(set(order_ids)) or set(order_ids) != set(execution_ids):
+        raise ValueError("竞价执行结果必须与订单ID一一对应")
+    if len(execution_ids) != len(set(execution_ids)):
+        raise ValueError("竞价执行结果存在重复订单ID")
+
+    by_order = {item.order_id: item for item in orders}
+    staged = deepcopy(ledger)
+    fills = []
+    for result in executions:
+        order = by_order[result.order_id]
+        if result.execution_phase is not order.phase:
+            raise ValueError("竞价执行阶段与订单不一致")
+        if result.filled_quantity < 0 or result.filled_quantity > order.quantity:
+            raise ValueError("竞价成交数量超出订单范围")
+        if result.filled_quantity == 0:
+            if result.fill_price is not None:
+                raise ValueError("零成交结果不得包含成交价")
+            continue
+        if result.status not in {AuctionStatus.FILLED, AuctionStatus.PARTIAL}:
+            raise ValueError("非成交状态不得应用到资金持仓账本")
+        if result.fill_price is None or not isfinite(result.fill_price) or result.fill_price <= 0:
+            raise ValueError("竞价成交价格无效")
+        side = Side.BUY if order.side == "buy" else Side.SELL
+        fees = fee_calculator(side, result.filled_quantity, result.fill_price)
+        trade_id = f"auction:{order.session_date.isoformat()}:{order.phase.value}:{order.order_id}"
+        fill = Fill(
+            trade_id, order.code, side, result.filled_quantity,
+            result.fill_price, fees, order.submitted_at.replace(
+                hour=15 if order.phase is AuctionPhase.CLOSING else 9,
+                minute=0, second=0, microsecond=0,
+            ),
+            f"auction:{order.phase.value}:{result.execution_source}",
+        )
+        staged.apply(fill)
+        fills.append(fill)
+
+    object.__setattr__(ledger, "__dict__", staged.__dict__)
+    return tuple(fills)
