@@ -147,8 +147,8 @@ jobs:
               "**DIFFERENT — regenerate the committed ZIP from the reviewed Git source before release.**",
               "",
           ]
-          Path("archive_consistency_report.md").write_text("\\n".join(lines), encoding="utf-8")
-          print(lines[-3])
+          Path("archive_consistency_report.md").write_text("\n".join(lines), encoding="utf-8")
+          print(lines[-2])
           PY
 
       - name: Install pinned CI dependencies
