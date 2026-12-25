@@ -16,10 +16,10 @@
 
 ## 当前代码
 
-- `cloudflare/worker/src/index.js`：Worker API，含健康检查、密码登录、HttpOnly 会话 Cookie、登出、只读账户概览和日净值历史。
+- `cloudflare/worker/src/index.js`：Worker API，含健康检查、密码登录、短期 Bearer 会话令牌、登出、只读账户概览和日净值历史。
 - `cloudflare/worker/migrations/0001_initial.sql`：D1 schema。
 - `cloudflare/worker/wrangler.toml`：部署配置模板。必须先替换 D1 database ID。
-- API 只允许指定 Pages Origin，并要求自定义请求头；会话 Cookie 为 HttpOnly、Secure、SameSite=None。密码只作为 Cloudflare Worker Secret 配置，不得写入仓库或网页。
+- API 只允许指定 Pages Origin，并要求自定义请求头；会话令牌只保存在页面内存中，不写入 localStorage/sessionStorage；刷新后需重新登录。密码只作为 Cloudflare Worker Secret 配置，不得写入仓库或网页。
 - `/health` 不含账户数据；`/api/overview`、`/api/sessions` 需要登录。
 - 当前 API 是只读读模型。Python SQLite PAPER 账本尚未同步到 D1，尚无每日调度、数据供应商接入或手机端登录 UI。因此本 PR 合并后也不代表后台已经上线。
 
