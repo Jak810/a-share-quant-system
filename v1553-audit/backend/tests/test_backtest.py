@@ -117,6 +117,54 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(report.closed_trade_count, 1)
         self.assertNotIn("sell_pending_at_end", report.rejected_orders)
 
+    def test_same_session_sell_is_t_plus_one_regardless_of_input_order(self):
+        # A sell listed before the buy must not be dropped as insufficient
+        # holdings; same-session buys are applied first, then T+1 blocks the sell.
+        orders = [order("s1", Side.SELL, 1), order("b1", Side.BUY, 1)]
+        report = self.engine.run([bar(1), bar(2), bar(3)], orders)
+        self.assertEqual(report.trade_count, 2)
+        self.assertEqual(report.trades[0].side, Side.BUY)
+        self.assertEqual(report.trades[1].side, Side.SELL)
+        self.assertEqual(report.trades[1].order_id, "s1")
+        self.assertEqual(report.trades[1].executed_at, dt(3))
+        self.assertEqual(report.rejected_orders["t_plus_one"], 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+
+    def test_duplicate_sell_intents_cannot_create_duplicate_exit_fills(self):
+        # Two distinct sell IDs target the same 100-share position. Exactly
+        # one may close it; the other is terminally rejected, never retried.
+        orders = [
+            order("b1", Side.BUY, 1),
+            order("s1", Side.SELL, 2),
+            order("s2", Side.SELL, 2),
+        ]
+        report = self.engine.run([bar(1), bar(2), bar(3), bar(4)], orders)
+        sells = [trade for trade in report.trades if trade.side == Side.SELL]
+        self.assertEqual(len(sells), 1)
+        self.assertEqual(sells[0].order_id, "s1")
+        self.assertEqual(sells[0].quantity, 100)
+        self.assertEqual(report.rejected_orders["insufficient_position"], 1)
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+        self.assertEqual(report.closed_trade_count, 1)
+
+    def test_t_plus_one_waits_until_all_requested_shares_are_sellable(self):
+        # Two 100-share lots are bought on the same session. On the next
+        # session neither is sellable; one session later only the first lot
+        # is sellable; the 200-share exit must wait for both lots.
+        orders = [
+            order("b1", Side.BUY, 1),
+            order("b2", Side.BUY, 2),
+            order("s1", Side.SELL, 2, qty=200),
+        ]
+        report = self.engine.run([bar(1), bar(2), bar(3), bar(4)], orders)
+        self.assertEqual(report.trade_count, 3)
+        self.assertEqual(report.rejected_orders["t_plus_one"], 1)
+        self.assertEqual(report.trades[-1].order_id, "s1")
+        self.assertEqual(report.trades[-1].quantity, 200)
+        self.assertEqual(report.trades[-1].executed_at, dt(4))
+        self.assertNotIn("sell_pending_at_end", report.rejected_orders)
+        self.assertEqual(report.closed_trade_count, 1)
+
     def test_fees_reduce_final_asset(self):
         bars = [bar(1), bar(2, 10, 10), bar(3, 11, 11), bar(4, 11, 11)]
         orders = [order("b1", Side.BUY, 1), order("s1", Side.SELL, 3)]

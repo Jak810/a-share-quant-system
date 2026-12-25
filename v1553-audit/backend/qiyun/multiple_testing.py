@@ -129,7 +129,7 @@ def probability_of_backtest_overfitting(
         out_scores = [_sharpe(flatten(row, out_sample_blocks)) for row in rows]
         rank_fraction = _winner_oos_rank_fraction(in_scores, out_scores)
         rank_fractions.append(rank_fraction)
-        if rank_fraction <= 0.5:
+        if rank_fraction < 0.5:
             below_median += 1
 
     pbo = below_median / split_count

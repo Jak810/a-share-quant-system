@@ -1,5 +1,6 @@
 import math
 import unittest
+from unittest.mock import patch
 
 from qiyun.multiple_testing import (_winner_oos_rank_fraction, probability_of_backtest_overfitting,
                                     adjust_p_values)
@@ -122,6 +123,15 @@ class ProbabilityOfBacktestOverfittingTests(unittest.TestCase):
         rows = [[1e308] * 16 for _ in range(4)]
         with self.assertRaisesRegex(ValueError, "均值统计溢出"):
             probability_of_backtest_overfitting(rows, partitions=4)
+
+    def test_exact_median_oos_rank_is_not_counted_as_overfitting(self):
+        # PBO is P(omega < 0.5), not P(omega <= 0.5). A median-rank tie
+        # must therefore contribute zero to the overfitting count.
+        with patch("qiyun.multiple_testing._winner_oos_rank_fraction", return_value=0.5):
+            result = probability_of_backtest_overfitting(self._matrix(), partitions=4)
+        self.assertEqual(result.below_median_count, 0)
+        self.assertEqual(result.probability_of_backtest_overfitting, 0.0)
+        self.assertEqual(result.median_oos_rank_fraction, 0.5)
 
     def test_is_deterministic(self):
         rows = self._matrix()

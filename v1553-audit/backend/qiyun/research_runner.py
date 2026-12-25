@@ -14,8 +14,16 @@ import hashlib
 import json
 from typing import Sequence
 
-from .backtest import EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import BacktestOrder, EventBacktester, FeeSchedule, HistoricalBar
+from .ledger import Side
 from .signals import sma_crossover_orders
+
+
+def _require_sha256(value: object, name: str) -> str:
+    if (not isinstance(value, str) or len(value) != 64
+            or any(char not in "0123456789abcdef" for char in value)):
+        raise ValueError(f"{name}必须为64位小写SHA-256十六进制摘要")
+    return value
 
 
 @dataclass(frozen=True)
@@ -67,6 +75,40 @@ def _period_result(start: date, end: date, report) -> PeriodResult:
         tuple(daily_returns),
         tuple(equity for _, equity in selected),
     )
+
+
+def _sma_segment_seed_orders(
+    bars: Sequence[HistoricalBar], *, fast_window: int, slow_window: int,
+    quantity: int, boundary: date,
+) -> tuple[BacktestOrder, ...]:
+    """Seed a fresh segment when the completed boundary state is already long.
+
+    A walk-forward partition starts with a fresh ledger, but its strategy
+    indicators may use all completed history through the boundary. If the
+    fast average is above the slow average at that point, create a synthetic
+    boundary signal so the segment can enter on its first eligible session.
+    """
+    grouped: dict[str, list[HistoricalBar]] = {}
+    for bar in bars:
+        if bar.timestamp.date() <= boundary:
+            grouped.setdefault(bar.code, []).append(bar)
+    seeds = []
+    for code, history in sorted(grouped.items()):
+        history.sort(key=lambda item: item.timestamp)
+        if len(history) < slow_window:
+            continue
+        closes = [item.close for item in history]
+        fast = sum(closes[-fast_window:]) / fast_window
+        slow = sum(closes[-slow_window:]) / slow_window
+        if fast > slow:
+            last = history[-1]
+            seeds.append(BacktestOrder(
+                order_id=f"sma-{code}-{boundary.isoformat()}-segment-seed-buy",
+                code=code, side=Side.BUY, quantity=quantity,
+                signal_at=last.timestamp,
+                source="sma-crossover-research-segment-seed",
+            ))
+    return tuple(seeds)
 
 
 def run_sma_parameter_grid(
@@ -138,6 +180,15 @@ def run_sma_parameter_grid(
             eligible = [o for o in all_orders
                         if (o.signal_at.date() >= start if index == 0 else o.signal_at.date() > start)
                         and o.signal_at.date() < end]
+            if index > 0:
+                # Each validation/test segment has a fresh ledger. Rebuild
+                # the indicator state at its left boundary and seed a buy
+                # when the strategy is already long, rather than waiting for
+                # a new crossover that may never occur inside the segment.
+                eligible.extend(_sma_segment_seed_orders(
+                    bars, fast_window=fast, slow_window=slow,
+                    quantity=quantity, boundary=start,
+                ))
             visible_bars = [bar for bar in bars if bar.timestamp.date() < end]
             if not visible_bars:
                 raise ValueError("区间内没有可用行情")
@@ -283,10 +334,8 @@ def run_registered_sma_parameter_grid(
                         ("run_id", run_id), ("created_by", created_by)):
         if not isinstance(value, str) or not value or value != value.strip():
             raise ValueError(name + "必须为规范非空字符串")
-    if not isinstance(dataset_sha256, str) or len(dataset_sha256) != 64:
-        raise ValueError("dataset_sha256必须为64位SHA-256")
-    if not isinstance(artifact_sha256, str) or len(artifact_sha256) != 64:
-        raise ValueError("artifact_sha256必须为64位SHA-256")
+    dataset_sha256 = _require_sha256(dataset_sha256, "dataset_sha256")
+    artifact_sha256 = _require_sha256(artifact_sha256, "artifact_sha256")
     if clock is None:
         clock = lambda: datetime.now(timezone.utc)
     if not callable(clock):
