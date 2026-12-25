@@ -322,3 +322,10 @@ qiyun backtest ... --fees-json config/fees.example.json \\
 公司行为JSON顶层为数组，每项字段必须恰好包含：`action_id`、`code`、`effective_date`、`split_numerator`、`split_denominator`、`cash_dividend_per_share`、`withholding_rate`、`payable_date`、`source`。比例按“除权后股数/除权前股数”填写；现金股利按除权前每股金额填写。引擎在除权日调整持仓数量、单位成本、未成交计划价位和历史指标价格；股利先记应收、支付日才进入可用现金。碎股若缺少经验证的现金结算规则则拒绝回测。未提供公司行为文件时，样本期如包含公司行为不得用于策略准入或盈利结论。
 
 本CLI仍不自动验证交易日历，也不认证行情/公司行为供应商的权威性；这些必须由外部数据来源和数据质量审计证明。所有CLI命令均不创建券商委托。
+
+
+## CI与依赖锁定
+
+仓库根目录的 `.github/workflows/` 是唯一有效的 GitHub Actions 工作流位置；`v1553-audit/.github/workflows/` 下不放置工作流定义。V1.55.3 的安全验收、代码审计和归档验证均由仓库根目录工作流执行。
+
+CI 使用 CPython 3.11.18 和 `requirements-ci-py311.lock` 中的精确依赖版本；`pyproject.toml` 同时固定构建用 setuptools 与可选 AkShare 版本。升级依赖时必须同步更新锁文件、运行完整测试、`pip check`、`pip-audit`、编译、wheel 和归档验证。锁文件固定版本，不替代供应链哈希验证。
