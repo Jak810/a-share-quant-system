@@ -3,7 +3,7 @@ import json
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
-from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.backtest import BacktestCorporateAction, FeeSchedule, HistoricalBar
 from qiyun.algorithm_research import AlgorithmResearchRegistry
 from qiyun.experiment_registry import AppendOnlyExperimentRegistry
 from qiyun.research_experiment_pipeline import ResearchExperimentRecorder
@@ -123,6 +123,31 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
                 "baseline", now=datetime(2026, 12, 24, 10, tzinfo=timezone.utc),
             )
             self.assertEqual(sealed.experiment_count, 4)
+
+    def test_registered_sma_runner_hashes_corporate_action_assumptions(self):
+        recorder = CapturingRecorder()
+        history = make_bars()
+        action = BacktestCorporateAction(
+            action_id="split-action-registered", code="600000",
+            effective_date=history[20].timestamp.date(),
+            split_numerator=2, split_denominator=1,
+            cash_dividend_per_share=0, withholding_rate=0,
+            payable_date=history[20].timestamp.date(), source="verified-test-action",
+        )
+        result = run_registered_sma_parameter_grid(
+            history, fast_windows=(2,), slow_windows=(5,),
+            train_end=date(2025, 1, 16), validation_end=date(2025, 1, 26),
+            test_end=date(2025, 2, 9), initial_cash=100000,
+            fees=FeeSchedule(0, 0), recorder=recorder,
+            candidate_id="sma-baseline", family_id="baseline-actions",
+            run_id="action-run", dataset_sha256="b" * 64,
+            dataset_cutoff=datetime(2025, 2, 10, tzinfo=timezone.utc),
+            artifact_sha256="a" * 64, created_by="research-runner",
+            corporate_actions=(action,),
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(len(recorder.calls), 1)
+        self.assertEqual(len(recorder.calls[0]["metadata"]["config_sha256"]), 64)
 
     def test_rejects_duplicate_or_oversized_parameter_grid_before_recording(self):
         recorder = CapturingRecorder()
