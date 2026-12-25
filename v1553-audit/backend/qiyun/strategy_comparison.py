@@ -6,12 +6,12 @@ does not pretend to be a multi-security portfolio allocator.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from math import isfinite
 from typing import Callable, Sequence
 
-from .backtest import EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import BacktestCorporateAction, EventBacktester, FeeSchedule, HistoricalBar
 from .signals import (
     close_breakout_orders,
     mean_reversion_orders,
@@ -49,6 +49,70 @@ def _metrics(start: date, end: date, report) -> StrategyPeriodMetrics:
     )
 
 
+
+
+def _adjusted_signal_bars(
+    bars: Sequence[HistoricalBar],
+    corporate_actions: Sequence[BacktestCorporateAction],
+) -> tuple[HistoricalBar, ...]:
+    """Put historical closes on a common ex-action basis for scale-invariant signals.
+
+    Baseline signal families use only relative price relationships (moving
+    averages, return signs, rolling z-scores and breakouts). Applying a future
+    action's factor uniformly to all observations before that action leaves
+    pre-ex-date signal decisions invariant, while preventing a split/dividend
+    gap from creating a false signal on and after the ex-date. Execution always
+    uses the untouched raw bars.
+    """
+    if any(not isinstance(action, BacktestCorporateAction) for action in corporate_actions):
+        raise TypeError("corporate_actions必须为BacktestCorporateAction序列")
+    if not corporate_actions:
+        return tuple(bars)
+    codes = {bar.code for bar in bars}
+    if len(codes) != 1:
+        raise ValueError("公司行为信号调整当前只接受单一证券")
+    action_ids = [action.action_id for action in corporate_actions]
+    action_keys = [(action.code, action.effective_date) for action in corporate_actions]
+    if len(set(action_ids)) != len(action_ids):
+        raise ValueError("重复公司行为action_id")
+    if len(set(action_keys)) != len(action_keys):
+        raise ValueError("同一证券同一除权日存在重复公司行为")
+    ordered = tuple(sorted(bars, key=lambda bar: bar.timestamp))
+    factors: list[tuple[date, float]] = []
+    for action in corporate_actions:
+        if action.code not in codes:
+            raise ValueError("公司行为证券与基准行情不一致")
+        indices = [index for index, bar in enumerate(ordered)
+                   if bar.timestamp.date() == action.effective_date]
+        if len(indices) != 1 or indices[0] == 0:
+            raise ValueError("公司行为除权日必须有唯一行情且存在前收盘")
+        previous_close = ordered[indices[0] - 1].close
+        if action.cash_dividend_per_share >= previous_close:
+            raise ValueError("现金分红不得达到或超过除权日前收盘价")
+        factor = (
+            action.split_denominator / action.split_numerator
+            * (previous_close - action.cash_dividend_per_share) / previous_close
+        )
+        if not isfinite(factor) or factor <= 0:
+            raise ValueError("公司行为信号价格调整因子无效")
+        factors.append((action.effective_date, factor))
+
+    adjusted: list[HistoricalBar] = []
+    for bar in ordered:
+        factor = 1.0
+        bar_day = bar.timestamp.date()
+        for effective_date, action_factor in factors:
+            if bar_day < effective_date:
+                factor *= action_factor
+        if not isfinite(factor) or factor <= 0:
+            raise ValueError("累计公司行为信号价格调整因子无效")
+        adjusted.append(replace(
+            bar,
+            open=bar.open * factor,
+            close=bar.close * factor,
+        ))
+    return tuple(adjusted)
+
 def run_baseline_strategy_comparison(
     bars: Sequence[HistoricalBar],
     *,
@@ -58,6 +122,7 @@ def run_baseline_strategy_comparison(
     initial_cash: float,
     fees: FeeSchedule,
     quantity: int = 100,
+    corporate_actions: Sequence[BacktestCorporateAction] = (),
     sma_fast: int = 5,
     sma_slow: int = 20,
     momentum_lookback: int = 20,
@@ -107,17 +172,18 @@ def run_baseline_strategy_comparison(
     if not first_date < train_end < validation_end < test_end <= last_date:
         raise ValueError("行情必须覆盖训练、验证和测试区间边界")
 
+    signal_bars = _adjusted_signal_bars(bars, corporate_actions)
     strategies: tuple[tuple[str, Callable[[], tuple]], ...] = (
         ("sma_crossover", lambda: sma_crossover_orders(
-            bars, fast_window=sma_fast, slow_window=sma_slow, quantity=quantity)),
+            signal_bars, fast_window=sma_fast, slow_window=sma_slow, quantity=quantity)),
         ("time_series_momentum", lambda: time_series_momentum_orders(
-            bars, lookback=momentum_lookback, quantity=quantity)),
+            signal_bars, lookback=momentum_lookback, quantity=quantity)),
         ("mean_reversion", lambda: mean_reversion_orders(
-            bars, lookback=mean_reversion_lookback,
+            signal_bars, lookback=mean_reversion_lookback,
             entry_z=mean_reversion_entry_z, exit_z=mean_reversion_exit_z,
             quantity=quantity)),
         ("close_breakout", lambda: close_breakout_orders(
-            bars, entry_lookback=breakout_entry_lookback,
+            signal_bars, entry_lookback=breakout_entry_lookback,
             exit_lookback=breakout_exit_lookback, quantity=quantity)),
     )
     periods = (
@@ -137,7 +203,13 @@ def run_baseline_strategy_comparison(
                 and order.signal_at.date() < end
             )
             visible_bars = tuple(bar for bar in bars if bar.timestamp.date() < end)
-            report = EventBacktester(initial_cash, fees).run(visible_bars, eligible)
+            period_actions = tuple(
+                action for action in corporate_actions
+                if start <= action.effective_date < end
+            )
+            report = EventBacktester(initial_cash, fees).run(
+                visible_bars, eligible, period_actions
+            )
             results.append(_metrics(start, end, report))
         unranked.append(StrategyComparison(name, *results))
 
