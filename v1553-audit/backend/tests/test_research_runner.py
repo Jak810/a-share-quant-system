@@ -130,7 +130,7 @@ class SmaGridResearchTests(unittest.TestCase):
             run_sma_parameter_grid(**common, fast_windows=(2, 2), slow_windows=(5,))
 
 
-    def test_next_session_fill_on_partition_boundary_is_excluded(self):
+    def test_boundary_long_state_is_seeded_into_validation_and_test(self):
         history = [
             HistoricalBar(
                 "600000",
@@ -146,9 +146,30 @@ class SmaGridResearchTests(unittest.TestCase):
             test_end=history[-1].timestamp.date(),
             initial_cash=100000, fees=FeeSchedule(0, 0, 0, 0),
         )
-        # Signal occurs on history[2]; its next-session fill is exactly
-        # train_end and must not leak into the preceding training partition.
+        # The original crossover occurs before the validation boundary. It
+        # must not fill in train, but the long state must seed validation.
         self.assertEqual(result[0].train.trade_count, 0)
+        self.assertEqual(result[0].validation.trade_count, 1)
+        self.assertEqual(result[0].test.trade_count, 1)
+
+    def test_flat_sma_state_does_not_seed_a_segment_position(self):
+        history = [
+            HistoricalBar(
+                "600000",
+                datetime(2025, 1, 1, 15, tzinfo=timezone.utc) + timedelta(days=i),
+                10, 10, "unit-test",
+            )
+            for i in range(12)
+        ]
+        result = run_sma_parameter_grid(
+            history, fast_windows=(1,), slow_windows=(2,),
+            train_end=history[3].timestamp.date(),
+            validation_end=history[7].timestamp.date(),
+            test_end=history[-1].timestamp.date(),
+            initial_cash=100000, fees=FeeSchedule(0, 0, 0, 0),
+        )
+        self.assertEqual(result[0].validation.trade_count, 0)
+        self.assertEqual(result[0].test.trade_count, 0)
 
 
 if __name__ == "__main__":
