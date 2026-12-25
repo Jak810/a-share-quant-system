@@ -49,6 +49,7 @@ class CostStressResult:
     cost_bps: float
     validation: ReturnMetrics
     test: ReturnMetrics
+    validation_passed: bool
     test_passed: bool
 
 
@@ -155,23 +156,26 @@ def evaluate_walk_forward(timestamps: Sequence[datetime], gross_returns: Sequenc
     windows = make_windows(n, train_size, validation_size, test_size, step, embargo)
     results: list[FoldResult] = []
     for w in windows:
-        train_gross = gross_returns[w.train_start:w.train_end]
-        val_gross = gross_returns[w.validation_start:w.validation_end]
-        test_gross = gross_returns[w.test_start:w.test_end]
-        train = _metrics(train_gross)
         base_cost = costs[0]
         def net_slice(start: int, end: int, bps: float) -> list[float]:
             return [gross_returns[i] - turnover[i] * bps / 10000 for i in range(start, end)]
+        # Compare train and OOS periods on the same base-cost basis.
+        train = _metrics(net_slice(w.train_start, w.train_end, base_cost))
         validation = _metrics(net_slice(w.validation_start, w.validation_end, base_cost))
         test = _metrics(net_slice(w.test_start, w.test_end, base_cost))
         stress: list[CostStressResult] = []
         for bps in costs:
             vm = _metrics(net_slice(w.validation_start, w.validation_end, bps))
             tm = _metrics(net_slice(w.test_start, w.test_end, bps))
-            stress.append(CostStressResult(bps, vm, tm,
-                tm.total_return > 0 and tm.max_drawdown <= max_test_drawdown))
+            validation_passed = (
+                vm.total_return > 0 and vm.max_drawdown <= max_test_drawdown
+            )
+            test_passed = tm.total_return > 0 and tm.max_drawdown <= max_test_drawdown
+            stress.append(CostStressResult(
+                bps, vm, tm, validation_passed, test_passed
+            ))
         gap = train.total_return - test.total_return
-        passed = all(x.test_passed for x in stress)
+        passed = all(x.validation_passed and x.test_passed for x in stress)
         status = "research_pass_pending_independent_review" if passed else "research_failed_cost_or_risk_stress"
         results.append(FoldResult(w, train, validation, test, tuple(stress), gap, status))
     return tuple(results)
