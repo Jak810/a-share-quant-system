@@ -143,12 +143,13 @@ class AuctionEngineTests(unittest.TestCase):
 
     def test_confirmed_auction_fill_updates_ledger_at_uncrossing_time(self):
         orders = (order(),)
+        observed = observation()
         executions = execute_auction_orders(
-            orders, observation(), (allocation(),), self.spec
+            orders, observed, (allocation(),), self.spec
         )
         ledger = PaperLedger(100000)
         fills = apply_auction_executions(
-            orders, executions, ledger=ledger,
+            orders, executions, observed, ledger=ledger,
             fee_calculator=lambda side, quantity, price: 0.0,
         )
         self.assertEqual(len(fills), 1)
@@ -160,15 +161,16 @@ class AuctionEngineTests(unittest.TestCase):
     def test_auction_fill_batch_is_atomic_when_later_fill_fails(self):
         orders = (order("o1", qty=10000), order("o2", qty=10000))
         evidence = (allocation("o1", qty=10000), allocation("o2", qty=10000))
+        observed = observation(matched=20000)
         executions = execute_auction_orders(
-            orders, observation(matched=20000), evidence, self.spec
+            orders, observed, evidence, self.spec
         )
         ledger = PaperLedger(150000)
         before = (ledger.cash, tuple(ledger.lots), set(ledger.applied_trade_ids),
                   tuple(ledger.fills), ledger.realized_pnl)
         with self.assertRaisesRegex(ValueError, "现金不足"):
             apply_auction_executions(
-                orders, executions, ledger=ledger,
+                orders, executions, observed, ledger=ledger,
                 fee_calculator=lambda side, quantity, price: 0.0,
             )
         after = (ledger.cash, tuple(ledger.lots), set(ledger.applied_trade_ids),
