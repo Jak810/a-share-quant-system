@@ -231,8 +231,12 @@ class PlanBacktester:
                                 )
                         pending_candidates = ()
                         pending_plan = None
-                # Unfilled limits expire after their next session. A fresh plan
-                # may be generated from the newly completed bar below.
+                # A-share limit orders are modeled as session orders: any
+                # unfilled/blocked entry expires after this one eligible session.
+                # A fresh plan may be generated from today's completed bar below.
+                if position is None:
+                    pending_candidates = ()
+                    pending_plan = None
 
             # Manage an existing position. Stop wins if the same daily bar also
             # reaches one or more profit targets; daily OHLC cannot reveal order.
