@@ -486,6 +486,64 @@ class CorporateActionBacktestTests(unittest.TestCase):
         self.assertEqual(report.win_rate, 0.0)
         self.assertEqual(report.profit_factor, 0.0)
 
+
+    def test_dividend_multiple_entry_lots_partial_exits_and_withholding_reconcile(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [
+            bar(1, 10, 10), bar(2, 10, 10), bar(3, 8, 8),
+            bar(4, 9, 9), bar(5, 9, 9),
+        ]
+        action = BacktestCorporateAction(
+            "div-multiple-lots-withholding", "600000", dt(4).date(), 1, 1,
+            0.5, 0.2, date(2026, 1, 10), "verified-source",
+        )
+        orders = [
+            order("lot-one", Side.BUY, 1, qty=100),
+            order("lot-two", Side.BUY, 2, qty=100),
+            order("exit-lot-one", Side.SELL, 3, qty=100),
+            order("exit-lot-two", Side.SELL, 4, qty=100),
+        ]
+        report = engine.run(bars, orders, [action])
+        # Each 100-share lot earns 40 CNY net dividend; FIFO exits realize
+        # -100 + 40 and +100 + 40 respectively.
+        self.assertEqual(report.closed_trade_count, 2)
+        self.assertAlmostEqual(report.realized_pnl, 80.0)
+        self.assertEqual(report.win_rate, 0.5)
+        self.assertAlmostEqual(report.profit_factor, 140.0 / 60.0)
+        self.assertAlmostEqual(report.final_asset, 10080.0)
+
+    def test_unpaid_dividend_on_open_position_is_receivable_not_closed_pnl(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3, 9.5, 9.5)]
+        action = BacktestCorporateAction(
+            "div-open-position-unpaid", "600000", dt(3).date(), 1, 1,
+            0.5, 0.0, date(2026, 1, 10), "verified-source",
+        )
+        report = engine.run(bars, [order("buy-open", Side.BUY, 1)], [action])
+        self.assertEqual(report.closed_trade_count, 0)
+        self.assertAlmostEqual(report.realized_pnl, 0.0)
+        self.assertAlmostEqual(report.final_asset, 10000.0)
+        self.assertAlmostEqual(report.equity_curve[-1][1], 10000.0)
+
+    def test_zero_dividend_action_does_not_create_realized_profit(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        bars = [bar(1), bar(2), bar(3), bar(4)]
+        action = BacktestCorporateAction(
+            "zero-dividend", "600000", dt(3).date(), 1, 1,
+            0.0, 0.2, dt(4).date(), "verified-source",
+        )
+        orders = [
+            order("buy-zero-dividend", Side.BUY, 1),
+            order("sell-zero-dividend", Side.SELL, 2),
+        ]
+        report = engine.run(bars, orders, [action])
+        self.assertEqual(report.closed_trade_count, 1)
+        self.assertAlmostEqual(report.realized_pnl, 0.0)
+        self.assertEqual(report.win_rate, 0.0)
+        self.assertEqual(report.profit_factor, 0.0)
+        self.assertAlmostEqual(report.final_asset, 10000.0)
+
+
 class EffectiveDatedFeeScheduleTests(unittest.TestCase):
     def _load(self, schedules):
         from qiyun.backtest import FeeScheduleBook
