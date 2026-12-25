@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from qiyun.backtest import FeeSchedule, HistoricalBar
-from qiyun.plan_backtest import PlanBar, PlanBacktester
+from qiyun.plan_backtest import PlanBar, PlanBacktester, run_plan_walk_forward
 from qiyun.strategy import build_plan
 
 
@@ -119,6 +119,29 @@ class PlanBacktesterTests(unittest.TestCase):
         self.assertEqual([t.side.value for t in retried.trades], ["buy", "sell"])
         self.assertEqual(retried.trades[-1].executed_at, retry.timestamp)
         self.assertIn(("stop_exit_blocked", 1), retried.rejected)
+
+
+    def test_walk_forward_returns_independent_left_closed_right_open_periods(self):
+        bars = rising_history(91)
+        result = run_plan_walk_forward(
+            bars,
+            train_end=bars[70].timestamp.date(),
+            validation_end=bars[80].timestamp.date(),
+            test_end=bars[90].timestamp.date(),
+            initial_cash=100000,
+            fees=FeeSchedule(0, 0, 0, 0),
+        )
+        self.assertTrue(result.train.equity_curve)
+        self.assertTrue(result.validation.equity_curve)
+        self.assertTrue(result.test.equity_curve)
+        train_dates = [day for day, _ in result.train.equity_curve]
+        validation_dates = [day for day, _ in result.validation.equity_curve]
+        test_dates = [day for day, _ in result.test.equity_curve]
+        self.assertLess(max(train_dates), min(validation_dates))
+        self.assertLess(max(validation_dates), min(test_dates))
+        self.assertEqual(max(train_dates), bars[69].timestamp.date())
+        self.assertEqual(min(validation_dates), bars[70].timestamp.date())
+        self.assertEqual(min(test_dates), bars[80].timestamp.date())
 
     def test_invalid_ohlc_and_duplicate_dates_rejected(self):
         with self.assertRaises(ValueError):
