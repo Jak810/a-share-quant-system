@@ -114,6 +114,63 @@ class CliWorkflowTests(unittest.TestCase):
             self.assertTrue(backtest_result["test"]["equity_curve"])
             self.assertIn("公司行为", backtest_result["warning"])
 
+    def test_backtest_cli_accepts_dated_fees_and_corporate_action_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_path = root / "bars.csv"
+            db_path = root / "market.sqlite"
+            fees_path = root / "fees.json"
+            actions_path = root / "corporate-actions.json"
+            csv_path.write_text(self._market_csv(), encoding="utf-8")
+            fees_path.write_text(json.dumps({
+                "schedules": [{
+                    "effective_from": "2026-01-01",
+                    "effective_to": "2026-04-01",
+                    "commission_rate": 0.0003,
+                    "minimum_commission_cny": 5,
+                    "stamp_duty_sell_rate": 0.0005,
+                    "transfer_fee_rate": 0.00001,
+                    "slippage_bps": 5,
+                }]
+            }), encoding="utf-8")
+            actions_path.write_text(json.dumps([{
+                "action_id": "cli-action-1",
+                "code": "600000",
+                "effective_date": date(2026, 3, 17).isoformat(),
+                "split_numerator": 1,
+                "split_denominator": 1,
+                "cash_dividend_per_share": 0.10,
+                "withholding_rate": 0.10,
+                "payable_date": date(2026, 3, 18).isoformat(),
+                "source": "verified-test-actions",
+            }]), encoding="utf-8")
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([
+                    "update", "--store", str(db_path), "--csv", str(csv_path),
+                    "--source", "test-feed",
+                ]), 0)
+
+            bars = SQLiteMarketStore(db_path).load_bars(
+                ("600000",), date(2026, 1, 1), date(2026, 4, 1),
+                source="test-feed", adjustment_basis="raw",
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main([
+                    "backtest", "--store", str(db_path), "--code", "600000",
+                    "--source", "test-feed", "--start", "2026-01-01",
+                    "--end", "2026-04-01", "--train-end",
+                    bars[70].timestamp.date().isoformat(), "--validation-end",
+                    bars[80].timestamp.date().isoformat(), "--test-end",
+                    bars[90].timestamp.date().isoformat(), "--initial-cash", "100000",
+                    "--fees-json", str(fees_path),
+                    "--corporate-actions-json", str(actions_path),
+                ]), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["fee_schedule_mode"], "effective_dated")
+            self.assertTrue(result["corporate_actions_supplied"])
+
     def test_update_requires_source_for_csv_and_flags_for_akshare(self):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = str(Path(tmp) / "market.sqlite")

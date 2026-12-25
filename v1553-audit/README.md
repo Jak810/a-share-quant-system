@@ -261,6 +261,8 @@ V1.38 在正式纸面订单创建入口增加多进程预算竞争验证，覆�
 
 ```bash
 python -m pip install -e .
+# 如需AkShare数据适配器：
+python -m pip install -e ".[market-data]"
 qiyun --help
 ```
 
@@ -297,10 +299,26 @@ qiyun signal --store data/market.sqlite --code 600000 --source vendor_name \
 
 ```bash
 qiyun backtest --store data/market.sqlite --code 600000 --source vendor_name \
-  --start 2024-01-01 --end 2026-12-31 \
-  --train-end 2025-06-30 --validation-end 2026-01-01 --test-end 2026-10-01 \
-  --initial-cash 100000 --commission-rate 0.0003 --minimum-commission 5 \
-  --sell-tax-rate 0.0005 --transfer-rate 0.00001 --slippage-bps 5
+  --start 2026-01-01 --end 2026-12-31 \
+  --train-end 2026-06-30 --validation-end 2026-10-01 --test-end 2026-12-01 \
+  --initial-cash 100000 --fees-json config/fees.example.json
 ```
 
-计划回测要求完整OHLC、明确停牌/涨跌停标记、显式费率和独立训练/验证/测试账本。当前计划回测尚未把公司行为事件接入执行引擎，也不自动验证交易日历；样本期如包含拆股、送转、分红，或输入日期未经可信交易日历核验，结果只能作为探索性输出，不得作为策略准入或盈利结论。所有CLI命令均不创建券商委托。
+计划回测要求完整OHLC、明确停牌/涨跌停标记、显式费率和独立训练/验证/测试账本。静态费率参数必须全部显式提供；也可使用按生效日期配置的费用簿：
+
+```bash
+qiyun backtest ... --fees-json config/fees.example.json
+```
+
+费用JSON的每个schedule必须包含 `effective_from`、`effective_to`、`commission_rate`、`minimum_commission_cny`、`stamp_duty_sell_rate`、`transfer_fee_rate` 和 `slippage_bps`。日期覆盖存在缺口或重叠时拒绝回测。
+
+原始未复权行情如包含送转/拆股/现金分红，应提供经核验的点时公司行为JSON：
+
+```bash
+qiyun backtest ... --fees-json config/fees.example.json \\
+  --corporate-actions-json data/corporate_actions.json
+```
+
+公司行为JSON顶层为数组，每项字段必须恰好包含：`action_id`、`code`、`effective_date`、`split_numerator`、`split_denominator`、`cash_dividend_per_share`、`withholding_rate`、`payable_date`、`source`。比例按“除权后股数/除权前股数”填写；现金股利按除权前每股金额填写。引擎在除权日调整持仓数量、单位成本、未成交计划价位和历史指标价格；股利先记应收、支付日才进入可用现金。碎股若缺少经验证的现金结算规则则拒绝回测。未提供公司行为文件时，样本期如包含公司行为不得用于策略准入或盈利结论。
+
+本CLI仍不自动验证交易日历，也不认证行情/公司行为供应商的权威性；这些必须由外部数据来源和数据质量审计证明。所有CLI命令均不创建券商委托。

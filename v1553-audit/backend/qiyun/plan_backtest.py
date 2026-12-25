@@ -7,12 +7,13 @@ or live-order integration.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from math import floor, isfinite
 from typing import Sequence
 
 from .backtest import FeeSchedule
+from .fees import FeeScheduleBook
 from .ledger import Fill, PaperLedger, Side
 from .models import RiskConfig
 from .strategy import StrategyInputError, StrategyPlan, build_plan
@@ -48,6 +49,60 @@ class PlanBar:
 
 
 @dataclass(frozen=True)
+class PlanCorporateAction:
+    """Point-in-time verified ex-date terms for raw-price plan backtests."""
+    action_id: str
+    code: str
+    effective_date: date
+    split_numerator: int
+    split_denominator: int
+    cash_dividend_per_share: float
+    withholding_rate: float
+    payable_date: date
+    source: str
+
+    def __post_init__(self) -> None:
+        if any(not isinstance(value, str) or not value.strip()
+               for value in (self.action_id, self.code, self.source)):
+            raise ValueError("公司行为标识、证券代码和来源不能为空")
+        if (type(self.effective_date) is not date or type(self.payable_date) is not date
+                or self.payable_date < self.effective_date):
+            raise ValueError("公司行为除权日或支付日无效")
+        if (isinstance(self.split_numerator, bool) or not isinstance(self.split_numerator, int)
+                or self.split_numerator <= 0
+                or isinstance(self.split_denominator, bool)
+                or not isinstance(self.split_denominator, int)
+                or self.split_denominator <= 0):
+            raise ValueError("送转股比例必须为正整数比率")
+        if (isinstance(self.cash_dividend_per_share, bool)
+                or not isinstance(self.cash_dividend_per_share, (int, float))
+                or isinstance(self.withholding_rate, bool)
+                or not isinstance(self.withholding_rate, (int, float))):
+            raise ValueError("现金分红或代扣比例无效")
+        dividend = float(self.cash_dividend_per_share)
+        withholding = float(self.withholding_rate)
+        if (not isfinite(dividend) or dividend < 0
+                or not isfinite(withholding) or not 0 <= withholding <= 1):
+            raise ValueError("现金分红或代扣比例无效")
+        object.__setattr__(self, "cash_dividend_per_share", dividend)
+        object.__setattr__(self, "withholding_rate", withholding)
+
+
+def _scaled_plan(plan: StrategyPlan, factor: float) -> StrategyPlan:
+    return replace(
+        plan,
+        reference_price=plan.reference_price * factor,
+        atr14=plan.atr14 * factor,
+        structural_low20=plan.structural_low20 * factor,
+        structural_high60=plan.structural_high60 * factor,
+        stop=plan.stop * factor,
+        targets=tuple(value * factor for value in plan.targets),
+        entries=tuple(replace(entry, price=entry.price * factor)
+                      for entry in plan.entries),
+    )
+
+
+@dataclass(frozen=True)
 class PlanBacktestReport:
     initial_cash: float
     final_asset: float
@@ -60,6 +115,8 @@ class PlanBacktestReport:
     pending_entry: bool
     pending_exit: bool
     final_positions: tuple[tuple[str, int], ...]
+    dividend_receivable: float = 0.0
+    dividend_income: float = 0.0
 
 
 @dataclass
@@ -84,15 +141,15 @@ class PlanBacktester:
     def __init__(
         self,
         initial_cash: float,
-        fees: FeeSchedule,
+        fees: FeeSchedule | FeeScheduleBook,
         risk_config: RiskConfig | None = None,
         *,
         max_stop_pct: float = 0.10,
     ) -> None:
         if not isfinite(initial_cash) or initial_cash <= 0:
             raise ValueError("初始资金必须为有限正数")
-        if not isinstance(fees, FeeSchedule):
-            raise TypeError("fees必须为FeeSchedule")
+        if not isinstance(fees, (FeeSchedule, FeeScheduleBook)):
+            raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
         if risk_config is None:
             risk_config = RiskConfig()
         if not isinstance(risk_config, RiskConfig):
@@ -110,6 +167,7 @@ class PlanBacktester:
         *,
         start_date: date | None = None,
         end_date: date | None = None,
+        corporate_actions: Sequence[PlanCorporateAction] = (),
     ) -> PlanBacktestReport:
         if not bars:
             raise ValueError("历史行情不能为空")
@@ -134,6 +192,41 @@ class PlanBacktester:
             raise ValueError("必须满足start_date < end_date")
 
         code = ordered[0].code
+        if any(not isinstance(action, PlanCorporateAction) for action in corporate_actions):
+            raise TypeError("corporate_actions必须为PlanCorporateAction序列")
+        action_ids = [action.action_id for action in corporate_actions]
+        action_keys = [(action.code, action.effective_date) for action in corporate_actions]
+        if len(set(action_ids)) != len(action_ids):
+            raise ValueError("重复公司行为action_id")
+        if len(set(action_keys)) != len(action_keys):
+            raise ValueError("同一证券同一除权日存在重复公司行为")
+        action_by_day: dict[date, PlanCorporateAction] = {}
+        action_price_factors: dict[str, float] = {}
+        for action in corporate_actions:
+            if action.code != code:
+                raise ValueError("单证券计划回测不接受其他证券的公司行为")
+            matching = [i for i, bar in enumerate(ordered)
+                        if bar.timestamp.date() == action.effective_date]
+            if len(matching) != 1:
+                raise ValueError("公司行为除权日必须存在唯一对应行情")
+            index = matching[0]
+            if index == 0:
+                raise ValueError("公司行为缺少除权日前收盘价，拒绝推算复权因子")
+            previous_close = ordered[index - 1].close
+            if action.cash_dividend_per_share >= previous_close:
+                raise ValueError("现金分红不得达到或超过除权日前收盘价")
+            split_factor = action.split_denominator / action.split_numerator
+            dividend_factor = ((previous_close - action.cash_dividend_per_share)
+                               / previous_close)
+            price_factor = split_factor * dividend_factor
+            if not isfinite(price_factor) or price_factor <= 0:
+                raise ValueError("公司行为历史价格调整因子无效")
+            action_price_factors[action.action_id] = price_factor
+            action_by_day[action.effective_date] = action
+        if isinstance(self.fees, FeeScheduleBook):
+            self.fees.validate_dates(bar.timestamp.date() for bar in ordered
+                                     if (start_date is None or bar.timestamp.date() >= start_date)
+                                     and (end_date is None or bar.timestamp.date() < end_date))
         ledger = PaperLedger(self.initial_cash)
         trades: list[Fill] = []
         equity: list[tuple[date, float]] = []
@@ -145,6 +238,8 @@ class PlanBacktester:
         peak = self.initial_cash
         max_dd = 0.0
         total_fees = 0.0
+        dividend_receivables: list[tuple[date, float]] = []
+        dividend_income = 0.0
         fill_number = 0
 
         def reject(reason: str) -> None:
@@ -154,9 +249,11 @@ class PlanBacktester:
             nonlocal total_fees, fill_number
             if quantity <= 0:
                 return
-            slip = self.fees.slippage_bps / 10000
+            fee_schedule = (self.fees.for_date(bar.timestamp.date())
+                            if isinstance(self.fees, FeeScheduleBook) else self.fees)
+            slip = fee_schedule.slippage_bps / 10000
             execution_price = price * (1 + slip if side == Side.BUY else 1 - slip)
-            fee = self.fees.calculate(side, quantity, execution_price)
+            fee = fee_schedule.calculate(side, quantity, execution_price)
             fill_number += 1
             fill = Fill(
                 f"plan-{code}-{bar.timestamp.date().isoformat()}-{fill_number}-{label}",
@@ -176,6 +273,64 @@ class PlanBacktester:
                 break
             if not bar.suspended:
                 marks[code] = bar.close
+
+            # Settle only verified dividend receivables on/after their payable date.
+            matured = [amount for payable, amount in dividend_receivables if payable <= day]
+            if matured:
+                ledger.cash += sum(matured)
+                dividend_receivables = [
+                    (payable, amount) for payable, amount in dividend_receivables
+                    if payable > day
+                ]
+
+            action = action_by_day.get(day)
+            if action is not None:
+                eligible_lots = [
+                    lot for lot in ledger.lots
+                    if lot.code == code and lot.bought_on < action.effective_date
+                ]
+                eligible_quantity = sum(lot.quantity for lot in eligible_lots)
+                if eligible_quantity and action.cash_dividend_per_share:
+                    gross = eligible_quantity * action.cash_dividend_per_share
+                    net = gross * (1.0 - action.withholding_rate)
+                    if not isfinite(net) or net < 0:
+                        raise ValueError("公司行为股利应收金额无效")
+                    if action.payable_date <= day:
+                        ledger.cash += net
+                    else:
+                        dividend_receivables.append((action.payable_date, net))
+                    dividend_income += net
+
+                ratio_num, ratio_den = action.split_numerator, action.split_denominator
+                for lot in eligible_lots:
+                    scaled_quantity = lot.quantity * ratio_num
+                    if scaled_quantity % ratio_den:
+                        raise ValueError("送转后产生碎股，缺少经验证的现金结算规则")
+                    lot.quantity = scaled_quantity // ratio_den
+                    lot.unit_cost *= ratio_den / ratio_num
+                    if (lot.quantity <= 0 or not isfinite(lot.unit_cost)
+                            or lot.unit_cost <= 0):
+                        raise ValueError("公司行为调整后的持仓或成本无效")
+                price_factor = action_price_factors[action.action_id]
+                if position is not None:
+                    scaled_position = position.quantity * ratio_num
+                    scaled_tranches = [
+                        qty * ratio_num for qty in position.remaining_by_target
+                    ]
+                    if (scaled_position % ratio_den
+                            or any(qty % ratio_den for qty in scaled_tranches)):
+                        raise ValueError("送转后策略持仓分段产生碎股，拒绝模拟")
+                    position.quantity = scaled_position // ratio_den
+                    position.remaining_by_target = [
+                        qty // ratio_den for qty in scaled_tranches
+                    ]
+                    position.plan = _scaled_plan(position.plan, price_factor)
+                if pending_plan is not None:
+                    pending_plan = _scaled_plan(pending_plan, price_factor)
+                    pending_candidates = tuple(
+                        (price * price_factor, name)
+                        for price, name in pending_candidates
+                    )
 
             # A previously triggered stop has priority and exits at the next
             # available session's open, respecting T+1 and limit-down blocks.
@@ -213,9 +368,15 @@ class PlanBacktester:
                         if not 0 < stop_distance < 1:
                             reject("invalid_plan_stop")
                         else:
-                            risk_cash = self.initial_cash * self.risk_config.risk_per_trade
-                            name_cash = self.initial_cash * self.risk_config.max_single_name
-                            exposure_cash = self.initial_cash * self.risk_config.max_total_exposure
+                            # Re-entry budgets compound on current account equity,
+                            # not the original starting balance. Receivables count
+                            # toward equity but remain excluded from cash affordability.
+                            risk_basis = ledger.cash + sum(
+                                amount for _, amount in dividend_receivables
+                            )
+                            risk_cash = risk_basis * self.risk_config.risk_per_trade
+                            name_cash = risk_basis * self.risk_config.max_single_name
+                            exposure_cash = risk_basis * self.risk_config.max_total_exposure
                             per_share_risk = entry_price * stop_distance
                             shares = floor(min(
                                 risk_cash / per_share_risk,
@@ -224,8 +385,10 @@ class PlanBacktester:
                             ) / self.risk_config.lot_size) * self.risk_config.lot_size
                             # Include actual minimum commission and adverse slippage.
                             while shares >= self.risk_config.lot_size:
-                                slipped = entry_price * (1 + self.fees.slippage_bps / 10000)
-                                cost = shares * slipped + self.fees.calculate(Side.BUY, shares, slipped)
+                                fee_schedule = (self.fees.for_date(day)
+                                            if isinstance(self.fees, FeeScheduleBook) else self.fees)
+                                slipped = entry_price * (1 + fee_schedule.slippage_bps / 10000)
+                                cost = shares * slipped + fee_schedule.calculate(Side.BUY, shares, slipped)
                                 if cost <= ledger.cash:
                                     break
                                 shares -= self.risk_config.lot_size
@@ -299,7 +462,8 @@ class PlanBacktester:
                             target = position.plan.targets[target_index]
                             price = max(bar.open, target)
                             execute(Side.SELL, qty, price, bar, f"target-{target_index + 1}")
-                            position.remaining_by_target[target_index] = 0
+                            position.remaining_by_target[target_index] -= qty
+                            position.quantity -= qty
                     # Retry a target deferred by T+1/market constraints only
                     # when the next session still trades at or above that level.
                     if position is not None:
@@ -310,18 +474,25 @@ class PlanBacktester:
                                     and not bar.limit_down and bar.high >= target):
                                 execute(Side.SELL, qty, max(bar.open, target), bar,
                                         f"deferred-target-{target_index + 1}")
-                                position.remaining_by_target[target_index] = 0
+                                position.remaining_by_target[target_index] -= qty
+                                position.quantity -= qty
                         if all(qty == 0 for qty in position.remaining_by_target):
                             position = None
 
             # Generate a plan only after this session is complete. It is eligible
             # on the next session, never on the bar used to calculate it.
             if position is None and pending_plan is None and index >= 60:
-                history = [
-                    {"open": item.open, "high": item.high, "low": item.low,
-                     "close": item.close, "volume": 0}
-                    for item in ordered[:index + 1]
-                ]
+                history = []
+                for item in ordered[:index + 1]:
+                    adjusted = {"open": item.open, "high": item.high, "low": item.low,
+                                "close": item.close, "volume": 0}
+                    item_day = item.timestamp.date()
+                    for known_action in corporate_actions:
+                        if item_day < known_action.effective_date <= day:
+                            factor = action_price_factors[known_action.action_id]
+                            for field in ("open", "high", "low", "close"):
+                                adjusted[field] *= factor
+                    history.append(adjusted)
                 try:
                     plan = build_plan(code, history, bar.close, self.max_stop_pct)
                 except StrategyInputError:
@@ -342,17 +513,21 @@ class PlanBacktester:
                 asset = ledger.snapshot({code: marks[code]}).total_asset
             else:
                 asset = ledger.cash
+            asset += sum(amount for _, amount in dividend_receivables)
             equity.append((day, asset))
             peak = max(peak, asset)
             max_dd = max(max_dd, (peak - asset) / peak if peak else 0.0)
 
         held = ledger.quantity(code)
         final_asset = ledger.snapshot({code: marks[code]}).total_asset if held else ledger.cash
+        outstanding_dividends = sum(amount for _, amount in dividend_receivables)
+        final_asset += outstanding_dividends
         return PlanBacktestReport(
             self.initial_cash, final_asset, final_asset / self.initial_cash - 1,
             max_dd, total_fees, tuple(trades), tuple(equity),
             tuple(sorted(rejected.items())), bool(pending_plan), bool(position),
             ((code, held),) if held else (),
+            outstanding_dividends, dividend_income,
         )
 
 
@@ -371,9 +546,10 @@ def run_plan_walk_forward(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     risk_config: RiskConfig | None = None,
     max_stop_pct: float = 0.10,
+    corporate_actions: Sequence[PlanCorporateAction] = (),
 ) -> PlanWalkForwardResult:
     """Run independent train/validation/test ledgers with historical warm-up.
 
@@ -399,7 +575,10 @@ def run_plan_walk_forward(
         initial_cash, fees, risk_config, max_stop_pct=max_stop_pct
     )
     return PlanWalkForwardResult(
-        train=engine.run(bars, start_date=first_date, end_date=train_end),
-        validation=engine.run(bars, start_date=train_end, end_date=validation_end),
-        test=engine.run(bars, start_date=validation_end, end_date=test_end),
+        train=engine.run(bars, start_date=first_date, end_date=train_end,
+                         corporate_actions=corporate_actions),
+        validation=engine.run(bars, start_date=train_end, end_date=validation_end,
+                              corporate_actions=corporate_actions),
+        test=engine.run(bars, start_date=validation_end, end_date=test_end,
+                        corporate_actions=corporate_actions),
     )

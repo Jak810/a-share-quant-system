@@ -10,6 +10,7 @@ import json
 import sys
 from dataclasses import asdict
 from datetime import date, datetime
+from pathlib import Path
 from typing import Sequence
 
 from .akshare_provider import AkShareDailyProvider
@@ -17,7 +18,8 @@ from .backtest import FeeSchedule
 from .data_ingest import load_ohlcv_csv
 from .historical_flags import HistoricalFlagsCsvResolver
 from .market_store import BarRequest, SQLiteMarketStore, sync_provider
-from .plan_backtest import PlanBar, run_plan_walk_forward
+from .fees import FeeScheduleBook
+from .plan_backtest import PlanBar, PlanCorporateAction, run_plan_walk_forward
 from .strategy import build_plan
 
 
@@ -74,11 +76,13 @@ def _build_parser() -> argparse.ArgumentParser:
     backtest.add_argument("--validation-end", type=_date, required=True)
     backtest.add_argument("--test-end", type=_date, required=True)
     backtest.add_argument("--initial-cash", type=float, required=True)
-    backtest.add_argument("--commission-rate", type=float, required=True)
-    backtest.add_argument("--minimum-commission", type=float, required=True)
-    backtest.add_argument("--sell-tax-rate", type=float, required=True)
-    backtest.add_argument("--transfer-rate", type=float, required=True)
-    backtest.add_argument("--slippage-bps", type=float, required=True)
+    backtest.add_argument("--fees-json", help="按生效日期配置的费用JSON")
+    backtest.add_argument("--commission-rate", type=float)
+    backtest.add_argument("--minimum-commission", type=float)
+    backtest.add_argument("--sell-tax-rate", type=float)
+    backtest.add_argument("--transfer-rate", type=float)
+    backtest.add_argument("--slippage-bps", type=float)
+    backtest.add_argument("--corporate-actions-json", help="已核验公司行为JSON")
     backtest.add_argument("--max-stop-pct", type=float, default=0.10)
 
     signal = commands.add_parser("signal", help="基于历史OHLC生成结构策略计划")
@@ -138,10 +142,62 @@ def _backtest(args: argparse.Namespace) -> int:
         )
         for bar in bars
     )
-    fees = FeeSchedule(
+    static_fee_values = (
         args.commission_rate, args.minimum_commission, args.sell_tax_rate,
         args.transfer_rate, args.slippage_bps,
     )
+    if args.fees_json:
+        if any(value is not None for value in static_fee_values):
+            raise ValueError("--fees-json不得与单组静态费率参数同时使用")
+        fees = FeeScheduleBook.from_json(args.fees_json)
+    else:
+        if any(value is None for value in static_fee_values):
+            raise ValueError("必须提供--fees-json，或完整提供五项静态费率参数")
+        fees = FeeSchedule(
+            args.commission_rate, args.minimum_commission, args.sell_tax_rate,
+            args.transfer_rate, args.slippage_bps,
+        )
+
+    corporate_actions = ()
+    if args.corporate_actions_json:
+        try:
+            action_payload = json.loads(
+                Path(args.corporate_actions_json).read_text(encoding="utf-8")
+            )
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("公司行为JSON无法读取或格式无效") from exc
+        if not isinstance(action_payload, list):
+            raise ValueError("公司行为JSON顶层必须为数组")
+        expected = {
+            "action_id", "code", "effective_date", "split_numerator",
+            "split_denominator", "cash_dividend_per_share", "withholding_rate",
+            "payable_date", "source",
+        }
+        parsed_actions = []
+        for index, item in enumerate(action_payload):
+            if not isinstance(item, dict) or set(item) != expected:
+                raise ValueError(f"公司行为第{index + 1}项字段必须恰好为{sorted(expected)}")
+            if (isinstance(item["split_numerator"], bool)
+                    or not isinstance(item["split_numerator"], int)
+                    or isinstance(item["split_denominator"], bool)
+                    or not isinstance(item["split_denominator"], int)
+                    or isinstance(item["cash_dividend_per_share"], bool)
+                    or not isinstance(item["cash_dividend_per_share"], (int, float))
+                    or isinstance(item["withholding_rate"], bool)
+                    or not isinstance(item["withholding_rate"], (int, float))):
+                raise ValueError(f"公司行为第{index + 1}项数值类型无效")
+            try:
+                parsed_actions.append(PlanCorporateAction(
+                    item["action_id"], item["code"],
+                    date.fromisoformat(item["effective_date"]),
+                    item["split_numerator"], item["split_denominator"],
+                    item["cash_dividend_per_share"], item["withholding_rate"],
+                    date.fromisoformat(item["payable_date"]), item["source"],
+                ))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"公司行为第{index + 1}项无效: {exc}") from exc
+        corporate_actions = tuple(parsed_actions)
+
     result = run_plan_walk_forward(
         plan_bars,
         train_end=args.train_end,
@@ -150,6 +206,7 @@ def _backtest(args: argparse.Namespace) -> int:
         initial_cash=args.initial_cash,
         fees=fees,
         max_stop_pct=args.max_stop_pct,
+        corporate_actions=corporate_actions,
     )
     _emit({
         "status": "research_only",
@@ -159,9 +216,11 @@ def _backtest(args: argparse.Namespace) -> int:
         "train": asdict(result.train),
         "validation": asdict(result.validation),
         "test": asdict(result.test),
+        "corporate_actions_supplied": bool(corporate_actions),
+        "fee_schedule_mode": "effective_dated" if isinstance(fees, FeeScheduleBook) else "static",
         "warning": (
-            "当前计划回测未接入公司行为事件；若样本期包含拆股、送转或分红，"
-            "必须先完成公司行为校正后才能用于策略验收。"
+            "仅当提供完整、权威且点时有效的公司行为事件时，系统才会校正送转、分红和计划价位；"
+            "未提供时不得将包含公司行为的样本用于策略准入。交易日历仍需外部核验。"
         ),
     })
     return 0
