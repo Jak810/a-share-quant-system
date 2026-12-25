@@ -453,7 +453,8 @@ class PlanBacktester:
                             target = position.plan.targets[target_index]
                             price = max(bar.open, target)
                             execute(Side.SELL, qty, price, bar, f"target-{target_index + 1}")
-                            position.remaining_by_target[target_index] = 0
+                            position.remaining_by_target[target_index] -= qty
+                            position.quantity -= qty
                     # Retry a target deferred by T+1/market constraints only
                     # when the next session still trades at or above that level.
                     if position is not None:
@@ -464,7 +465,8 @@ class PlanBacktester:
                                     and not bar.limit_down and bar.high >= target):
                                 execute(Side.SELL, qty, max(bar.open, target), bar,
                                         f"deferred-target-{target_index + 1}")
-                                position.remaining_by_target[target_index] = 0
+                                position.remaining_by_target[target_index] -= qty
+                                position.quantity -= qty
                         if all(qty == 0 for qty in position.remaining_by_target):
                             position = None
 
