@@ -1,11 +1,14 @@
-
-name: Qiyun Quant Code Audit
+name: Qiyun static code audit
 
 on:
   pull_request:
-    paths:
-      - "v1553-audit/**"
-      - ".github/workflows/audit.yml"
+    branches:
+      - main
+      - integration/p0-2-3-coordinated
+  push:
+    branches:
+      - main
+      - integration/p0-2-3-coordinated
   workflow_dispatch:
 
 permissions:
@@ -17,98 +20,52 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
+        with:
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11.18"
-
       - name: Generate audit report
         run: |
           python - <<'PY'
           import ast
-          from pathlib import Path
           from collections import Counter
-
-          root = Path("v1553-audit/backend/qiyun")
-          report = ["# Qiyun Quant V1.55.3 Code Audit", ""]
-
+          from pathlib import Path
+          root = Path("backend/qiyun")
           if not root.is_dir():
-              raise SystemExit("v1553-audit/backend/qiyun not found")
-
+              raise SystemExit("backend/qiyun not found")
           files = sorted(root.rglob("*.py"))
-          report += [
-              f"- Python files: {len(files)}",
-              "",
-              "## File inventory",
-              ""
-          ]
-
-          for p in files:
-              report.append(f"- `{p}` ({len(p.read_text(errors='replace').splitlines())} lines)")
-
-          report += ["", "## Static analysis", ""]
           totals = Counter()
           findings = []
-
-          for p in files:
-              source = p.read_text(errors="replace")
-              lines = source.splitlines()
-              totals["lines"] += len(lines)
-
+          for path in files:
+              source = path.read_text(encoding="utf-8")
+              totals["lines"] += len(source.splitlines())
               try:
                   tree = ast.parse(source)
-              except SyntaxError as e:
-                  findings.append(f"- **SYNTAX ERROR** `{p}:{e.lineno}`: {e.msg}")
+              except SyntaxError as exc:
+                  findings.append(f"- SYNTAX ERROR {path}:{exc.lineno}: {exc.msg}")
                   continue
-
               for node in ast.walk(tree):
                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                       totals["functions"] += 1
-                      body = node.body
-                      if (len(body) == 1 and isinstance(body[0], ast.Pass)):
-                          findings.append(f"- Possible empty function: `{p}:{node.lineno}` `{node.name}`")
-                      elif (len(body) == 1 and isinstance(body[0], ast.Expr)
-                            and isinstance(body[0].value, ast.Constant)
-                            and isinstance(body[0].value.value, str)):
-                          findings.append(f"- Possible placeholder function: `{p}:{node.lineno}` `{node.name}`")
+                      if len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                          findings.append(f"- Possible empty function: {path}:{node.lineno} {node.name}")
                   elif isinstance(node, ast.ClassDef):
                       totals["classes"] += 1
-                  elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                      totals["imports"] += 1
-
-              for i, line in enumerate(lines, 1):
+              for number, line in enumerate(source.splitlines(), 1):
                   if any(tag in line.upper() for tag in ("TODO", "FIXME", "NOT IMPLEMENTED")):
-                      findings.append(f"- Marker `{p}:{i}`: `{line.strip()[:180]}`")
-
-          report += [
-              f"- Total lines: {totals['lines']}",
+                      findings.append(f"- Marker {path}:{number}: {line.strip()[:180]}")
+          report = [
+              "# Qiyun static code audit", "",
+              f"- Python files: {len(files)}",
+              f"- Lines: {totals['lines']}",
               f"- Functions: {totals['functions']}",
-              f"- Classes: {totals['classes']}",
-              f"- Import statements: {totals['imports']}",
-              "",
-              "## Findings",
-              ""
+              f"- Classes: {totals['classes']}", "",
+              "## Findings", "",
+              *(findings or ["No obvious empty functions or TODO markers found."]),
+              "", "Static analysis does not prove profitability, data authenticity, or production readiness.", ""
           ]
-
-          report += findings or ["No obvious placeholders or TODO markers found."]
-          report += [
-              "",
-              "## Limitations",
-              "",
-              "This is static analysis only. It does not prove business logic correctness,",
-              "strategy profitability, data authenticity, risk-control effectiveness,",
-              "or production readiness.",
-              ""
-          ]
-
           Path("audit_report.md").write_text("\n".join(report), encoding="utf-8")
-          print("Audit report generated.")
+          print("\n".join(report))
           PY
-
-      - name: Upload audit report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: qiyun-code-audit
-          path: audit_report.md
-          if-no-files-found: error

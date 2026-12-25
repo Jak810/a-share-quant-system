@@ -2,7 +2,7 @@ from datetime import date
 import unittest
 
 from qiyun.akshare_provider import AkShareDailyProvider
-from qiyun.market_store import BarRequest
+from qiyun.market_store import BarRequest, ProviderTransportError
 
 
 class FakeFrame:
@@ -53,6 +53,26 @@ class AkShareProviderTests(unittest.TestCase):
         req = BarRequest(("600000",), date(2026,12,18), date(2026,12,18), "raw")
         provider.fetch_bars(req)
         self.assertEqual(fake.calls[0]["adjust"], "")
+    def test_rejects_noncallable_flag_resolver_and_vendor_method(self):
+        with self.assertRaisesRegex(ValueError,"可调用"):
+            AkShareDailyProvider(FakeAkShare(self.rows), object())
+        with self.assertRaisesRegex(TypeError,"stock_zh_a_hist"):
+            AkShareDailyProvider(object(), self.flags)
+
+    def test_rejects_frame_without_public_row_iterator(self):
+        class BadAkShare:
+            def stock_zh_a_hist(self, **kwargs): return object()
+        with self.assertRaisesRegex(TypeError,"iterrows"):
+            AkShareDailyProvider(BadAkShare(), self.flags).fetch_bars(self.request)
+
+    def test_vendor_transport_exception_is_classified_without_message_leak(self):
+        class OfflineAkShare:
+            def stock_zh_a_hist(self, **kwargs):
+                raise RuntimeError("api_key=do-not-log")
+        with self.assertRaises(ProviderTransportError) as caught:
+            AkShareDailyProvider(OfflineAkShare(), self.flags).fetch_bars(self.request)
+        self.assertNotIn("do-not-log", str(caught.exception))
+        self.assertIn("RuntimeError", str(caught.exception))
 
 
 if __name__ == "__main__": unittest.main()

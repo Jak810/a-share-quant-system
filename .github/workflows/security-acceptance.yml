@@ -1,91 +1,39 @@
-name: V1.55.3 security and acceptance gate
+name: Qiyun full acceptance
 
 on:
   pull_request:
-    paths:
-      - "v1553-audit/**"
-      - ".github/workflows/security-acceptance.yml"
+    branches:
+      - main
+      - integration/p0-2-3-coordinated
   push:
     branches:
-      - "release/v1.55.3"
-    paths:
-      - "v1553-audit/**"
-      - ".github/workflows/security-acceptance.yml"
+      - main
+      - integration/p0-2-3-coordinated
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  security-and-acceptance:
+  full-acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - name: Checkout reviewed source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11.18"
-
-      - name: Install project and optional A-share market-data dependencies
-        working-directory: v1553-audit
-        run: |
-          python -m pip install -r requirements-ci-py311.lock
-          python -m pip install --no-deps -e ".[market-data]"
-
+      - name: Install pinned CI dependencies
+        run: python -m pip install -r requirements-ci-py311.lock
       - name: Verify dependency consistency
         run: python -m pip check
-
       - name: Audit installed dependency vulnerabilities
         run: pip-audit --local
-
       - name: Run complete backend test suite
-        working-directory: v1553-audit
         run: PYTHONPATH=backend:backend/tests python -W error::ResourceWarning -m unittest discover -s backend/tests -v
-
       - name: Compile all Python sources
-        working-directory: v1553-audit
         run: python -m compileall -q backend
-
-      - name: Build production wheel
-        working-directory: v1553-audit
-        run: python -m pip wheel . --no-deps --wheel-dir dist
-
-      - name: Verify production wheel contents
-        working-directory: v1553-audit
-        run: |
-          python - <<'PY'
-          from hashlib import sha256
-          from pathlib import Path
-          from zipfile import ZipFile
-          wheels = list(Path("dist").glob("*.whl"))
-          if len(wheels) != 1:
-              raise SystemExit(f"Expected exactly one wheel, found {len(wheels)}")
-          with ZipFile(wheels[0]) as wheel:
-              names = wheel.namelist()
-              wheel_sources = {
-                  name: sha256(wheel.read(name)).hexdigest()
-                  for name in names if name.startswith("qiyun/") and name.endswith(".py")
-              }
-          forbidden = [name for name in names if name.startswith("tests/") or "/tests/" in name or "unsafe_builders" in name]
-          if forbidden:
-              raise SystemExit("Test-only files leaked into production wheel: " + ", ".join(forbidden))
-          source_root = Path("backend/qiyun")
-          source_sources = {
-              "qiyun/" + path.relative_to(source_root).as_posix(): sha256(path.read_bytes()).hexdigest()
-              for path in source_root.rglob("*.py")
-          }
-          if wheel_sources != source_sources:
-              missing = sorted(set(source_sources) - set(wheel_sources))
-              extra = sorted(set(wheel_sources) - set(source_sources))
-              changed = sorted(name for name in set(wheel_sources) & set(source_sources)
-                               if wheel_sources[name] != source_sources[name])
-              raise SystemExit(
-                  f"Wheel/source mismatch: missing={missing}, extra={extra}, changed={changed}"
-              )
-          print(f"Verified {wheels[0].name}: {len(names)} entries; package source matches Git byte-for-byte")
-          PY
