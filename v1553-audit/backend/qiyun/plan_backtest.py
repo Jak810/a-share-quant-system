@@ -295,7 +295,10 @@ class PlanBacktester:
                     net = gross * (1.0 - action.withholding_rate)
                     if not isfinite(net) or net < 0:
                         raise ValueError("公司行为股利应收金额无效")
-                    dividend_receivables.append((action.payable_date, net))
+                    if action.payable_date <= day:
+                        ledger.cash += net
+                    else:
+                        dividend_receivables.append((action.payable_date, net))
                     dividend_income += net
 
                 ratio_num, ratio_den = action.split_numerator, action.split_denominator
