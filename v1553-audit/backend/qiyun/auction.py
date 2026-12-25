@@ -310,10 +310,21 @@ def apply_auction_executions(
             raise ValueError("竞价执行阶段或撮合观察与订单不一致")
         if result.filled_quantity < 0 or result.filled_quantity > order.quantity:
             raise ValueError("竞价成交数量超出订单范围")
+        if not result.execution_source.strip() or not result.reason_code.strip():
+            raise ValueError("竞价执行结果必须包含来源和原因码")
         if result.filled_quantity == 0:
             if result.fill_price is not None:
                 raise ValueError("零成交结果不得包含成交价")
+            if result.status not in {
+                AuctionStatus.NO_MATCH, AuctionStatus.NOT_ALLOCATED,
+                AuctionStatus.BLOCKED_LIMIT_QUEUE,
+            }:
+                raise ValueError("零成交数量与竞价执行状态不一致")
             continue
+        if result.status is AuctionStatus.FILLED and result.filled_quantity != order.quantity:
+            raise ValueError("全额成交状态的数量必须等于订单数量")
+        if result.status is AuctionStatus.PARTIAL and not 0 < result.filled_quantity < order.quantity:
+            raise ValueError("部分成交状态的数量必须小于订单数量且大于零")
         if result.status not in {AuctionStatus.FILLED, AuctionStatus.PARTIAL}:
             raise ValueError("非成交状态不得应用到资金持仓账本")
         if result.fill_price is None or not isfinite(result.fill_price) or result.fill_price <= 0:
