@@ -15,7 +15,7 @@
 
 在受控运行环境中设置：
 
-- `QIYUN_NTFY_TOPIC`：私有 topic 名称（必填）。
+- `QIYUN_NTFY_TOPIC`：topic 名称（必填）。注意：ntfy.sh 的 topic 默认可被任何知道名称的人订阅/发布；topic 名称不是密码。敏感通知应配置 ntfy 访问控制或使用自托管实例。
 - `QIYUN_NTFY_TOKEN`：ntfy 访问 token（可选；私有 topic 应配置访问控制）。
 - `QIYUN_NTFY_BASE_URL`：HTTPS 服务地址，默认 `https://ntfy.sh`。
 
