@@ -4,8 +4,9 @@ from datetime import date, datetime, timedelta, timezone
 from qiyun.auction import (
     AuctionAllocation, AuctionObservation, AuctionOrder, AuctionPhase,
     AuctionStatus, Exchange, SessionSpec, execute_auction_orders,
-    standard_cn_session_spec,
+    standard_cn_session_spec, apply_auction_executions,
 )
+from qiyun.ledger import PaperLedger
 
 TZ = timezone(timedelta(hours=8))
 DAY = date(2026, 12, 28)
@@ -139,6 +140,40 @@ class AuctionEngineTests(unittest.TestCase):
         other_tz = timezone(timedelta(hours=-5))
         with self.assertRaisesRegex(ValueError, r"UTC\+8"):
             order(submitted=datetime(DAY.year, DAY.month, DAY.day, 9, 19, tzinfo=other_tz))
+
+    def test_confirmed_auction_fill_updates_ledger_at_uncrossing_time(self):
+        orders = (order(),)
+        executions = execute_auction_orders(
+            orders, observation(), (allocation(),), self.spec
+        )
+        ledger = PaperLedger(100000)
+        fills = apply_auction_executions(
+            orders, executions, ledger=ledger,
+            fee_calculator=lambda side, quantity, price: 0.0,
+        )
+        self.assertEqual(len(fills), 1)
+        self.assertEqual(ledger.quantity("600000.SH"), 100)
+        self.assertEqual(ledger.cash, 99000.0)
+        self.assertEqual(fills[0].executed_at, dt(DAY, 9, 25))
+        self.assertIn("auction:opening_auction:order_allocation_feed", fills[0].source)
+
+    def test_auction_fill_batch_is_atomic_when_later_fill_fails(self):
+        orders = (order("o1", qty=10000), order("o2", qty=10000))
+        evidence = (allocation("o1", qty=10000), allocation("o2", qty=10000))
+        executions = execute_auction_orders(
+            orders, observation(matched=20000), evidence, self.spec
+        )
+        ledger = PaperLedger(150000)
+        before = (ledger.cash, tuple(ledger.lots), set(ledger.applied_trade_ids),
+                  tuple(ledger.fills), ledger.realized_pnl)
+        with self.assertRaisesRegex(ValueError, "现金不足"):
+            apply_auction_executions(
+                orders, executions, ledger=ledger,
+                fee_calculator=lambda side, quantity, price: 0.0,
+            )
+        after = (ledger.cash, tuple(ledger.lots), set(ledger.applied_trade_ids),
+                 tuple(ledger.fills), ledger.realized_pnl)
+        self.assertEqual(after, before)
 
 
 if __name__ == "__main__":
