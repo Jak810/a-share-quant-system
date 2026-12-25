@@ -13,7 +13,7 @@ class FakeFrame:
 
 class FakeAkShare:
     def __init__(self, rows): self.rows = rows; self.calls = []
-    def stock_zh_a_hist(self, **kwargs):
+    def stock_zh_a_hist_em(self, **kwargs):
         self.calls.append(kwargs)
         return FakeFrame(self.rows)
 
@@ -56,18 +56,18 @@ class AkShareProviderTests(unittest.TestCase):
     def test_rejects_noncallable_flag_resolver_and_vendor_method(self):
         with self.assertRaisesRegex(ValueError,"可调用"):
             AkShareDailyProvider(FakeAkShare(self.rows), object())
-        with self.assertRaisesRegex(TypeError,"stock_zh_a_hist"):
+        with self.assertRaisesRegex(TypeError,"stock_zh_a_hist_em"):
             AkShareDailyProvider(object(), self.flags)
 
     def test_rejects_frame_without_public_row_iterator(self):
         class BadAkShare:
-            def stock_zh_a_hist(self, **kwargs): return object()
+            def stock_zh_a_hist_em(self, **kwargs): return object()
         with self.assertRaisesRegex(TypeError,"iterrows"):
             AkShareDailyProvider(BadAkShare(), self.flags).fetch_bars(self.request)
 
     def test_vendor_transport_exception_is_classified_without_message_leak(self):
         class OfflineAkShare:
-            def stock_zh_a_hist(self, **kwargs):
+            def stock_zh_a_hist_em(self, **kwargs):
                 raise RuntimeError("api_key=do-not-log")
         with self.assertRaises(ProviderTransportError) as caught:
             AkShareDailyProvider(OfflineAkShare(), self.flags).fetch_bars(self.request)
