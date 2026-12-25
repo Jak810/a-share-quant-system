@@ -125,9 +125,11 @@ def scan_universe(batch: DataBatch, security_master: Sequence[SecurityMasterReco
             if previous.effective_to is None or previous.effective_to > current.effective_from:
                 raise ValueError(f"历史属性有效区间重叠: {code}")
         attributes_by_code[code] = ordered_periods
-    master={}
-        if item.code in master: raise ValueError(f"证券主数据重复代码: {item.code}")
-        master[item.code]=item
+    master = {}
+    for item in security_master:
+        if item.code in master:
+            raise ValueError(f"证券主数据重复代码: {item.code}")
+        master[item.code] = item
     grouped: dict[str,list[OHLCVBar]]={}
     for bar in batch.bars:
         if bar.timestamp <= cutoff: grouped.setdefault(bar.code,[]).append(bar)
