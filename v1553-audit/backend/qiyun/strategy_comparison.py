@@ -55,38 +55,40 @@ def _adjusted_signal_bars(
     bars: Sequence[HistoricalBar],
     corporate_actions: Sequence[BacktestCorporateAction],
 ) -> tuple[HistoricalBar, ...]:
-    """Put historical closes on a common ex-action basis for scale-invariant signals.
+    """Put each security's historical prices on its common ex-action basis.
 
-    Baseline signal families use only relative price relationships (moving
-    averages, return signs, rolling z-scores and breakouts). Applying a future
-    action's factor uniformly to all observations before that action leaves
-    pre-ex-date signal decisions invariant, while preventing a split/dividend
-    gap from creating a false signal on and after the ex-date. Execution always
-    uses the untouched raw bars.
+    Signal families use relative price relationships. Future action factors
+    are applied uniformly to that security's pre-ex-date observations, while
+    execution always uses untouched raw bars.
     """
     if any(not isinstance(action, BacktestCorporateAction) for action in corporate_actions):
         raise TypeError("corporate_actions必须为BacktestCorporateAction序列")
     if not corporate_actions:
         return tuple(bars)
-    codes = {bar.code for bar in bars}
-    if len(codes) != 1:
-        raise ValueError("公司行为信号调整当前只接受单一证券")
+    grouped: dict[str, list[HistoricalBar]] = {}
+    for bar in bars:
+        grouped.setdefault(bar.code, []).append(bar)
     action_ids = [action.action_id for action in corporate_actions]
     action_keys = [(action.code, action.effective_date) for action in corporate_actions]
     if len(set(action_ids)) != len(action_ids):
         raise ValueError("重复公司行为action_id")
     if len(set(action_keys)) != len(action_keys):
         raise ValueError("同一证券同一除权日存在重复公司行为")
-    ordered = tuple(sorted(bars, key=lambda bar: bar.timestamp))
-    factors: list[tuple[date, float]] = []
+
+    factors_by_code: dict[str, list[tuple[date, float]]] = {
+        code: [] for code in grouped
+    }
     for action in corporate_actions:
-        if action.code not in codes:
+        if action.code not in grouped:
             raise ValueError("公司行为证券与基准行情不一致")
-        indices = [index for index, bar in enumerate(ordered)
-                   if bar.timestamp.date() == action.effective_date]
+        ordered_code = sorted(grouped[action.code], key=lambda bar: bar.timestamp)
+        indices = [
+            index for index, bar in enumerate(ordered_code)
+            if bar.timestamp.date() == action.effective_date
+        ]
         if len(indices) != 1 or indices[0] == 0:
             raise ValueError("公司行为除权日必须有唯一行情且存在前收盘")
-        previous_close = ordered[indices[0] - 1].close
+        previous_close = ordered_code[indices[0] - 1].close
         if action.cash_dividend_per_share >= previous_close:
             raise ValueError("现金分红不得达到或超过除权日前收盘价")
         factor = (
@@ -95,23 +97,19 @@ def _adjusted_signal_bars(
         )
         if not isfinite(factor) or factor <= 0:
             raise ValueError("公司行为信号价格调整因子无效")
-        factors.append((action.effective_date, factor))
+        factors_by_code[action.code].append((action.effective_date, factor))
 
     adjusted: list[HistoricalBar] = []
-    for bar in ordered:
+    for bar in sorted(bars, key=lambda item: (item.timestamp, item.code)):
         factor = 1.0
-        bar_day = bar.timestamp.date()
-        for effective_date, action_factor in factors:
-            if bar_day < effective_date:
+        for effective_date, action_factor in factors_by_code[bar.code]:
+            if bar.timestamp.date() < effective_date:
                 factor *= action_factor
         if not isfinite(factor) or factor <= 0:
             raise ValueError("累计公司行为信号价格调整因子无效")
-        adjusted.append(replace(
-            bar,
-            open=bar.open * factor,
-            close=bar.close * factor,
-        ))
+        adjusted.append(replace(bar, open=bar.open * factor, close=bar.close * factor))
     return tuple(adjusted)
+
 
 def run_baseline_strategy_comparison(
     bars: Sequence[HistoricalBar],
