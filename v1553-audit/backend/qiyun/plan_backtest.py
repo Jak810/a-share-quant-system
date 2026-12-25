@@ -368,9 +368,15 @@ class PlanBacktester:
                         if not 0 < stop_distance < 1:
                             reject("invalid_plan_stop")
                         else:
-                            risk_cash = self.initial_cash * self.risk_config.risk_per_trade
-                            name_cash = self.initial_cash * self.risk_config.max_single_name
-                            exposure_cash = self.initial_cash * self.risk_config.max_total_exposure
+                            # Re-entry budgets compound on current account equity,
+                            # not the original starting balance. Receivables count
+                            # toward equity but remain excluded from cash affordability.
+                            risk_basis = ledger.cash + sum(
+                                amount for _, amount in dividend_receivables
+                            )
+                            risk_cash = risk_basis * self.risk_config.risk_per_trade
+                            name_cash = risk_basis * self.risk_config.max_single_name
+                            exposure_cash = risk_basis * self.risk_config.max_total_exposure
                             per_share_risk = entry_price * stop_distance
                             shares = floor(min(
                                 risk_cash / per_share_risk,
