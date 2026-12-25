@@ -21,10 +21,10 @@ class AkShareDailyProvider:
 
     `flags_resolver(code, session_date)` must return explicit booleans for
     suspended, limit_up and limit_down. It must use a trusted historical source.
-    Volume returned by stock_zh_a_hist is in lots (手), converted to shares.
+    Volume returned by stock_zh_a_hist_em is in lots (手), converted to shares.
     """
 
-    provider_id = "akshare_stock_zh_a_hist"
+    provider_id = "akshare_stock_zh_a_hist_em"
 
     def __init__(self, akshare_module: Any | None = None,
                  flags_resolver: Callable[[str, date], Mapping[str, bool]] | None = None):
@@ -35,8 +35,8 @@ class AkShareDailyProvider:
                 import akshare as akshare_module  # type: ignore[no-redef]
             except ImportError as exc:
                 raise RuntimeError("未安装AkShare；请安装项目的market-data可选依赖") from exc
-        if not callable(getattr(akshare_module, "stock_zh_a_hist", None)):
-            raise TypeError("AkShare兼容模块必须提供可调用stock_zh_a_hist")
+        if not callable(getattr(akshare_module, "stock_zh_a_hist_em", None)):
+            raise TypeError("AkShare兼容模块必须提供可调用stock_zh_a_hist_em")
         self._ak = akshare_module
         self._flags = flags_resolver
 
@@ -65,7 +65,7 @@ class AkShareDailyProvider:
         output: list[OHLCVBar] = []
         for code in request.codes:
             try:
-                frame = self._ak.stock_zh_a_hist(
+                frame = self._ak.stock_zh_a_hist_em(
                     symbol=code,
                     period="daily",
                     start_date=request.start.strftime("%Y%m%d"),
