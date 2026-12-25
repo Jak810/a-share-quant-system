@@ -153,7 +153,7 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual([d for d, _ in report.equity_curve], [dt(1).date(), dt(2).date()])
 
     def test_slippage_is_applied_adversely_and_reported(self):
-        engine = EventBacktester(100000, FeeSchedule(0, 0, slippage_bps=10))
+        engine = EventBacktester(100000, FeeSchedule(0, 0, 0, 0, slippage_bps=10))
         report = engine.run([bar(1), bar(2, 10, 10)], [order("b1", Side.BUY, 1)])
         self.assertAlmostEqual(report.trades[0].price, 10.01)
         self.assertAlmostEqual(report.total_slippage_cost, 1.0)
@@ -161,7 +161,7 @@ class BacktestTests(unittest.TestCase):
 
     def test_invalid_slippage_rejected(self):
         with self.assertRaises(ValueError):
-            FeeSchedule(0, 0, slippage_bps=10000)
+            FeeSchedule(0, 0, 0, 0, slippage_bps=10000)
 
     def test_invalid_prices_and_lot_size_rejected(self):
         with self.assertRaises(ValueError):
