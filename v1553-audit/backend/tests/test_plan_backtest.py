@@ -69,6 +69,18 @@ class PlanBacktesterTests(unittest.TestCase):
         self.assertIn(("stop_exit_blocked", 1), report.rejected)
         self.assertEqual(report.final_positions, ())
 
+
+    def test_opening_gap_through_structural_stop_rejects_entry(self):
+        history = rising_history()
+        plan = plan_for(history)
+        entry = min(x.price for x in plan.entries if x.kind == "limit" and x.actionable)
+        gap_bar = next_bar(61, open_=plan.stop - 0.02, high=entry,
+                           low=plan.stop - 0.05, close=plan.stop - 0.03)
+        report = self.engine.run([*history, gap_bar])
+        self.assertFalse(any(t.side.value == "buy" for t in report.trades))
+        self.assertIn(("entry_gap_below_stop", 1), report.rejected)
+        self.assertEqual(report.final_positions, ())
+
     def test_same_day_stop_and_target_uses_conservative_stop_first(self):
         history = rising_history()
         plan = plan_for(history)
