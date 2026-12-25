@@ -3,7 +3,7 @@ import sys
 import json
 import tempfile
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from qiyun.backtest import (BacktestOrder, EventBacktester, FeeSchedule,
