@@ -35,11 +35,9 @@ jobs:
           from hashlib import sha256
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
-          import re
           import subprocess
 
           archive = Path("a-share-quant-system-v1.55.3-final-engineering.zip")
-          workflow = Path(".github/workflows/v1553-archive-validation.yml")
           tracked = subprocess.check_output(
               ["git", "ls-files", "-z", "v1553-audit"]
           ).split(b"\0")
@@ -56,15 +54,7 @@ jobs:
                                    compresslevel=9)
 
           digest = sha256(archive.read_bytes()).hexdigest()
-          text = workflow.read_text(encoding="utf-8")
-          updated, count = re.subn(
-              r'expected = "[0-9a-f]{64}"',
-              f'expected = "{digest}"',
-              text,
-          )
-          if count != 1:
-              raise SystemExit(f"Expected one archive checksum literal, found {count}")
-          workflow.write_text(updated, encoding="utf-8")
+          print(f"Update the archive validation expected hash to: {digest}")
           with ZipFile(archive) as package:
               bad = package.testzip()
               if bad:
@@ -78,7 +68,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add a-share-quant-system-v1.55.3-final-engineering.zip .github/workflows/v1553-archive-validation.yml
+          git add a-share-quant-system-v1.55.3-final-engineering.zip
           if git diff --cached --quiet; then
             echo "Archive is already current; no commit needed."
             exit 0
