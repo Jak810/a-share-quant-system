@@ -137,7 +137,7 @@ class AuctionEngineTests(unittest.TestCase):
 
     def test_non_china_timezone_is_rejected(self):
         other_tz = timezone(timedelta(hours=-5))
-        with self.assertRaisesRegex(ValueError, "UTC+8"):
+        with self.assertRaisesRegex(ValueError, r"UTC\+8"):
             order(submitted=datetime(DAY.year, DAY.month, DAY.day, 9, 19, tzinfo=other_tz))
 
 
