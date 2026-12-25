@@ -297,10 +297,9 @@ qiyun signal --store data/market.sqlite --code 600000 --source vendor_name \
 
 ```bash
 qiyun backtest --store data/market.sqlite --code 600000 --source vendor_name \
-  --start 2024-01-01 --end 2026-12-31 \
-  --train-end 2025-06-30 --validation-end 2026-01-01 --test-end 2026-10-01 \
-  --initial-cash 100000 --commission-rate 0.0003 --minimum-commission 5 \
-  --sell-tax-rate 0.0005 --transfer-rate 0.00001 --slippage-bps 5
+  --start 2026-01-01 --end 2026-12-31 \
+  --train-end 2026-06-30 --validation-end 2026-10-01 --test-end 2026-12-01 \
+  --initial-cash 100000 --fees-json config/fees.example.json
 ```
 
 计划回测要求完整OHLC、明确停牌/涨跌停标记、显式费率和独立训练/验证/测试账本。静态费率参数必须全部显式提供；也可使用按生效日期配置的费用簿：
