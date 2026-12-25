@@ -1,0 +1,44 @@
+name: Cloudflare mobile backend validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare/worker/**"
+      - "docs/FREE_MOBILE_BACKEND.md"
+      - ".github/workflows/cloudflare-mobile-backend.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/worker/**"
+      - "docs/FREE_MOBILE_BACKEND.md"
+      - ".github/workflows/cloudflare-mobile-backend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check Worker JavaScript syntax
+        run: node --check cloudflare/worker/src/index.js
+      - name: Apply D1 migration with SQLite and verify schema
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db = sqlite3.connect(":memory:")
+          db.executescript(Path("cloudflare/worker/migrations/0001_initial.sql").read_text())
+          tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          expected = {"mobile_sessions", "paper_accounts", "paper_sessions"}
+          assert expected <= tables, (expected, tables)
+          db.execute("INSERT INTO paper_accounts VALUES ('paper-test', 100000, '2026-12-25')")
+          db.execute("INSERT INTO paper_sessions VALUES ('paper-test','2026-12-25',100000,0,100000,0,0,'{}','a','b','c')")
+          assert db.execute("SELECT total_asset FROM paper_sessions").fetchone()[0] == 100000
+          print("D1 migration and minimal read-model smoke test passed")
+          PY
