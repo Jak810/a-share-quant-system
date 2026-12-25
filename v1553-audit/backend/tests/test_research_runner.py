@@ -3,7 +3,7 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 
-from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.backtest import FeeSchedule, FeeScheduleBook, HistoricalBar
 from qiyun.research_runner import run_sma_parameter_grid, run_sma_parameter_grid_from_store
 from qiyun.data_ingest import DataBatch, OHLCVBar
 from qiyun.market_store import SQLiteMarketStore
@@ -111,6 +111,64 @@ class SmaGridResearchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "数据质量门禁未通过"):
                 run_sma_parameter_grid_from_store(
                     store, **{**kwargs, "quality_evidence": blocked}
+                )
+
+    def test_sma_grid_accepts_effective_dated_fee_book(self):
+        history = bars_for_days()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": [
+                {
+                    "effective_from": "2024-12-31",
+                    "effective_to": "2025-01-18",
+                    "commission_rate": "0.0003",
+                    "minimum_commission_cny": "5",
+                    "stamp_duty_sell_rate": "0.0005",
+                    "transfer_fee_rate": "0.00001",
+                    "slippage_bps": "5",
+                },
+                {
+                    "effective_from": "2025-01-19",
+                    "effective_to": None,
+                    "commission_rate": "0.0003",
+                    "minimum_commission_cny": "5",
+                    "stamp_duty_sell_rate": "0.001",
+                    "transfer_fee_rate": "0.00001",
+                    "slippage_bps": "5",
+                },
+            ]}), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            result = run_sma_parameter_grid(
+                history, fast_windows=(2,), slow_windows=(5,),
+                train_end=history[15].timestamp.date(),
+                validation_end=history[25].timestamp.date(),
+                test_end=history[-1].timestamp.date(),
+                initial_cash=100000, fees=book,
+            )
+            self.assertEqual(len(result), 1)
+            self.assertGreaterEqual(result[0].validation.total_fees, 0)
+
+    def test_sma_grid_rejects_fee_book_with_uncovered_warmup_dates(self):
+        history = bars_for_days()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": [{
+                "effective_from": "2025-01-10",
+                "effective_to": None,
+                "commission_rate": "0.0003",
+                "minimum_commission_cny": "5",
+                "stamp_duty_sell_rate": "0.0005",
+                "transfer_fee_rate": "0.00001",
+                "slippage_bps": "5",
+            }]}), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            with self.assertRaisesRegex(ValueError, "没有生效费率"):
+                run_sma_parameter_grid(
+                    history, fast_windows=(2,), slow_windows=(5,),
+                    train_end=history[15].timestamp.date(),
+                    validation_end=history[25].timestamp.date(),
+                    test_end=history[-1].timestamp.date(),
+                    initial_cash=100000, fees=book,
                 )
 
     def test_rejects_unbounded_grid_bad_windows_and_bad_dates(self):
