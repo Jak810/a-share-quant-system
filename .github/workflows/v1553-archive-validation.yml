@@ -15,6 +15,7 @@ on:
       - "v1553-audit/**"
   workflow_dispatch:
 
+# The checksum is regenerated from every tracked V1.55.3 source file before release.
 # This workflow executes repository-controlled code. It only needs read access;
 # never grant write credentials to code running in pull_request validation.
 permissions:
