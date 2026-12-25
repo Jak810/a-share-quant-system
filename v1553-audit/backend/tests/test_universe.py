@@ -33,7 +33,7 @@ class UniverseTests(unittest.TestCase):
         # universes before its recorded delisting date.
         batch = make_batch(20)
         record = master(active=False, delisted_on=date(2026, 1, 20))
-        report = scan_universe(batch, [record], ScanConfig(min_average_amount=1))
+        report = scan_universe(batch, [record], ScanConfig(lookback_sessions=19, min_history_sessions=20, min_average_amount=1))
         self.assertEqual(report.eligible_count, 1)
         self.assertEqual(report.candidates[0].code, "000001.SZ")
 
