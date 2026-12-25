@@ -211,6 +211,27 @@ class CompleteResearchFamilyRankingTests(unittest.TestCase):
                 expected_manifest_sha256=duplicate.sha256(),
             )
 
+    def test_failed_and_abandoned_trials_remain_in_correction_family(self):
+        manifest = self._manifest()
+        expanded = ResearchFamilyManifest(
+            manifest.family_id,
+            manifest.candidates + (
+                ResearchFamilyCandidate("failed-run-1", (), None, "failed"),
+                ResearchFamilyCandidate("abandoned-run-2", (), None, "abandoned"),
+            ),
+            partitions=4,
+        )
+        result = rank_research_family(
+            expanded, self._metrics(manifest),
+            expected_manifest_sha256=expanded.sha256(),
+        )
+        self.assertEqual(result.correction.family_size, 6)
+        self.assertEqual(result.pbo.candidate_count, 4)
+        corrected = {item.hypothesis: item.adjusted_p_value
+                     for item in result.correction.hypotheses}
+        self.assertEqual(corrected["failed-run-1"], 1.0)
+        self.assertEqual(corrected["abandoned-run-2"], 1.0)
+
     def test_missing_p_value_fails_closed(self):
         manifest = self._manifest()
         incomplete = ResearchFamilyManifest(
