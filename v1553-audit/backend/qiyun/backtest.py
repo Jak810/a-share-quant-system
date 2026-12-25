@@ -171,6 +171,12 @@ class EventBacktester:
                     marks[bar.code] = bar.close
                 due_orders = list(schedule.get((bar.code, bar.timestamp), []))
                 due_orders.extend(pending_sells.pop(bar.code, []))
+                # Apply all same-session buys before sells. Otherwise a sell
+                # scheduled on the same bar can be processed first, see no
+                # position, and be dropped as insufficient_sellable before
+                # the buy creates a T+1-blocked position. This makes replay
+                # independent of caller order while preserving T+1.
+                due_orders.sort(key=lambda item: (0 if item.side == Side.BUY else 1, item.order_id))
                 retry_sells: list[BacktestOrder] = []
                 for order in due_orders:
                     if bar.suspended:
