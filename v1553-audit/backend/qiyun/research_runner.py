@@ -351,7 +351,7 @@ def run_registered_sma_parameter_grid(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     recorder,
     candidate_id: str,
     family_id: str,
