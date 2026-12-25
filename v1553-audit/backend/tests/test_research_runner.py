@@ -160,6 +160,30 @@ class SmaGridResearchTests(unittest.TestCase):
                 corporate_actions=(action,),
             )
 
+    def test_sma_grid_applies_corporate_actions_per_security(self):
+        first = bars_for_days()
+        second = [
+            HistoricalBar("000001", item.timestamp, item.open * 2, item.close * 2, "unit-test")
+            for item in first
+        ]
+        combined = sorted(first + second, key=lambda item: (item.timestamp, item.code))
+        action = BacktestCorporateAction(
+            action_id="600000-split", code="600000",
+            effective_date=first[20].timestamp.date(),
+            split_numerator=2, split_denominator=1,
+            cash_dividend_per_share=0, withholding_rate=0,
+            payable_date=first[20].timestamp.date(), source="verified-test-action",
+        )
+        result = run_sma_parameter_grid(
+            combined, fast_windows=(2,), slow_windows=(5,),
+            train_end=first[15].timestamp.date(),
+            validation_end=first[25].timestamp.date(),
+            test_end=first[-1].timestamp.date(),
+            initial_cash=200000, fees=FeeSchedule(0, 0),
+            corporate_actions=(action,),
+        )
+        self.assertEqual(len(result), 1)
+
     def test_rejects_unbounded_grid_bad_windows_and_bad_dates(self):
         history = bars_for_days()
         common = dict(bars=history, train_end=history[15].timestamp.date(),
