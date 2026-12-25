@@ -163,6 +163,11 @@ class FeeScheduleBook:
             raise ValueError(f"日期{on_date.isoformat()}没有生效费率")
         return matches[0]
 
+    def validate_dates(self, dates: Iterable[date]) -> None:
+        """Validate complete fee coverage for every supplied session date."""
+        for day in dates:
+            self.for_date(day)
+
 
 @dataclass(frozen=True)
 class BacktestTrade:
