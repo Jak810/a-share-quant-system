@@ -4,7 +4,8 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from qiyun.backtest import FeeSchedule, HistoricalBar
-from qiyun.research_runner import run_sma_parameter_grid, run_sma_parameter_grid_from_store
+from qiyun.research_runner import (run_sma_parameter_grid, run_sma_parameter_grid_from_store,
+                                    run_registered_sma_parameter_grid)
 from qiyun.data_ingest import DataBatch, OHLCVBar
 from qiyun.market_store import SQLiteMarketStore
 from qiyun.data_quality import DatasetQualityEvidence
@@ -22,6 +23,16 @@ def bars_for_days(n=36):
                                                        15, tzinfo=timezone.utc),
                                     close, close, "unit-test"))
     return result
+
+
+class RecordingStub:
+    def __init__(self):
+        self.calls = []
+
+    def run_experiment(self, candidate_id, *, execute, **kwargs):
+        result = execute()
+        self.calls.append({"candidate_id": candidate_id, **kwargs, "result": result})
+        return result
 
 
 class SmaGridResearchTests(unittest.TestCase):
@@ -112,6 +123,55 @@ class SmaGridResearchTests(unittest.TestCase):
                 run_sma_parameter_grid_from_store(
                     store, **{**kwargs, "quality_evidence": blocked}
                 )
+
+    def test_registered_grid_records_each_parameter_trial_before_return(self):
+        history = bars_for_days()
+        recorder = RecordingStub()
+        result = run_registered_sma_parameter_grid(
+            history, fast_windows=(2, 3), slow_windows=(5,),
+            train_end=history[15].timestamp.date(),
+            validation_end=history[25].timestamp.date(),
+            test_end=history[-1].timestamp.date(),
+            initial_cash=100000, fees=FeeSchedule(0.0003, 5, 0.0005, 0, 5),
+            recorder=recorder, candidate_id="sma-candidate",
+            family_id="family-2026-01", run_id="run-001",
+            dataset_sha256="a" * 64, dataset_cutoff=history[-1].timestamp,
+            artifact_sha256="b" * 64, created_by="research-test",
+            max_combinations=2,
+            clock=lambda: datetime(2026, 12, 25, tzinfo=timezone.utc),
+        )
+        self.assertEqual(len(result), 2)
+        self.assertEqual(len(recorder.calls), 2)
+        self.assertEqual(
+            [call["experiment_id"] for call in recorder.calls],
+            ["run-001:sma:2:5", "run-001:sma:3:5"],
+        )
+        self.assertTrue(all(call["result"]["strategy"] == "sma_crossover"
+                            for call in recorder.calls))
+        self.assertTrue(all(len(call["config_sha256"]) == 64
+                            for call in recorder.calls))
+
+    def test_registered_grid_rejects_malformed_hash_and_future_bars(self):
+        history = bars_for_days()
+        recorder = RecordingStub()
+        common = dict(
+            bars=history, fast_windows=(2,), slow_windows=(5,),
+            train_end=history[15].timestamp.date(),
+            validation_end=history[25].timestamp.date(),
+            test_end=history[-1].timestamp.date(),
+            initial_cash=100000, fees=FeeSchedule(0, 0, 0, 0),
+            recorder=recorder, candidate_id="sma-candidate",
+            family_id="family-2026-01", run_id="run-002",
+            dataset_sha256="a" * 64, dataset_cutoff=history[-1].timestamp,
+            artifact_sha256="b" * 64, created_by="research-test",
+        )
+        with self.assertRaisesRegex(ValueError, "dataset_sha256"):
+            run_registered_sma_parameter_grid(**{**common, "dataset_sha256": "z" * 64})
+        with self.assertRaisesRegex(ValueError, "晚于数据可用截止时间"):
+            run_registered_sma_parameter_grid(**{
+                **common, "dataset_cutoff": history[-2].timestamp,
+            })
+        self.assertEqual(recorder.calls, [])
 
     def test_rejects_unbounded_grid_bad_windows_and_bad_dates(self):
         history = bars_for_days()
