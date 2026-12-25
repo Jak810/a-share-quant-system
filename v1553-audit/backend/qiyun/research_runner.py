@@ -14,7 +14,8 @@ import hashlib
 import json
 from typing import Sequence
 
-from .backtest import EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import BacktestOrder, EventBacktester, FeeSchedule, HistoricalBar
+from .ledger import Side
 from .signals import sma_crossover_orders
 
 
@@ -67,6 +68,40 @@ def _period_result(start: date, end: date, report) -> PeriodResult:
         tuple(daily_returns),
         tuple(equity for _, equity in selected),
     )
+
+
+def _sma_segment_seed_orders(
+    bars: Sequence[HistoricalBar], *, fast_window: int, slow_window: int,
+    quantity: int, boundary: date,
+) -> tuple[BacktestOrder, ...]:
+    """Seed a fresh segment when the completed boundary state is already long.
+
+    A walk-forward partition starts with a fresh ledger, but its strategy
+    indicators may use all completed history through the boundary. If the
+    fast average is above the slow average at that point, create a synthetic
+    boundary signal so the segment can enter on its first eligible session.
+    """
+    grouped: dict[str, list[HistoricalBar]] = {}
+    for bar in bars:
+        if bar.timestamp.date() <= boundary:
+            grouped.setdefault(bar.code, []).append(bar)
+    seeds = []
+    for code, history in sorted(grouped.items()):
+        history.sort(key=lambda item: item.timestamp)
+        if len(history) < slow_window:
+            continue
+        closes = [item.close for item in history]
+        fast = sum(closes[-fast_window:]) / fast_window
+        slow = sum(closes[-slow_window:]) / slow_window
+        if fast > slow:
+            last = history[-1]
+            seeds.append(BacktestOrder(
+                order_id=f"sma-{code}-{boundary.isoformat()}-segment-seed-buy",
+                code=code, side=Side.BUY, quantity=quantity,
+                signal_at=last.timestamp,
+                source="sma-crossover-research-segment-seed",
+            ))
+    return tuple(seeds)
 
 
 def run_sma_parameter_grid(
@@ -138,6 +173,15 @@ def run_sma_parameter_grid(
             eligible = [o for o in all_orders
                         if (o.signal_at.date() >= start if index == 0 else o.signal_at.date() > start)
                         and o.signal_at.date() < end]
+            if index > 0:
+                # Each validation/test segment has a fresh ledger. Rebuild
+                # the indicator state at its left boundary and seed a buy
+                # when the strategy is already long, rather than waiting for
+                # a new crossover that may never occur inside the segment.
+                eligible.extend(_sma_segment_seed_orders(
+                    bars, fast_window=fast, slow_window=slow,
+                    quantity=quantity, boundary=start,
+                ))
             visible_bars = [bar for bar in bars if bar.timestamp.date() < end]
             if not visible_bars:
                 raise ValueError("区间内没有可用行情")
