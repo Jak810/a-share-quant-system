@@ -191,6 +191,21 @@ class EventBacktester:
                         reject("limit_down_sell_blocked")
                         retry_sells.append(order)
                         continue
+                    if order.side == Side.SELL:
+                        held_quantity = ledger.quantity(order.code)
+                        sellable_quantity = ledger.sellable_quantity(
+                            order.code, bar.timestamp.date()
+                        )
+                        if order.quantity > held_quantity:
+                            # A request larger than the actual position is a
+                            # terminal quantity mismatch, not a T+1 wait. Do
+                            # not keep retrying an impossible oversell.
+                            reject("insufficient_position")
+                            continue
+                        if order.quantity > sellable_quantity:
+                            reject("t_plus_one")
+                            retry_sells.append(order)
+                            continue
                     slip = self.fees.slippage_bps / 10000
                     fill_price = bar.open * (1 + slip if order.side == Side.BUY else 1 - slip)
                     fee = self.fees.calculate(order.side, order.quantity, fill_price)
