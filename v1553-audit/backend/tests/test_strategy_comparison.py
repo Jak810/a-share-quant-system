@@ -1,7 +1,11 @@
 import unittest
+import json
+import tempfile
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
-from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.backtest import BacktestCorporateAction, FeeSchedule, FeeScheduleBook, HistoricalBar
+from qiyun.strategy_comparison import _adjusted_signal_bars
 from qiyun.strategy_comparison import run_baseline_strategy_comparison
 
 
@@ -166,5 +170,98 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
                 stop_distance_pct=0,
             )
 
-if __name__ == "__main__":
-    unittest.main()
+
+    def test_signal_history_is_adjusted_without_changing_pre_ex_date_signal_scale(self):
+        bars = make_bars([10 + i * 0.1 for i in range(48)])
+        action = BacktestCorporateAction(
+            "split-dividend", "600000", bars[25].timestamp.date(),
+            2, 1, 0.10, 0.10, bars[30].timestamp.date(), "verified-source",
+        )
+        adjusted = _adjusted_signal_bars(bars, (action,))
+        previous_close = bars[24].close
+        factor = 0.5 * (previous_close - 0.10) / previous_close
+        self.assertAlmostEqual(adjusted[0].close, bars[0].close * factor)
+        self.assertAlmostEqual(adjusted[24].close, bars[24].close * factor)
+        self.assertEqual(adjusted[25].close, bars[25].close)
+        self.assertEqual(adjusted[47].close, bars[47].close)
+
+    def test_comparison_passes_corporate_actions_to_each_period_backtest(self):
+        closes = [10 + ((i % 16) if i % 32 < 16 else (32 - i % 32)) * 0.1
+                  for i in range(48)]
+        bars = make_bars(closes)
+        action = BacktestCorporateAction(
+            "cmp-action", "600000", bars[25].timestamp.date(),
+            2, 1, 0.10, 0.10, bars[26].timestamp.date(), "verified-source",
+        )
+        results = run_baseline_strategy_comparison(
+            bars,
+            train_end=bars[15].timestamp.date(),
+            validation_end=bars[30].timestamp.date(),
+            test_end=bars[45].timestamp.date(),
+            initial_cash=100000,
+            fees=FeeSchedule(0.0003, 5, 0.0005, 0, 5),
+            corporate_actions=(action,),
+            sma_fast=2, sma_slow=5, momentum_lookback=3,
+            mean_reversion_lookback=5,
+            breakout_entry_lookback=5, breakout_exit_lookback=3,
+        )
+        self.assertEqual(len(results), 4)
+
+
+    def test_accepts_effective_dated_fee_book(self):
+        closes = [10 + ((i % 16) if i % 32 < 16 else (32 - i % 32)) * 0.1
+                  for i in range(48)]
+        bars = make_bars(closes)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": [{
+                "effective_from": "2025-01-01",
+                "effective_to": None,
+                "commission_rate": "0.0003",
+                "minimum_commission_cny": "5",
+                "stamp_duty_sell_rate": "0.0005",
+                "transfer_fee_rate": "0.00001",
+                "slippage_bps": "5",
+            }]}), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            results = run_baseline_strategy_comparison(
+                bars,
+                train_end=bars[15].timestamp.date(),
+                validation_end=bars[30].timestamp.date(),
+                test_end=bars[45].timestamp.date(),
+                initial_cash=100000,
+                fees=book,
+                sma_fast=2, sma_slow=5, momentum_lookback=3,
+                mean_reversion_lookback=5,
+                breakout_entry_lookback=5, breakout_exit_lookback=3,
+            )
+        self.assertEqual(len(results), 4)
+
+    def test_strategy_comparison_rejects_uncovered_fee_dates(self):
+        closes = [10 + ((i % 16) if i % 32 < 16 else (32 - i % 32)) * 0.1
+                  for i in range(48)]
+        bars = make_bars(closes)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": [{
+                "effective_from": "2025-01-10",
+                "effective_to": None,
+                "commission_rate": "0.0003",
+                "minimum_commission_cny": "5",
+                "stamp_duty_sell_rate": "0.0005",
+                "transfer_fee_rate": "0.00001",
+                "slippage_bps": "5",
+            }]}), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            with self.assertRaisesRegex(ValueError, "没有生效费率"):
+                run_baseline_strategy_comparison(
+                    bars,
+                    train_end=bars[15].timestamp.date(),
+                    validation_end=bars[30].timestamp.date(),
+                    test_end=bars[45].timestamp.date(),
+                    initial_cash=100000,
+                    fees=book,
+                    sma_fast=2, sma_slow=5, momentum_lookback=3,
+                    mean_reversion_lookback=5,
+                    breakout_entry_lookback=5, breakout_exit_lookback=3,
+                )
