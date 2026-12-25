@@ -115,8 +115,8 @@ class SQLitePaperAccount:
 
     @staticmethod
     def _marks(marks: Mapping[str, float]) -> dict[str, float]:
-        if not isinstance(marks, Mapping) or not marks:
-            raise ValueError("收盘估值marks必须为非空映射")
+        if not isinstance(marks, Mapping):
+            raise ValueError("收盘估值marks必须为映射")
         normalized: dict[str, float] = {}
         for code, value in marks.items():
             if (not isinstance(code, str) or not code or code != code.strip()
