@@ -1,9 +1,11 @@
 import hashlib
 import json
+import tempfile
+from pathlib import Path
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
-from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.backtest import BacktestCorporateAction, FeeSchedule, FeeScheduleBook, HistoricalBar
 from qiyun.algorithm_research import AlgorithmResearchRegistry
 from qiyun.experiment_registry import AppendOnlyExperimentRegistry
 from qiyun.research_experiment_pipeline import ResearchExperimentRecorder
@@ -147,5 +149,58 @@ class RegisteredSmaRunnerTests(unittest.TestCase):
         self.assertEqual(recorder.calls, [])
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+    def test_registered_sma_runner_hashes_corporate_action_assumptions(self):
+        recorder = CapturingRecorder()
+        history = make_bars()
+        action = BacktestCorporateAction(
+            action_id="split-action-registered", code="600000",
+            effective_date=history[20].timestamp.date(),
+            split_numerator=2, split_denominator=1,
+            cash_dividend_per_share=0, withholding_rate=0,
+            payable_date=history[20].timestamp.date(), source="verified-test-action",
+        )
+        result = run_registered_sma_parameter_grid(
+            history, fast_windows=(2,), slow_windows=(5,),
+            train_end=date(2025, 1, 16), validation_end=date(2025, 1, 26),
+            test_end=date(2025, 2, 9), initial_cash=100000,
+            fees=FeeSchedule(0, 0, 0, 0), recorder=recorder,
+            candidate_id="sma-baseline", family_id="baseline-actions",
+            run_id="action-run", dataset_sha256="b" * 64,
+            dataset_cutoff=datetime(2025, 2, 10, tzinfo=timezone.utc),
+            artifact_sha256="a" * 64, created_by="research-runner",
+            corporate_actions=(action,),
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(len(recorder.calls), 1)
+        self.assertEqual(len(recorder.calls[0]["metadata"]["config_sha256"]), 64)
+
+
+    def test_registered_sma_runner_records_effective_dated_fee_book(self):
+        recorder = CapturingRecorder()
+        history = make_bars()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fees.json"
+            path.write_text(json.dumps({"schedules": [{
+                "effective_from": "2024-12-31",
+                "effective_to": None,
+                "commission_rate": "0.0003",
+                "minimum_commission_cny": "5",
+                "stamp_duty_sell_rate": "0.0005",
+                "transfer_fee_rate": "0.00001",
+                "slippage_bps": "5",
+            }]}), encoding="utf-8")
+            book = FeeScheduleBook.from_json(path)
+            result = run_registered_sma_parameter_grid(
+                history, fast_windows=(2,), slow_windows=(5,),
+                train_end=date(2025, 1, 16), validation_end=date(2025, 1, 26),
+                test_end=date(2025, 2, 9), initial_cash=100000, fees=book,
+                recorder=recorder, candidate_id="sma-baseline",
+                family_id="baseline-fees", run_id="dated-fee-run",
+                dataset_sha256="b" * 64,
+                dataset_cutoff=datetime(2025, 2, 10, tzinfo=timezone.utc),
+                artifact_sha256="a" * 64, created_by="research-runner",
+            )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(len(recorder.calls), 1)
+        self.assertEqual(len(recorder.calls[0]["metadata"]["config_sha256"]), 64)
