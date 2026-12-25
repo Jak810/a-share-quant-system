@@ -48,6 +48,14 @@ class BaselineStrategyComparisonTests(unittest.TestCase):
         self.assertTrue(all(item.test.start == bars[30].timestamp.date() for item in results))
         self.assertTrue(all(item.test.end_exclusive == bars[45].timestamp.date()
                             for item in results))
+        # Validation returns are preserved as the actual daily equity changes,
+        # limited to [train_end, validation_end), not reconstructed from summary metrics.
+        for item in results:
+            self.assertEqual(len(item.validation.daily_returns), 15)
+            compounded = 1.0
+            for daily_return in item.validation.daily_returns:
+                compounded *= 1.0 + daily_return
+            self.assertAlmostEqual(compounded - 1.0, item.validation.net_return, places=10)
 
     def test_next_session_fill_on_partition_boundary_is_excluded(self):
         bars = make_bars([10, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23])
