@@ -2,7 +2,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 
 from qiyun.auction import (
-    AuctionAllocation, AuctionObservation, AuctionOrder, AuctionPhase,
+    AuctionAllocation, AuctionExecution, AuctionObservation, AuctionOrder, AuctionPhase,
     AuctionStatus, Exchange, SessionSpec, execute_auction_orders,
     standard_cn_session_spec, apply_auction_executions,
 )
@@ -176,6 +176,22 @@ class AuctionEngineTests(unittest.TestCase):
         after = (ledger.cash, tuple(ledger.lots), set(ledger.applied_trade_ids),
                  tuple(ledger.fills), ledger.realized_pnl)
         self.assertEqual(after, before)
+
+    def test_ledger_adapter_rejects_inconsistent_zero_fill_status(self):
+        observed = observation()
+        orders = (order(),)
+        forged = (AuctionExecution(
+            "o1", AuctionStatus.FILLED, 0, None, "auction_filled",
+            AuctionPhase.OPENING, "allocation_feed",
+        ),)
+        ledger = PaperLedger(100000)
+        with self.assertRaisesRegex(ValueError, "零成交数量与竞价执行状态不一致"):
+            apply_auction_executions(
+                orders, forged, observed, ledger=ledger,
+                fee_calculator=lambda side, quantity, price: 0.0,
+            )
+        self.assertEqual(ledger.cash, 100000.0)
+        self.assertEqual(ledger.quantity("600000.SH"), 0)
 
 
 if __name__ == "__main__":
