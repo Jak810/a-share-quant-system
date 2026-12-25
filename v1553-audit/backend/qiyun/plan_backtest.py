@@ -170,7 +170,7 @@ class PlanBacktester:
                 else:
                     qty = ledger.sellable_quantity(code, day)
                     if qty:
-                        price = min(bar.open, position.plan.stop)
+                        price = bar.open  # stop-market retry fills at the next available open
                         execute(Side.SELL, qty, price, bar, "deferred-stop")
                         position = None
 
