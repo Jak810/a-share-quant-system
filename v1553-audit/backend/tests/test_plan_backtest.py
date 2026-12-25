@@ -163,5 +163,8 @@ class PlanBacktesterTests(unittest.TestCase):
             self.engine.run([*bars, bars[-1]])
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_fee_module_reexports_canonical_fee_book(self):
+        from qiyun.backtest import FeeScheduleBook as EventFeeScheduleBook
+        from qiyun.fees import FeeScheduleBook as PlanFeeScheduleBook
+        self.assertIs(PlanFeeScheduleBook, EventFeeScheduleBook)
+
