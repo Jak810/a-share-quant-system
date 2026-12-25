@@ -14,9 +14,13 @@ import hashlib
 import json
 from typing import Sequence
 
-from .backtest import BacktestOrder, EventBacktester, FeeSchedule, HistoricalBar
+from .backtest import (
+    BacktestCorporateAction, BacktestOrder, EventBacktester,
+    FeeSchedule, FeeScheduleBook, HistoricalBar,
+)
 from .ledger import Side
 from .signals import sma_crossover_orders
+from .strategy_comparison import _adjusted_signal_bars
 
 
 def _require_sha256(value: object, name: str) -> str:
@@ -120,9 +124,10 @@ def run_sma_parameter_grid(
     validation_end: date,
     test_end: date,
     initial_cash: float,
-    fees: FeeSchedule,
+    fees: FeeSchedule | FeeScheduleBook,
     quantity: int = 100,
     max_combinations: int = 100,
+    corporate_actions: Sequence[BacktestCorporateAction] = (),
 ) -> tuple[SmaExperimentResult, ...]:
     """Run a bounded grid; rank only by validation return, never test return.
 
@@ -164,14 +169,21 @@ def run_sma_parameter_grid(
         raise ValueError("行情必须覆盖训练、验证和测试区间")
     if len({(bar.code, bar.timestamp) for bar in bars}) != len(bars):
         raise ValueError("行情包含重复证券时间戳")
+    if not isinstance(fees, (FeeSchedule, FeeScheduleBook)):
+        raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
+    if (not isinstance(corporate_actions, Sequence)
+            or isinstance(corporate_actions, (str, bytes))
+            or any(not isinstance(item, BacktestCorporateAction) for item in corporate_actions)):
+        raise TypeError("corporate_actions必须为BacktestCorporateAction序列")
 
+    signal_bars = _adjusted_signal_bars(bars, corporate_actions)
     first_date = min(dates)
     periods = ((first_date, train_end), (train_end, validation_end),
                (validation_end, test_end))
     output = []
     for fast, slow in combos:
         all_orders = sma_crossover_orders(
-            bars, fast_window=fast, slow_window=slow, quantity=quantity)
+            signal_bars, fast_window=fast, slow_window=slow, quantity=quantity)
         period_results = []
         for index, (start, end) in enumerate(periods):
             # Keep pre-period bars for indicator warm-up, but only admit
@@ -227,6 +239,7 @@ def run_sma_parameter_grid_from_store(
     quantity: int = 100,
     max_combinations: int = 100,
     quality_evidence=None,
+    corporate_actions: Sequence[BacktestCorporateAction] = (),
 ) -> tuple[SmaExperimentResult, ...]:
     """Load one explicitly selected market-data series and run the SMA grid.
 
@@ -290,7 +303,37 @@ def run_sma_parameter_grid_from_store(
         train_end=train_end, validation_end=validation_end, test_end=test_end,
         initial_cash=initial_cash, fees=fees, quantity=quantity,
         max_combinations=max_combinations,
+        corporate_actions=corporate_actions,
     )
+
+
+def _fee_config(fees: FeeSchedule | FeeScheduleBook) -> dict:
+    if isinstance(fees, FeeSchedule):
+        return {
+            "kind": "static",
+            "commission_rate": fees.commission_rate,
+            "minimum_commission": fees.minimum_commission,
+            "sell_tax_rate": fees.sell_tax_rate,
+            "transfer_rate": fees.transfer_rate,
+            "slippage_bps": fees.slippage_bps,
+        }
+    if isinstance(fees, FeeScheduleBook):
+        return {
+            "kind": "effective_dated",
+            "schedules": [
+                {
+                    "effective_from": item.effective_from.isoformat(),
+                    "effective_to": item.effective_to.isoformat() if item.effective_to else None,
+                    "commission_rate": item.fees.commission_rate,
+                    "minimum_commission": item.fees.minimum_commission,
+                    "sell_tax_rate": item.fees.sell_tax_rate,
+                    "transfer_rate": item.fees.transfer_rate,
+                    "slippage_bps": item.fees.slippage_bps,
+                }
+                for item in fees.schedules
+            ],
+        }
+    raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
 
 
 def run_registered_sma_parameter_grid(
@@ -314,6 +357,7 @@ def run_registered_sma_parameter_grid(
     quantity: int = 100,
     max_combinations: int = 100,
     clock=None,
+    corporate_actions: Sequence[BacktestCorporateAction] = (),
 ) -> tuple[SmaExperimentResult, ...]:
     """Execute each SMA trial under the durable research-family recorder.
 
@@ -350,6 +394,12 @@ def run_registered_sma_parameter_grid(
         raise ValueError("训练、验证和测试边界必须严格递增")
     if not bars or any(bar.timestamp > dataset_cutoff for bar in bars):
         raise ValueError("行情时间晚于数据可用截止时间，拒绝潜在前视数据")
+    if (not isinstance(corporate_actions, Sequence)
+            or isinstance(corporate_actions, (str, bytes))
+            or any(not isinstance(item, BacktestCorporateAction) for item in corporate_actions)):
+        raise TypeError("corporate_actions必须为BacktestCorporateAction序列")
+    if not isinstance(fees, (FeeSchedule, FeeScheduleBook)):
+        raise TypeError("fees必须为FeeSchedule或FeeScheduleBook")
     fasts, slows = tuple(fast_windows), tuple(slow_windows)
     if not fasts or not slows or len(fasts) * len(slows) > max_combinations:
         raise ValueError("参数网格为空或超过max_combinations上限")
@@ -370,13 +420,20 @@ def run_registered_sma_parameter_grid(
                 "validation_end": validation_end.isoformat(),
                 "test_end": test_end.isoformat(),
                 "initial_cash": float(initial_cash), "quantity": quantity,
-                "fees": {
-                    "commission_rate": fees.commission_rate,
-                    "minimum_commission": fees.minimum_commission,
-                    "sell_tax_rate": fees.sell_tax_rate,
-                    "transfer_rate": fees.transfer_rate,
-                    "slippage_bps": fees.slippage_bps,
-                },
+                "fees": _fee_config(fees),
+                "corporate_actions": [
+                    {
+                        "action_id": item.action_id, "code": item.code,
+                        "effective_date": item.effective_date.isoformat(),
+                        "split_numerator": item.split_numerator,
+                        "split_denominator": item.split_denominator,
+                        "cash_dividend_per_share": item.cash_dividend_per_share,
+                        "withholding_rate": item.withholding_rate,
+                        "payable_date": item.payable_date.isoformat(),
+                        "source": item.source,
+                    }
+                    for item in corporate_actions
+                ],
             }
             config_bytes = json.dumps(
                 config, sort_keys=True, separators=(",", ":"),
@@ -391,6 +448,7 @@ def run_registered_sma_parameter_grid(
                     train_end=train_end, validation_end=validation_end,
                     test_end=test_end, initial_cash=initial_cash, fees=fees,
                     quantity=quantity, max_combinations=1,
+                    corporate_actions=corporate_actions,
                 )[0]
                 def period(value):
                     return {
