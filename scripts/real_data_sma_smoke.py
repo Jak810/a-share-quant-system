@@ -28,7 +28,7 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 def main() -> None:
     bars: list[HistoricalBar] = []
     for code in CODES:
-        frame = ak.stock_zh_a_hist(
+        frame = ak.stock_zh_a_hist_em(
             symbol=code, period="daily", start_date=START,
             end_date=END, adjust="",
         )
@@ -43,7 +43,7 @@ def main() -> None:
                 timestamp=datetime.combine(day, time(15, 0), SHANGHAI),
                 open=open_price,
                 close=close_price,
-                source="akshare_stock_zh_a_hist_raw",
+                source="akshare_stock_zh_a_hist_em_raw",
                 # Explicit exploratory limitation: authoritative historical
                 # suspension and limit-state data are not part of this pull.
                 suspended=False,
@@ -76,7 +76,7 @@ def main() -> None:
     ).encode("utf-8")
     result = {
         "status": "completed",
-        "source": "AkShare stock_zh_a_hist",
+        "source": "AkShare stock_zh_a_hist_em",
         "adjustment_basis": "raw",
         "requested_start": START,
         "requested_end": END,
