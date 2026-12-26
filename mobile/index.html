@@ -81,8 +81,8 @@
   function setStatus(message) { status.textContent = message; }
   function normalizeApiBase(raw) {
     const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
-      throw new Error("请输入不带路径的 HTTPS Worker 根地址。");
+    if (parsed.protocol !== "https:" || !parsed.hostname.endsWith(".workers.dev") || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      throw new Error("请输入 Cloudflare workers.dev 的 HTTPS 根地址。");
     }
     return parsed.origin;
   }
@@ -121,6 +121,7 @@
       }
       logoutButton.hidden = false;
     } catch (error) {
+      try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
       sessionToken = null;
       setStatus("连接失败：" + (error instanceof Error ? error.message : "未知错误"));
     } finally {
