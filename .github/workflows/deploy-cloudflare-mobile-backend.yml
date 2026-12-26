@@ -6,11 +6,8 @@ on:
       confirm_deploy:
         description: Type yes to apply D1 migrations and deploy the Worker
         required: true
-        type: choice
-        options:
-          - no
-          - yes
-        default: no
+        type: string
+        default: 'no'
 
 permissions:
   contents: read
