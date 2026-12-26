@@ -9,7 +9,7 @@ function originAllowed(request, env) { return request.headers.get("Origin") === 
 function cors(request, env) {
   const origin = request.headers.get("Origin");
   if (!origin || origin !== env.APP_ORIGIN) return {};
-  return { "access-control-allow-origin": origin, "access-control-allow-credentials": "false", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-qiyun-request", "vary": "Origin" };
+  return { "access-control-allow-origin": origin, "access-control-allow-credentials": "false", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-qiyun-request,x-qiyun-data-key", "vary": "Origin" };
 }
 async function sha256(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
