@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "cloudflare/worker/**"
+      - "mobile/index.html"
       - "docs/FREE_MOBILE_BACKEND.md"
       - ".github/workflows/cloudflare-mobile-backend.yml"
 
