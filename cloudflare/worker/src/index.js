@@ -141,6 +141,7 @@ async function handle(request, env) {
     const account = await env.DB.prepare("SELECT account_id,initial_cash,created_at FROM paper_accounts WHERE account_id=?").bind(accountId || "").first();
     if (!account) return json({error:"account_not_found"},404,cors(request,env));
     const rows = await env.DB.prepare("SELECT session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256 FROM paper_sessions WHERE account_id=? ORDER BY session_date").bind(accountId).all();
+    if (!(rows.results || []).length) return json({error:"no_paper_sessions_to_backup"},409,cors(request,env));
     const pkg = {schema_version:1,environment:"PAPER",account,sessions:(rows.results||[]).map(row=>({session_date:row.session_date,cash:row.cash,market_value:row.market_value,total_asset:row.total_asset,realized_pnl:row.realized_pnl,unrealized_pnl:row.unrealized_pnl,positions:JSON.parse(row.positions_json),data_sha256:row.data_sha256,calendar_sha256:row.calendar_sha256}))};
     pkg.batch_id = "backup-" + crypto.randomUUID();
     pkg.payload_sha256 = await sha256(stableJson({schema_version:pkg.schema_version,environment:pkg.environment,account:pkg.account,sessions:pkg.sessions}));
