@@ -52,9 +52,9 @@ Cloudflare Workers 运行 JavaScript/兼容运行时，不是常驻 Python 主�
 
 首次运行前，在 GitHub 仓库 Settings → Secrets and variables → Actions → New repository secret 添加：
 
-- `CLOUDFLARE_API_TOKEN`：Cloudflare API Token，权限仅授予该账户所需的 Workers Scripts 编辑和 D1 编辑权限。
+- `CLOUDFLARE_API_TOKEN`：Cloudflare API Token。先在 Cloudflare Dashboard → Workers & Pages 创建一个名为 `qiyun-mobile-api` 的临时 Hello World Worker 并部署一次（这是为了避免给自动化 Token 过宽的“创建 Worker”权限）。然后创建自定义 API Token，授权范围尽量限制为该 Worker 的 Workers Editor，以及该账户的 D1 Edit；不要授予整个账户的 Workers Admin。若 Cloudflare 当前界面无法将 Worker Editor 限定到单个 Worker，则先暂停，不要改用全账户 Admin，联系我再调整部署方案。
 - `CLOUDFLARE_ACCOUNT_ID`：Cloudflare Account ID（不是 D1 Database ID）。
 
 不要把 Token 发到聊天、Issue、PR 或代码文件中。部署工作流不会要求 GitHub 保存 PAPER 登录密码；Worker 部署后，应在 Cloudflare Dashboard 的 Worker Settings → Variables and Secrets 中单独添加 Secret `MOBILE_PASSWORD`（至少 12 位强随机密码），并确认普通变量 `APP_ORIGIN` 为 `https://jak810.github.io`。
 
-工作流只部署只读 PAPER API 和表结构，不导入账户数据，不启动定时任务，也不接券商。完成后仍须执行健康检查、Safari 登录/登出、限速、CORS、未授权访问及恢复演练；在此之前页面不得视为已连接。
+工作流使用固定版本 Wrangler 4.177.0。首次部署前需先在 Dashboard 创建同名 `qiyun-mobile-api` Worker；官方权限模型下，新建 Worker 需要 Workers 产品级 Admin，而部署已有 Worker 只需该 Worker 的 Editor，因此先创建再给 CI 最小权限。D1 migration 需要 D1 Edit。工作流只部署只读 PAPER API 和表结构，不导入账户数据，不启动定时任务，也不接券商。完成后仍须执行健康检查、Safari 登录/登出、限速、CORS、未授权访问及恢复演练；在此之前页面不得视为已连接。
