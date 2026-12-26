@@ -1,0 +1,62 @@
+name: Cloudflare mobile backend validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare/worker/**"
+      - "mobile/index.html"
+      - "docs/FREE_MOBILE_BACKEND.md"
+      - ".github/workflows/cloudflare-mobile-backend.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/worker/**"
+      - "mobile/index.html"
+      - "docs/FREE_MOBILE_BACKEND.md"
+      - ".github/workflows/cloudflare-mobile-backend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check Worker JavaScript syntax
+        run: node --check cloudflare/worker/src/index.js
+      - name: Check mobile page inline JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("mobile/index.html").read_text()
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+          assert scripts, "mobile page script not found"
+          Path("/tmp/mobile-inline.js").write_text("\n".join(scripts))
+          assert "localStorage" not in html and "sessionStorage" not in html
+          PY
+          node --check /tmp/mobile-inline.js
+      - name: Apply D1 migrations with SQLite and verify schema
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db = sqlite3.connect(":memory:")
+          for migration in sorted(Path("cloudflare/worker/migrations").glob("*.sql")):
+              db.executescript(migration.read_text())
+          tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          expected = {"mobile_sessions", "mobile_login_attempts", "paper_accounts", "paper_sessions"}
+          assert expected <= tables, (expected, tables)
+          db.execute("INSERT INTO paper_accounts VALUES ('paper-test', 100000, '2026-12-25')")
+          db.execute("INSERT INTO paper_sessions VALUES ('paper-test','2026-12-25',100000,0,100000,0,0,'{}','a','b','c')")
+          assert db.execute("SELECT total_asset FROM paper_sessions").fetchone()[0] == 100000
+          db.execute("INSERT INTO mobile_login_attempts VALUES ('ip-hash', 1000, 1)")
+          db.execute("UPDATE mobile_login_attempts SET attempts=attempts+1 WHERE ip_hash='ip-hash'")
+          assert db.execute("SELECT attempts FROM mobile_login_attempts WHERE ip_hash='ip-hash'").fetchone()[0] == 2
+          print("D1 migrations and schema smoke tests passed")
+          PY

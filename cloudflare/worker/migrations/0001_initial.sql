@@ -1,0 +1,27 @@
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS mobile_sessions (
+  session_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mobile_sessions_expiry ON mobile_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS paper_accounts (
+  account_id TEXT PRIMARY KEY,
+  initial_cash REAL NOT NULL CHECK(initial_cash > 0),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS paper_sessions (
+  account_id TEXT NOT NULL REFERENCES paper_accounts(account_id),
+  session_date TEXT NOT NULL,
+  cash REAL NOT NULL,
+  market_value REAL NOT NULL,
+  total_asset REAL NOT NULL,
+  realized_pnl REAL NOT NULL,
+  unrealized_pnl REAL NOT NULL,
+  positions_json TEXT NOT NULL,
+  data_sha256 TEXT NOT NULL,
+  calendar_sha256 TEXT NOT NULL,
+  payload_sha256 TEXT NOT NULL,
+  PRIMARY KEY(account_id, session_date)
+);
+CREATE INDEX IF NOT EXISTS idx_paper_sessions_latest ON paper_sessions(account_id, session_date DESC);

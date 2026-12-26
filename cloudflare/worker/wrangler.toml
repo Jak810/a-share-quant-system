@@ -1,0 +1,12 @@
+name = "qiyun-mobile-api"
+main = "src/index.js"
+compatibility_date = "2026-12-25"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "qiyun-paper"
+database_id = "8dc585c9-bba1-423d-b2f6-37242367be31"
+migrations_dir = "migrations"
+
+[vars]
+APP_ORIGIN = "https://jak810.github.io"
