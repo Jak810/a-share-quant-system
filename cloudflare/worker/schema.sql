@@ -7,6 +7,13 @@ CREATE TABLE IF NOT EXISTS mobile_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_mobile_sessions_expiry ON mobile_sessions(expires_at);
 
+CREATE TABLE IF NOT EXISTS mobile_login_attempts (
+  ip_hash TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL CHECK(attempts >= 0)
+);
+CREATE INDEX IF NOT EXISTS idx_mobile_login_attempts_window ON mobile_login_attempts(window_started_at);
+
 -- Mirrors only the read-model fields needed by the phone dashboard.
 -- No broker credentials, live orders, or real-account data belong here.
 CREATE TABLE IF NOT EXISTS paper_accounts (
