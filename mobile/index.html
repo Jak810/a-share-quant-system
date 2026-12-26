@@ -17,6 +17,7 @@
     .list{background:var(--panel);border:1px solid var(--line);border-radius:15px;overflow:hidden}.item{display:flex;justify-content:space-between;gap:12px;padding:14px 15px;border-bottom:1px solid var(--line);font-size:13px}.item:last-child{border:0}.state{color:var(--amber);white-space:nowrap}
     .actions{display:flex;gap:9px;margin-top:14px}.btn{border:1px solid #49658b;background:#213957;color:#f4f8ff;border-radius:12px;padding:11px 14px;font-weight:650;font-size:13px}.btn.secondary{background:#172337;border-color:var(--line);color:#c9d5e5}
     .note{font-size:12px;color:var(--muted);line-height:1.6;margin:18px 2px}.foot{text-align:center;color:#64748b;font-size:11px;margin:25px 0 8px}a{color:var(--blue)}
+    .connect{margin-top:18px;padding:17px;background:var(--panel);border:1px solid var(--line);border-radius:16px}.connect label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px}.connect input{width:100%;padding:12px;border:1px solid #40516b;border-radius:10px;background:#0b1423;color:var(--text);font-size:14px}.connect .btn{margin-top:12px}.connect-status{font-size:12px;color:var(--amber);margin-top:10px;line-height:1.5}.account-values{font-size:13px;line-height:1.8;margin-top:10px;white-space:pre-line}
     @media(min-width:600px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
   </style>
 </head>
@@ -27,6 +28,17 @@
     <h1>欢迎使用手机管理面板</h1>
     <p>这是部署第一阶段的可安装应用外壳。页面可离线打开；当前尚未连接行情、账户或交易服务，不会显示伪造的资金、持仓或信号。</p>
     <div class="actions"><button class="btn" id="install" hidden>安装到主屏幕</button><button class="btn secondary" id="refresh">刷新页面</button></div>
+  </section>
+  <section class="connect" aria-label="模拟后台连接">
+    <strong>连接模拟后台</strong>
+    <p class="hint">后台尚未部署时，此处无法登录。只接受 HTTPS Worker 地址；密码仅用于本次登录请求，不会保存在浏览器存储中。</p>
+    <label for="api-url">Worker HTTPS 地址</label>
+    <input id="api-url" type="url" inputmode="url" placeholder="https://你的Worker地址.workers.dev" autocomplete="url">
+    <label for="api-password">模拟后台密码</label>
+    <input id="api-password" type="password" autocomplete="current-password" maxlength="256">
+    <div class="actions"><button class="btn" id="login">登录并读取模拟账户</button><button class="btn secondary" id="logout" hidden>退出</button></div>
+    <div class="connect-status" id="connect-status" role="status" aria-live="polite">未连接。请勿在此输入券商密码或真实账户凭据。</div>
+    <div class="account-values" id="account-values"></div>
   </section>
   <div class="section">账户概览</div>
   <section class="grid" aria-label="账户概览">
@@ -45,7 +57,7 @@
     <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
   </section>
   <div class="section">安全边界</div>
-  <p class="note">本页面是公开静态网页，不要在这里输入密码、API 密钥、券商账号或真实账户信息。所有交易能力均保持关闭。后续接入后台时必须增加身份认证、HTTPS、PAPER/实盘隔离和数据备份；静态页面本身不保存账户数据。</p>
+  <p class="note">本页面不接受券商密码、API 密钥或真实账户凭据。这里只用于独立 PAPER 后台的身份认证和只读展示；所有交易能力均保持关闭。登录令牌只保存在当前页面内存中，刷新页面后需要重新登录。</p>
   <p class="note">iPhone 安装方法：在 Safari 打开本页面，点“分享”→“添加到主屏幕”。若未出现安装按钮，这是 iOS 的正常表现，可直接使用上述 Safari 菜单。</p>
   <footer class="foot">启运 A 股量化系统 · 手机端第一阶段 · <a href="https://github.com/Jak810/a-share-quant-system">项目仓库</a></footer>
 </main>
@@ -59,6 +71,70 @@
   if("serviceWorker" in navigator && location.protocol.startsWith("http")){
     navigator.serviceWorker.register("./sw.js").then(()=>offline.textContent="已启用").catch(()=>offline.textContent="不可用");
   }else{offline.textContent="浏览器不支持";}
+
+  let sessionToken = null;
+  let apiBase = "";
+  const status = document.getElementById("connect-status");
+  const values = document.getElementById("account-values");
+  const loginButton = document.getElementById("login");
+  const logoutButton = document.getElementById("logout");
+  function setStatus(message) { status.textContent = message; }
+  function normalizeApiBase(raw) {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      throw new Error("请输入不带路径的 HTTPS Worker 根地址。");
+    }
+    return parsed.origin;
+  }
+  async function api(path, options = {}) {
+    const headers = {"X-Qiyun-Request":"1"};
+    if (options.body) headers["content-type"] = "application/json";
+    if (sessionToken) headers.authorization = "Bearer " + sessionToken;
+    const response = await fetch(apiBase + path, {
+      method: options.method || "GET",
+      headers,
+      ...(options.body ? {body:JSON.stringify(options.body)} : {})
+    });
+    const data = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+    return data;
+  }
+  loginButton.addEventListener("click", async () => {
+    const passwordInput = document.getElementById("api-password");
+    const password = passwordInput.value;
+    passwordInput.value = "";
+    values.textContent = "";
+    if (!password) { setStatus("请输入独立的 PAPER 后台密码。"); return; }
+    loginButton.disabled = true;
+    try {
+      apiBase = normalizeApiBase(document.getElementById("api-url").value.trim());
+      const result = await api("/api/login", {method:"POST", body:{password}});
+      sessionToken = result.token;
+      const overview = await api("/api/overview");
+      if (!overview.connected || !overview.latest) {
+        setStatus("身份验证成功，但 D1 中尚无模拟账户数据。当前仍显示未连接。");
+        values.textContent = "请先完成安全的数据导入与恢复测试。";
+      } else {
+        const item = overview.latest;
+        setStatus("已连接 PAPER 只读后台 · 数据日期：" + item.session_date);
+        values.textContent = "账户编号：" + overview.account_id + "\n现金：" + item.cash + "\n市值：" + item.market_value + "\n总资产：" + item.total_asset + "\n持仓数量：" + (Array.isArray(item.positions) ? item.positions.length : "未知");
+      }
+      logoutButton.hidden = false;
+    } catch (error) {
+      sessionToken = null;
+      setStatus("连接失败：" + (error instanceof Error ? error.message : "未知错误"));
+    } finally {
+      loginButton.disabled = false;
+    }
+  });
+  logoutButton.addEventListener("click", async () => {
+    try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
+    sessionToken = null;
+    values.textContent = "";
+    logoutButton.hidden = true;
+    setStatus("已退出；页面内存中的会话令牌已清除。");
+  });
+
 </script>
 </body>
 </html>
