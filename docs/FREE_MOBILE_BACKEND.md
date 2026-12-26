@@ -44,3 +44,17 @@ Workers/D1 免费层存在请求、CPU、存储和行读写配额；额度可能
 ## 不承诺的能力
 
 Cloudflare Workers 运行 JavaScript/兼容运行时，不是常驻 Python 主机；D1 也不是用户现有 SQLite 文件的自动同步目标。免费层不提供生产 SLA。真实 A 股行情许可、稳定定时运行、免费配额耗尽保护、灾难恢复和服务可用性仍需实测。实盘与券商接口继续关闭。
+
+
+## GitHub Actions 一键部署（手动确认）
+
+仓库新增工作流 `.github/workflows/deploy-cloudflare-mobile-backend.yml`。它默认不会自动部署，必须在 Actions 中手动运行并将确认项选为 `yes`。执行顺序是先应用 D1 migrations，再部署 Worker。
+
+首次运行前，在 GitHub 仓库 Settings → Secrets and variables → Actions → New repository secret 添加：
+
+- `CLOUDFLARE_API_TOKEN`：Cloudflare API Token，权限仅授予该账户所需的 Workers Scripts 编辑和 D1 编辑权限。
+- `CLOUDFLARE_ACCOUNT_ID`：Cloudflare Account ID（不是 D1 Database ID）。
+
+不要把 Token 发到聊天、Issue、PR 或代码文件中。部署工作流不会要求 GitHub 保存 PAPER 登录密码；Worker 部署后，应在 Cloudflare Dashboard 的 Worker Settings → Variables and Secrets 中单独添加 Secret `MOBILE_PASSWORD`（至少 12 位强随机密码），并确认普通变量 `APP_ORIGIN` 为 `https://jak810.github.io`。
+
+工作流只部署只读 PAPER API 和表结构，不导入账户数据，不启动定时任务，也不接券商。完成后仍须执行健康检查、Safari 登录/登出、限速、CORS、未授权访问及恢复演练；在此之前页面不得视为已连接。
