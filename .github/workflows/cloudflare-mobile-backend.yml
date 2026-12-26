@@ -50,7 +50,7 @@ jobs:
           for migration in sorted(Path("cloudflare/worker/migrations").glob("*.sql")):
               db.executescript(migration.read_text())
           tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-          expected = {"mobile_sessions", "mobile_login_attempts", "paper_accounts", "paper_sessions"}
+          expected = {"mobile_sessions", "mobile_login_attempts", "paper_accounts", "paper_sessions", "paper_import_batches", "paper_backups"}
           assert expected <= tables, (expected, tables)
           db.execute("INSERT INTO paper_accounts VALUES ('paper-test', 100000, '2026-12-25')")
           db.execute("INSERT INTO paper_sessions VALUES ('paper-test','2026-12-25',100000,0,100000,0,0,'{}','a','b','c')")

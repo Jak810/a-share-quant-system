@@ -9,7 +9,7 @@ function originAllowed(request, env) { return request.headers.get("Origin") === 
 function cors(request, env) {
   const origin = request.headers.get("Origin");
   if (!origin || origin !== env.APP_ORIGIN) return {};
-  return { "access-control-allow-origin": origin, "access-control-allow-credentials": "false", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-qiyun-request", "vary": "Origin" };
+  return { "access-control-allow-origin": origin, "access-control-allow-credentials": "false", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-qiyun-request,x-qiyun-data-key", "vary": "Origin" };
 }
 async function sha256(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -48,6 +48,57 @@ async function consumeLoginAttempt(request, env, now) {
   `).bind(key, now, now - LOGIN_WINDOW_SECONDS, now - LOGIN_WINDOW_SECONDS, now).first();
   return row?.attempts ?? LOGIN_MAX_ATTEMPTS + 1;
 }
+
+function stableJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
+  return JSON.stringify(value);
+}
+function validHash(value) { return typeof value === "string" && /^[a-f0-9]{64}$/.test(value); }
+function validMoney(value) { return typeof value === "number" && Number.isFinite(value) && value >= 0; }
+async function validatePaperPackage(pkg) {
+  if (!pkg || pkg.schema_version !== 1 || pkg.environment !== "PAPER" || !pkg.account || !Array.isArray(pkg.sessions) || pkg.sessions.length < 1 || pkg.sessions.length > 90 || typeof pkg.batch_id !== "string" || !/^[A-Za-z0-9_-]{8,80}$/.test(pkg.batch_id)) throw new Error("invalid_paper_package");
+  if (typeof pkg.account.account_id !== "string" || !/^[A-Za-z0-9_-]{3,64}$/.test(pkg.account.account_id)) throw new Error("invalid_account_id");
+  if (!validMoney(pkg.account.initial_cash) || pkg.account.initial_cash <= 0) throw new Error("invalid_initial_cash");
+  if (typeof pkg.account.created_at !== "string" || !/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(pkg.account.created_at)) throw new Error("invalid_created_at");
+  const dates = new Set();
+  for (const row of pkg.sessions) {
+    if (!row || typeof row.session_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.session_date) || dates.has(row.session_date)) throw new Error("invalid_or_duplicate_session_date");
+    dates.add(row.session_date);
+    for (const field of ["cash", "market_value", "total_asset"]) if (!validMoney(row[field])) throw new Error("invalid_" + field);
+    for (const field of ["realized_pnl", "unrealized_pnl"]) if (typeof row[field] !== "number" || !Number.isFinite(row[field])) throw new Error("invalid_" + field);
+    if (!Array.isArray(row.positions) || row.positions.length > 1000 || !validHash(row.data_sha256) || !validHash(row.calendar_sha256)) throw new Error("invalid_session_payload");
+    if (Math.abs(row.total_asset - row.cash - row.market_value) > 0.02) throw new Error("asset_total_mismatch");
+  }
+  const unsigned = {schema_version:pkg.schema_version, environment:pkg.environment, account:pkg.account, sessions:pkg.sessions};
+  const digest = await sha256(stableJson(unsigned));
+  if (!validHash(pkg.payload_sha256) || !constantTimeEqual(digest, pkg.payload_sha256)) throw new Error("payload_digest_mismatch");
+  return {digest, unsigned};
+}
+async function importPaperPackage(pkg, env, mode) {
+  if (typeof env.PAPER_DATA_KEY !== "string" || env.PAPER_DATA_KEY.length < 32) throw new Error("paper_data_key_not_configured");
+  const key = mode.request.headers.get("X-Qiyun-Data-Key") || "";
+  if (!constantTimeEqual(await sha256(key), await sha256(env.PAPER_DATA_KEY))) throw new Error("data_key_rejected");
+  const {digest} = await validatePaperPackage(pkg);
+  const prior = await env.DB.prepare("SELECT payload_sha256 FROM paper_import_batches WHERE batch_id=?").bind(pkg.batch_id || "").first();
+  if (prior) {
+    if (prior.payload_sha256 !== digest) throw new Error("batch_id_conflict");
+    return {ok:true, idempotent:true, account_id:pkg.account.account_id, sessions:pkg.sessions.length, payload_sha256:digest};
+  }
+  const exists = await env.DB.prepare("SELECT account_id FROM paper_accounts WHERE account_id=?").bind(pkg.account.account_id).first();
+  if (exists) throw new Error("account_already_exists");
+  const statements = [
+    env.DB.prepare("INSERT INTO paper_import_batches(batch_id,account_id,payload_sha256,imported_at) VALUES(?,?,?,?)").bind(pkg.batch_id, pkg.account.account_id, digest, Math.floor(Date.now()/1000)),
+    env.DB.prepare("INSERT INTO paper_accounts(account_id,initial_cash,created_at) VALUES(?,?,?)").bind(pkg.account.account_id,pkg.account.initial_cash,pkg.account.created_at)
+  ];
+  for (const row of pkg.sessions) {
+    const sessionDigest = await sha256(stableJson(row));
+    statements.push(env.DB.prepare("INSERT INTO paper_sessions(account_id,session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256,payload_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(pkg.account.account_id,row.session_date,row.cash,row.market_value,row.total_asset,row.realized_pnl,row.unrealized_pnl,JSON.stringify(row.positions),row.data_sha256,row.calendar_sha256,sessionDigest));
+  }
+  await env.DB.batch(statements);
+  return {ok:true,idempotent:false,account_id:pkg.account.account_id,sessions:pkg.sessions.length,payload_sha256:digest};
+}
+
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") { if (!originAllowed(request, env)) return new Response(null, { status: 403 }); return new Response(null, { status: 204, headers: cors(request, env) }); }
@@ -76,6 +127,32 @@ async function handle(request, env) {
     return json({ ok: true }, 200, cors(request, env));
   }
   if (!await authenticated(request, env)) return json({ error: "unauthorized" }, 401, cors(request, env));
+
+  if (url.pathname === "/api/import" && request.method === "POST") {
+    const pkg = await request.json().catch(() => null);
+    try { return json(await importPaperPackage(pkg, env, {request}), 200, cors(request, env)); }
+    catch (error) { const code = error instanceof Error ? error.message : "import_failed"; const status = code === "data_key_rejected" ? 403 : code === "account_already_exists" || code === "batch_id_conflict" ? 409 : code === "paper_data_key_not_configured" ? 503 : 400; return json({error:code},status,cors(request,env)); }
+  }
+  if (url.pathname === "/api/backup" && request.method === "POST") {
+    const key = request.headers.get("X-Qiyun-Data-Key") || "";
+    if (typeof env.PAPER_DATA_KEY !== "string" || env.PAPER_DATA_KEY.length < 32) return json({error:"paper_data_key_not_configured"},503,cors(request,env));
+    if (!constantTimeEqual(await sha256(key),await sha256(env.PAPER_DATA_KEY))) return json({error:"data_key_rejected"},403,cors(request,env));
+    const accountId = new URL(request.url).searchParams.get("account_id");
+    const account = await env.DB.prepare("SELECT account_id,initial_cash,created_at FROM paper_accounts WHERE account_id=?").bind(accountId || "").first();
+    if (!account) return json({error:"account_not_found"},404,cors(request,env));
+    const rows = await env.DB.prepare("SELECT session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256 FROM paper_sessions WHERE account_id=? ORDER BY session_date").bind(accountId).all();
+    if (!(rows.results || []).length) return json({error:"no_paper_sessions_to_backup"},409,cors(request,env));
+    const pkg = {schema_version:1,environment:"PAPER",account,sessions:(rows.results||[]).map(row=>({session_date:row.session_date,cash:row.cash,market_value:row.market_value,total_asset:row.total_asset,realized_pnl:row.realized_pnl,unrealized_pnl:row.unrealized_pnl,positions:JSON.parse(row.positions_json),data_sha256:row.data_sha256,calendar_sha256:row.calendar_sha256}))};
+    pkg.batch_id = "backup-" + crypto.randomUUID();
+    pkg.payload_sha256 = await sha256(stableJson({schema_version:pkg.schema_version,environment:pkg.environment,account:pkg.account,sessions:pkg.sessions}));
+    await env.DB.prepare("INSERT INTO paper_backups(backup_id,account_id,payload_sha256,payload_json,created_at) VALUES(?,?,?,?,?)").bind(pkg.batch_id,accountId,pkg.payload_sha256,JSON.stringify(pkg),Math.floor(Date.now()/1000)).run();
+    return json({ok:true,backup:pkg},200,cors(request,env));
+  }
+  if (url.pathname === "/api/restore" && request.method === "POST") {
+    const pkg = await request.json().catch(() => null);
+    try { return json(await importPaperPackage(pkg,env,{request}),200,cors(request,env)); }
+    catch (error) { const code=error instanceof Error?error.message:"restore_failed"; const status=code==="data_key_rejected"?403:code==="account_already_exists"||code==="batch_id_conflict"?409:code==="paper_data_key_not_configured"?503:400; return json({error:code},status,cors(request,env)); }
+  }
   if (url.pathname === "/api/overview" && request.method === "GET") {
     const account = await env.DB.prepare("SELECT account_id, initial_cash FROM paper_accounts ORDER BY created_at LIMIT 1").first();
     if (!account) return json({ connected: false, account: null, latest: null }, 200, cors(request, env));
