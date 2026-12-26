@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "cloudflare/worker/**"
+      - "mobile/index.html"
       - "docs/FREE_MOBILE_BACKEND.md"
       - ".github/workflows/cloudflare-mobile-backend.yml"
   push:
@@ -27,6 +28,18 @@ jobs:
           persist-credentials: false
       - name: Check Worker JavaScript syntax
         run: node --check cloudflare/worker/src/index.js
+      - name: Check mobile page inline JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("mobile/index.html").read_text()
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+          assert scripts, "mobile page script not found"
+          Path("/tmp/mobile-inline.js").write_text("\n".join(scripts))
+          assert "localStorage" not in html and "sessionStorage" not in html
+          PY
+          node --check /tmp/mobile-inline.js
       - name: Apply D1 migrations with SQLite and verify schema
         run: |
           python - <<'PY'
