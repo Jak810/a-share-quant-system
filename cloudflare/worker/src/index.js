@@ -57,7 +57,7 @@ function stableJson(value) {
 function validHash(value) { return typeof value === "string" && /^[a-f0-9]{64}$/.test(value); }
 function validMoney(value) { return typeof value === "number" && Number.isFinite(value) && value >= 0; }
 async function validatePaperPackage(pkg) {
-  if (!pkg || pkg.schema_version !== 1 || pkg.environment !== "PAPER" || !pkg.account || !Array.isArray(pkg.sessions) || pkg.sessions.length < 1 || pkg.sessions.length > 5000) throw new Error("invalid_paper_package");
+  if (!pkg || pkg.schema_version !== 1 || pkg.environment !== "PAPER" || !pkg.account || !Array.isArray(pkg.sessions) || pkg.sessions.length < 1 || pkg.sessions.length > 500 || typeof pkg.batch_id !== "string" || !/^[A-Za-z0-9_-]{8,80}$/.test(pkg.batch_id)) throw new Error("invalid_paper_package");
   if (typeof pkg.account.account_id !== "string" || !/^[A-Za-z0-9_-]{3,64}$/.test(pkg.account.account_id)) throw new Error("invalid_account_id");
   if (!validMoney(pkg.account.initial_cash) || pkg.account.initial_cash <= 0) throw new Error("invalid_initial_cash");
   if (typeof pkg.account.created_at !== "string" || !/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(pkg.account.created_at)) throw new Error("invalid_created_at");
