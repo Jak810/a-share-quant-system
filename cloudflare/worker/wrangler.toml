@@ -1,6 +1,7 @@
 name = "qiyun-mobile-api"
 main = "src/index.js"
 compatibility_date = "2026-12-25"
+keep_vars = true
 
 [[d1_databases]]
 binding = "DB"
