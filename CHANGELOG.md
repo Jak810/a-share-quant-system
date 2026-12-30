@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - news ablation review fixes
+- 新闻消融两组使用独立初始化的风险运行时，避免一组影响另一组。
+- 负向新闻可以按 T+1 可卖数量减持基线策略已有多头，且不能开空。
+- 假阳性率改为 FP/(FP+TN)；3 日与 5 日远期收益改为共用明确定义。
+
 ## Unreleased - global news intelligence and event-driven research
 - 在既有新闻登记、规则分析和 RSS 元数据采集之上增加持牌感知适配器；路透/彭博/FT/CNBC 明确阻断。
 - 新闻流水线保留原文、来源、发布时间、采集时间和修订时间；无翻译后端时标记 blocked_no_backend。

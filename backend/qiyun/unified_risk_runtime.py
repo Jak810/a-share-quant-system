@@ -37,11 +37,19 @@ class UnifiedRiskRuntime:
                  approval_verifier=None):
         if stage == AuthorizationStage.GUARDED_AUTO:
             raise PermissionError("GUARDED_AUTO未开放")
+        self.policy_path = Path(policy_path)
         self.stage = stage
+        self.approval_verifier = approval_verifier
         self.policy: RiskPolicySnapshot = load_runtime_policy(
             policy_path, stage=stage, approval_verifier=approval_verifier,
         )
         self._assert_hard_limits(self.policy.config)
+
+    def clone(self) -> "UnifiedRiskRuntime":
+        """Return an independently initialized runtime with the same policy inputs."""
+        return UnifiedRiskRuntime(
+            self.policy_path, stage=self.stage, approval_verifier=self.approval_verifier,
+        )
 
     @staticmethod
     def _assert_hard_limits(config: RiskConfig) -> None:

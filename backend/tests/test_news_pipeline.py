@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from qiyun.autonomous_research import run_autonomous_research
-from qiyun.backtest import FeeSchedule, HistoricalBar
+from qiyun.backtest import BacktestOrder, FeeSchedule, HistoricalBar
 from qiyun.ledger import Side
 from qiyun.news_adapters import adapter_status, collect_from_adapter
 from qiyun.news_event_registry import GlobalNewsEventRegistry
@@ -158,7 +158,8 @@ class NewsPipelineTests(unittest.TestCase):
         self.assertTrue(report.synthetic_fixture)
         self.assertTrue(any("合成夹具" in note for note in report.notes))
         self.assertIsNotNone(report.next_day_hit_rate)
-        self.assertIsNotNone(report.horizon_3_to_5_hit_rate)
+        self.assertIsNotNone(report.forward_3d_hit_rate)
+        self.assertIsNotNone(report.forward_5d_hit_rate)
         result = run_autonomous_research(
             bars, FeeSchedule(0, 0, 0, 0), families=("trend_momentum",), max_experiments=2,
         )
@@ -213,3 +214,72 @@ class NewsPipelineTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "前视泄漏"):
             run_news_ablation(bars, FeeSchedule(0, 0, 0, 0), (leaked,))
+
+    def test_ablation_arms_use_independent_risk_runtimes(self):
+        runtime = UnifiedRiskRuntime(
+            ROOT / "config" / "risk.paper.json", stage=AuthorizationStage.PAPER,
+        )
+        first = runtime.clone()
+        second = runtime.clone()
+        self.assertIsNot(first, second)
+        self.assertEqual(first.policy.content_sha256, second.policy.content_sha256)
+        self.assertEqual(first.stage, second.stage)
+        first.policy = None
+        self.assertIsNotNone(second.policy)
+        self.assertIsNotNone(runtime.policy)
+        bars = []
+        start = datetime(2026, 11, 1, 15, tzinfo=UTC)
+        for index in range(40):
+            stamp = start + timedelta(days=index)
+            bars.append(HistoricalBar("600000", stamp, 10 + index * 0.15, 10 + index * 0.15, "fixture"))
+            bars.append(HistoricalBar("000001", stamp, 12.0, 12.0, "fixture"))
+        report = run_news_ablation(
+            bars, FeeSchedule(0, 0, 0, 0), (), risk_runtime=runtime,
+        )
+        self.assertEqual(report.baseline.execution_model, report.with_news.execution_model)
+        self.assertIsNotNone(runtime.policy)
+
+    def test_negative_news_trims_baseline_long_without_shorting_and_respects_t_plus_one(self):
+        start = datetime(2026, 12, 1, 15, tzinfo=UTC)
+        bars = [
+            HistoricalBar("600000", start + timedelta(days=index), 10 + index * 0.1, 10 + index * 0.1, "fixture")
+            for index in range(8)
+        ]
+        baseline = (
+            BacktestOrder("base-buy", "600000", Side.BUY, 200, bars[0].timestamp, "trend"),
+        )
+        same_day_negative = NewsResearchSignal(
+            "neg-same", bars[0].timestamp, ("600000",), -1, 0.9, "OFFICIAL", True, 3,
+        )
+        later_negative = NewsResearchSignal(
+            "neg-later", bars[2].timestamp, ("600000",), -1, 0.9, "OFFICIAL", True, 3,
+        )
+        blocked = news_long_only_orders(bars, (same_day_negative,), baseline_orders=baseline)
+        self.assertFalse(any(order.side == Side.SELL for order in blocked))
+        trimmed = news_long_only_orders(bars, (later_negative,), baseline_orders=baseline)
+        sells = [order for order in trimmed if order.side == Side.SELL]
+        self.assertEqual(len(sells), 1)
+        self.assertEqual(sells[0].quantity, 100)
+        self.assertLessEqual(sells[0].quantity, 200)
+        self.assertFalse(any(order.quantity > 200 for order in sells))
+
+    def test_false_positive_rate_uses_confusion_matrix_and_is_unavailable_without_negatives(self):
+        from qiyun.news_pipeline import confusion_false_positive_rate, forward_close_return
+        rate, reason = confusion_false_positive_rate(false_positives=2, true_negatives=6)
+        self.assertAlmostEqual(rate, 0.25)
+        self.assertIsNone(reason)
+        missing, missing_reason = confusion_false_positive_rate(false_positives=0, true_negatives=0)
+        self.assertIsNone(missing)
+        self.assertEqual(missing_reason, "no_negative_observations")
+        start = datetime(2026, 12, 1, 15, tzinfo=UTC)
+        bars = [
+            HistoricalBar("600000", start + timedelta(days=index), 10 + index, 10 + index, "fixture")
+            for index in range(8)
+        ]
+        self.assertAlmostEqual(forward_close_return(bars, "600000", bars[0].timestamp, 3), 13 / 10 - 1)
+        self.assertAlmostEqual(forward_close_return(bars, "600000", bars[0].timestamp, 5), 15 / 10 - 1)
+        signal = NewsResearchSignal("h", bars[0].timestamp, ("600000",), 1, 0.9, "OFFICIAL", True, 3)
+        pred = evaluate_news_predictions(bars, (signal,), synthetic_fixture=True)
+        self.assertIsNotNone(pred.forward_3d_hit_rate)
+        self.assertIsNotNone(pred.forward_5d_hit_rate)
+        self.assertTrue(any("close[t+N]" in note for note in pred.notes))

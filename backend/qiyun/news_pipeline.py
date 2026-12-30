@@ -82,7 +82,8 @@ class NewsResearchSignal:
 class NewsPredictionReport:
     sample_count: int
     next_day_hit_rate: float | None
-    horizon_3_to_5_hit_rate: float | None
+    forward_3d_hit_rate: float | None
+    forward_5d_hit_rate: float | None
     baseline_next_day_hit_rate: float | None
     improved_next_day: bool | None
     synthetic_fixture: bool
@@ -224,43 +225,126 @@ def news_long_only_orders(
     signals: Sequence[NewsResearchSignal],
     *,
     quantity: int = 100,
+    baseline_orders: Sequence[BacktestOrder] = (),
 ) -> tuple[BacktestOrder, ...]:
-    """Positive confirmed news may open a long; negative news may only exit a long."""
+    """Positive confirmed news may open a long; negative news may only reduce an existing long.
+
+    Holdings include baseline strategy orders. A buy becomes sellable on the next
+    session (T+1). Sell quantity never exceeds sellable shares, so the book cannot
+    go short.
+    """
     if LIVE_PERMISSION:
         raise RuntimeError("live permission constant corrupted")
     by_code: dict[str, list[HistoricalBar]] = {}
     for bar in bars:
         by_code.setdefault(bar.code, []).append(bar)
+        by_code[bar.code].sort(key=lambda item: item.timestamp)
+    events: list[tuple[datetime, int, str, object]] = []
+    for order in baseline_orders:
+        events.append((order.signal_at, 0, order.code, order))
+    for signal in signals:
+        events.append((signal.as_of, 1, signal.event_id, signal))
+    events.sort(key=lambda item: (item[0], item[1], item[2]))
+    lots: dict[str, list[tuple[datetime, int]]] = {}
     orders: list[BacktestOrder] = []
-    held: set[str] = set()
-    for signal in sorted(signals, key=lambda item: item.as_of):
+
+    def next_stamp(code: str, as_of: datetime) -> datetime | None:
+        history = [bar.timestamp for bar in by_code.get(code, ()) if bar.timestamp >= as_of]
+        return history[0] if history else None
+
+    def sellable(code: str, as_of: datetime) -> int:
+        return sum(qty for acquired, qty in lots.get(code, ()) if acquired.date() < as_of.date())
+
+    def held(code: str) -> int:
+        return sum(qty for _acquired, qty in lots.get(code, ()))
+
+    for stamp, kind, _key, payload in events:
+        if kind == 0:
+            order = payload
+            fill_at = next_stamp(order.code, order.signal_at)
+            if fill_at is None:
+                continue
+            if order.side == Side.BUY:
+                lots.setdefault(order.code, []).append((fill_at, order.quantity))
+            elif order.side == Side.SELL:
+                remaining = order.quantity
+                updated = []
+                for acquired, qty in lots.get(order.code, ()):
+                    if remaining <= 0 or acquired.date() >= fill_at.date():
+                        updated.append((acquired, qty))
+                        continue
+                    used = min(qty, remaining)
+                    remaining -= used
+                    if qty - used:
+                        updated.append((acquired, qty - used))
+                lots[order.code] = updated
+            continue
+        signal = payload
         if signal.executable or signal.live_permission:
             raise PermissionError("新闻信号不得携带交易或实盘权限")
         if not signal.confirmed or signal.confidence < 0.5:
             continue
         for code in signal.instruments:
-            history = [bar for bar in by_code.get(code, ()) if bar.timestamp >= signal.as_of]
-            if not history:
+            fill_at = next_stamp(code, signal.as_of)
+            if fill_at is None:
                 continue
-            stamp = history[0].timestamp
-            if signal.direction > 0 and code not in held:
+            if signal.direction > 0 and held(code) == 0:
                 orders.append(BacktestOrder(
-                    f"news-{signal.event_id}-{code}-buy", code, Side.BUY, quantity, stamp, "news_event",
+                    f"news-{signal.event_id}-{code}-buy", code, Side.BUY, quantity, fill_at, "news_event",
                 ))
-                held.add(code)
-            elif signal.direction < 0 and code in held:
-                orders.append(BacktestOrder(
-                    f"news-{signal.event_id}-{code}-sell", code, Side.SELL, quantity, stamp, "news_event",
-                ))
-                held.remove(code)
+                lots.setdefault(code, []).append((fill_at, quantity))
+            elif signal.direction < 0:
+                available = sellable(code, fill_at)
+                sell_qty = min(quantity, available)
+                sell_qty = (sell_qty // 100) * 100
+                if sell_qty >= 100:
+                    orders.append(BacktestOrder(
+                        f"news-{signal.event_id}-{code}-sell", code, Side.SELL, sell_qty, fill_at, "news_event",
+                    ))
+                    remaining = sell_qty
+                    updated = []
+                    for acquired, qty in lots.get(code, ()):
+                        if remaining <= 0 or acquired.date() >= fill_at.date():
+                            updated.append((acquired, qty))
+                            continue
+                        used = min(qty, remaining)
+                        remaining -= used
+                        if qty - used:
+                            updated.append((acquired, qty - used))
+                    lots[code] = updated
     return tuple(orders)
 
 
-def _forward_return(bars: Sequence[HistoricalBar], code: str, start: datetime, horizon: int) -> float | None:
-    series = [bar for bar in bars if bar.code == code and bar.timestamp >= start]
-    if len(series) <= horizon:
+FORWARD_RETURN_DEFINITION = (
+    "Forward return over N trading days is close[t+N] / close[t] - 1, where t is "
+    "the first bar on or after the decision or execution timestamp and t+N is N "
+    "subsequent bars of the same instrument. N=1 is next trading day; N=3 and N=5 "
+    "are explicit 3-day and 5-day horizons."
+)
+
+
+def forward_close_return(
+    bars: Sequence[HistoricalBar], code: str, start: datetime, horizon_days: int,
+) -> float | None:
+    """Return close-to-close change after horizon_days trading bars.
+
+    The start price is the close of the first bar whose timestamp is on or after
+    `start`. The end price is the close of the bar `horizon_days` trading
+    observations later for the same code. Missing future bars return None.
+    """
+    if horizon_days <= 0:
+        raise ValueError("远期收益交易日数必须为正")
+    series = sorted(
+        (bar for bar in bars if bar.code == code and bar.timestamp >= start),
+        key=lambda item: item.timestamp,
+    )
+    if len(series) <= horizon_days:
         return None
-    return series[horizon].close / series[0].close - 1.0
+    return series[horizon_days].close / series[0].close - 1.0
+
+
+def _forward_return(bars: Sequence[HistoricalBar], code: str, start: datetime, horizon: int) -> float | None:
+    return forward_close_return(bars, code, start, horizon)
 
 
 def evaluate_news_predictions(
@@ -270,23 +354,29 @@ def evaluate_news_predictions(
     synthetic_fixture: bool = True,
 ) -> NewsPredictionReport:
     next_hits = next_total = 0
-    horizon_hits = horizon_total = 0
+    hit3 = total3 = 0
+    hit5 = total5 = 0
     baseline_hits = baseline_total = 0
     codes = sorted({bar.code for bar in bars})
     for signal in signals:
         if signal.direction == 0 or not signal.instruments:
             continue
         for code in signal.instruments:
-            nxt = _forward_return(bars, code, signal.as_of, 1)
-            later = _forward_return(bars, code, signal.as_of, 4)
+            nxt = forward_close_return(bars, code, signal.as_of, 1)
+            day3 = forward_close_return(bars, code, signal.as_of, 3)
+            day5 = forward_close_return(bars, code, signal.as_of, 5)
             if nxt is not None:
                 next_total += 1
                 if (signal.direction > 0 and nxt > 0) or (signal.direction < 0 and nxt < 0):
                     next_hits += 1
-            if later is not None:
-                horizon_total += 1
-                if (signal.direction > 0 and later > 0) or (signal.direction < 0 and later < 0):
-                    horizon_hits += 1
+            if day3 is not None:
+                total3 += 1
+                if (signal.direction > 0 and day3 > 0) or (signal.direction < 0 and day3 < 0):
+                    hit3 += 1
+            if day5 is not None:
+                total5 += 1
+                if (signal.direction > 0 and day5 > 0) or (signal.direction < 0 and day5 < 0):
+                    hit5 += 1
     for code in codes:
         series = [bar for bar in bars if bar.code == code]
         for index in range(len(series) - 1):
@@ -294,17 +384,19 @@ def evaluate_news_predictions(
             if series[index + 1].close > series[index].close:
                 baseline_hits += 1
     next_rate = None if next_total == 0 else next_hits / next_total
-    horizon_rate = None if horizon_total == 0 else horizon_hits / horizon_total
+    rate3 = None if total3 == 0 else hit3 / total3
+    rate5 = None if total5 == 0 else hit5 / total5
     baseline_rate = None if baseline_total == 0 else baseline_hits / baseline_total
     improved = None if next_rate is None or baseline_rate is None else next_rate > baseline_rate
     notes = [
         "情绪分数不是价格预测保证。",
         "新闻信号只用于研究评估，不授权交易。",
+        FORWARD_RETURN_DEFINITION,
     ]
     if synthetic_fixture:
         notes.append("本评估使用合成夹具，不是真实新闻或真实行情验收。")
     return NewsPredictionReport(
-        next_total, next_rate, horizon_rate, baseline_rate, improved, synthetic_fixture, tuple(notes),
+        next_total, next_rate, rate3, rate5, baseline_rate, improved, synthetic_fixture, tuple(notes),
     )
 
 
@@ -361,6 +453,7 @@ class AblationArmMetrics:
     forward_5d_mean_return: float | None
     precision: float | None
     false_positive_rate: float | None
+    false_positive_rate_reason: str | None
     execution_model: str
 
 
@@ -413,23 +506,28 @@ def _sign_test_pvalue(differences: Sequence[float]) -> float:
     return min(1.0, 2.0 * tail)
 
 
-def _forward_from_bars(bars: Sequence[HistoricalBar], code: str, stamp: datetime, horizon: int) -> float | None:
-    series = [bar for bar in bars if bar.code == code and bar.timestamp >= stamp]
-    if len(series) <= horizon:
-        return None
-    return series[horizon].close / series[0].close - 1.0
+def confusion_false_positive_rate(*, false_positives: int, true_negatives: int) -> tuple[float | None, str | None]:
+    """FPR = FP / (FP + TN). Unavailable when there are no negative observations."""
+    denom = false_positives + true_negatives
+    if denom <= 0:
+        return None, "no_negative_observations"
+    return false_positives / denom, None
 
 
 def _arm_metrics(report, bars: Sequence[HistoricalBar]) -> AblationArmMetrics:
     returns = _equity_returns(report)
-    buys = [trade for trade in report.trades if trade.side == Side.BUY]
+    buy_keys = {(trade.code, trade.executed_at.date()) for trade in report.trades if trade.side == Side.BUY}
     next_hits = next_total = 0
     fwd3, fwd5 = [], []
     profitable = 0
-    for trade in buys:
-        nxt = _forward_from_bars(bars, trade.code, trade.executed_at, 1)
-        day3 = _forward_from_bars(bars, trade.code, trade.executed_at, 3)
-        day5 = _forward_from_bars(bars, trade.code, trade.executed_at, 5)
+    fp = tn = 0
+    codes = sorted({bar.code for bar in bars})
+    for trade in report.trades:
+        if trade.side != Side.BUY:
+            continue
+        nxt = forward_close_return(bars, trade.code, trade.executed_at, 1)
+        day3 = forward_close_return(bars, trade.code, trade.executed_at, 3)
+        day5 = forward_close_return(bars, trade.code, trade.executed_at, 5)
         if nxt is not None:
             next_total += 1
             if nxt > 0:
@@ -439,18 +537,31 @@ def _arm_metrics(report, bars: Sequence[HistoricalBar]) -> AblationArmMetrics:
             fwd3.append(day3)
         if day5 is not None:
             fwd5.append(day5)
-    precision = None if not buys or next_total == 0 else profitable / next_total
-    fpr = None if precision is None else 1.0 - precision
+    for code in codes:
+        series = sorted((bar for bar in bars if bar.code == code), key=lambda item: item.timestamp)
+        for bar in series:
+            nxt = forward_close_return(bars, code, bar.timestamp, 1)
+            if nxt is None:
+                continue
+            predicted_positive = (code, bar.timestamp.date()) in buy_keys
+            actual_positive = nxt > 0
+            if predicted_positive and not actual_positive:
+                fp += 1
+            elif not predicted_positive and not actual_positive:
+                tn += 1
+    precision = None if next_total == 0 else profitable / next_total
+    fpr, fpr_reason = confusion_false_positive_rate(false_positives=fp, true_negatives=tn)
     return AblationArmMetrics(
         report.net_return, _sharpe(returns), report.max_drawdown, _vol(returns),
         report.trade_count, report.total_fees, report.total_slippage_cost,
         None if next_total == 0 else next_hits / next_total,
         None if next_total == 0 else sum(
-            _forward_from_bars(bars, trade.code, trade.executed_at, 1) or 0.0 for trade in buys
+            forward_close_return(bars, trade.code, trade.executed_at, 1) or 0.0
+            for trade in report.trades if trade.side == Side.BUY
         ) / max(next_total, 1),
         None if not fwd3 else sum(fwd3) / len(fwd3),
         None if not fwd5 else sum(fwd5) / len(fwd5),
-        precision, fpr, report.execution_model,
+        precision, fpr, fpr_reason, report.execution_model,
     )
 
 
@@ -498,10 +609,14 @@ def run_news_ablation(
         if signal.executable or signal.live_permission:
             raise PermissionError("新闻信号不得携带交易或实盘权限")
     baseline_orders = generate_family_orders(baseline_family, bars)
-    news_orders = news_long_only_orders(bars, signals)
+    news_orders = news_long_only_orders(bars, signals, baseline_orders=baseline_orders)
     combined = tuple(baseline_orders) + tuple(news_orders)
-    baseline_orders = _apply_risk_quantity(baseline_orders, bars, fees, risk_runtime)
-    combined = _apply_risk_quantity(combined, bars, fees, risk_runtime)
+    baseline_runtime = None if risk_runtime is None else risk_runtime.clone()
+    news_runtime = None if risk_runtime is None else risk_runtime.clone()
+    if baseline_runtime is not None and news_runtime is not None and baseline_runtime is news_runtime:
+        raise RuntimeError("对照两组必须使用独立风险运行时实例")
+    baseline_orders = _apply_risk_quantity(baseline_orders, bars, fees, baseline_runtime)
+    combined = _apply_risk_quantity(combined, bars, fees, news_runtime)
     baseline_report = EventBacktester(100000, fees).run(bars, baseline_orders)
     news_report = EventBacktester(100000, fees).run(bars, combined)
     baseline = _arm_metrics(baseline_report, bars)
@@ -546,7 +661,10 @@ def run_news_ablation(
     significant = any(row.significant for row in corrected.hypotheses) and not synthetic_fixture and licensed_historical_news
     notes = [
         "对照实验使用同一数据、宇宙、费用、执行模型和风险路径。",
-        "新闻叠加保持只做多：正向新闻可开多，负向新闻只能平掉已有多头。",
+        "新闻叠加保持只做多：正向新闻可开多，负向新闻可减持基线策略已有多头，且遵守T+1可卖数量。",
+        "两组对照使用独立初始化且配置相同的风险运行时，一组的状态变化不影响另一组。",
+        FORWARD_RETURN_DEFINITION,
+        "假阳性率按FP/(FP+TN)计算；没有负类观察时记为不可用。",
         "情绪或分类准确率不能单独证明增量价值。",
     ]
     real_world = "evaluated" if licensed_historical_news and not synthetic_fixture else "blocked_on_data"
