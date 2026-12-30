@@ -115,8 +115,11 @@ class AutonomousResearchAndPaperAdmissionTests(unittest.TestCase):
             for i in range(30)
         ]
         self.assertIsInstance(run_family_baseline("trend", bars, FeeSchedule(0, 0, 0, 0)), float)
-        with self.assertRaises(ValueError):
-            run_family_baseline("statistical_arbitrage", bars, FeeSchedule(0, 0, 0, 0))
+        pair = bars + [
+            HistoricalBar("000001", bar.timestamp, bar.close * 0.9, bar.close * 0.9, "fixture")
+            for bar in bars
+        ]
+        self.assertIsInstance(run_family_baseline("statistical_arbitrage", pair, FeeSchedule(0, 0, 0, 0)), float)
         self.assertIn("SHARPE_DETERIORATION", flag_deterioration(
             recent_sharpe=0.2, baseline_sharpe=1.0, recent_drawdown=0.1, max_drawdown=0.2,
         ))

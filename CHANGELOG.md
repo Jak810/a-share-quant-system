@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - institutional requirements 5-10
+- 实现此前仅登记的策略族本地基线，并统一走 EventBacktester。
+- 新增执行会计门面、扩展绩效排名、运行模式隔离、策略版本进化与暂停/回滚。
+- 增加要求追溯矩阵和 1–10 验收报告。实盘授权仍不可绕过。
+
 ## Unreleased - institutional requirements 1-4
 - 新增行情快照版本、质量评分和覆盖/冲突登记，复用既有摄入与质量模块。
 - 新增可复现回测清单，并区分理论收益、模拟执行收益和可执行市场收益。

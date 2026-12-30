@@ -19,6 +19,7 @@ from .signals import (
     close_breakout_orders, mean_reversion_orders, sma_crossover_orders,
     time_series_momentum_orders,
 )
+from .strategy_families import FAMILY_GENERATORS
 
 
 STRATEGY_FAMILIES = (
@@ -33,6 +34,8 @@ IMPLEMENTED_BASELINES = {
     "trend": "sma_crossover",
     "mean_reversion": "mean_reversion",
     "ensemble": "close_breakout",
+    "regime_detection": "sma_crossover",
+    **{name: name for name in FAMILY_GENERATORS},
 }
 
 
@@ -92,10 +95,15 @@ def run_family_baseline(family: str, bars: Sequence[HistoricalBar], fees: FeeSch
     generators = {
         "momentum": lambda: time_series_momentum_orders(bars),
         "trend": lambda: sma_crossover_orders(bars),
+        "regime_detection": lambda: sma_crossover_orders(bars),
         "mean_reversion": lambda: mean_reversion_orders(bars),
         "ensemble": lambda: close_breakout_orders(bars),
     }
-    report = EventBacktester(100000, fees).run(bars, generators[family]())
+    if family in FAMILY_GENERATORS:
+        orders = FAMILY_GENERATORS[family](bars)
+    else:
+        orders = generators[family]()
+    report = EventBacktester(100000, fees).run(bars, orders)
     return report.net_return
 
 
