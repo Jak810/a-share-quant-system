@@ -1,7 +1,8 @@
-"""Governed research cycle: discover, convert, backtest, rank, human admission.
+"""Governed research cycle: discover, convert, backtest, rank, PAPER admission.
 
-Automatic discovery and ranking never grant trading permission. Admission is a
-research-state change only and still cannot create orders or broker authority.
+Objective versioned criteria may admit a strategy to PAPER trading. Live
+permission, live capital and live risk-budget increases still require explicit
+human authorization and cannot be granted by this cycle.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import json
 from typing import Callable, Sequence
 
 from .backtest import EventBacktester, FeeSchedule, HistoricalBar
+from .paper_admission import PaperAdmissionCriteria, PaperAdmissionRegistry, evaluate_paper_admission
 from .research_governance import RankedCandidate, ResearchAdmissionLedger, ResearchCandidate, rank_candidates
 from .signals import sma_crossover_orders
 
@@ -35,6 +37,7 @@ class ResearchCycleResult:
     backtest_trade_count: int
     ranking: tuple[RankedCandidate, ...]
     admitted: bool
+    paper_trading: bool
     trading_permission: bool
     notes: tuple[str, ...]
 
@@ -82,6 +85,8 @@ def run_research_cycle(
     approvals=None,
     dataset_provenance_verifier=None,
     allowed_dataset_providers=None,
+    paper_registry: PaperAdmissionRegistry | None = None,
+    paper_criteria: PaperAdmissionCriteria | None = None,
 ) -> ResearchCycleResult:
     converted = convert_discovery_to_strategy(
         discovery_id=discovery_id, family=family, source_uri=source_uri, license_id=license_id,
@@ -94,23 +99,34 @@ def run_research_cycle(
         allowed_dataset_providers=allowed_dataset_providers,
     )
     admitted = False
+    paper_trading = False
     notes = [
-        "研究排名使用多重检验校正，但不授予交易权限。",
-        "候选准入必须经过双人人工审批；本周期默认不自动准入。",
+        "研究实验和参数调整可自动进行，无需逐项人工审批。",
+        "达到版本化客观标准的策略可自动进入PAPER模拟交易。",
+        "实盘权限、实盘资金和实盘风险预算提升必须人工授权，且不可绕过。",
     ]
-    if admission_ledger is not None:
-        if not approvals:
-            notes.append("缺少人工审批，候选保持未准入。")
-        else:
-            ranked = next(item for item in ranking if item.candidate_id == candidate.candidate_id)
-            admission_ledger.admit(
-                candidate, approvals, now=now, ranking=ranked,
-                family_candidates=family_candidates,
-                family_attestation=family_attestation,
-                family_verifier=family_verifier,
-                dataset_provenance_verifier=dataset_provenance_verifier,
-                allowed_dataset_providers=allowed_dataset_providers,
-            )
+    ranked = next(item for item in ranking if item.candidate_id == candidate.candidate_id)
+    if paper_registry is not None and paper_criteria is not None:
+        passed, blockers = evaluate_paper_admission(candidate, ranked, paper_criteria)
+        if passed:
+            paper_registry.admit_paper(candidate, ranked, paper_criteria, now=now)
+            paper_trading = True
             admitted = True
-            notes.append("人工审批已记录为研究准入，仍无交易权限。")
-    return ResearchCycleResult(converted, trades, ranking, admitted, TRADING_PERMISSION_GRANTED, tuple(notes))
+            notes.append("已按版本化标准自动进入PAPER，仍无实盘权限。")
+        else:
+            notes.append("未达到PAPER准入标准:" + ",".join(blockers))
+    if admission_ledger is not None and approvals:
+        admission_ledger.admit(
+            candidate, approvals, now=now, ranking=ranked,
+            family_candidates=family_candidates,
+            family_attestation=family_attestation,
+            family_verifier=family_verifier,
+            dataset_provenance_verifier=dataset_provenance_verifier,
+            allowed_dataset_providers=allowed_dataset_providers,
+        )
+        admitted = True
+        notes.append("人工研究审批已记录；该记录本身仍不授予实盘权限。")
+    return ResearchCycleResult(
+        converted, trades, ranking, admitted, paper_trading,
+        TRADING_PERMISSION_GRANTED, tuple(notes),
+    )

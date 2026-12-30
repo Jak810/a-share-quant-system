@@ -52,6 +52,7 @@ class ResearchCycleTests(unittest.TestCase):
         )
         self.assertFalse(result.trading_permission)
         self.assertFalse(result.admitted)
+        self.assertFalse(result.paper_trading)
         self.assertFalse(result.converted.trading_permission)
         self.assertTrue(result.ranking)
         self.assertGreaterEqual(result.backtest_trade_count, 0)

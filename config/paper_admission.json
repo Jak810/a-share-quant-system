@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "criteria_id": "ASHARE-PAPER-ADMISSION",
+  "version": "1.0.0",
+  "status": "paper_active",
+  "false_discovery_rate": 0.05,
+  "max_pbo": 0.20,
+  "max_drawdown": 0.35,
+  "min_observations": 100,
+  "min_oos_sharpe": 0.0,
+  "require_point_in_time": true,
+  "require_survivorship_free": true,
+  "require_multiple_testing": true,
+  "notes": [
+    "满足本文件客观门槛的策略可自动进入PAPER模拟交易。",
+    "本文件不授予实盘权限，也不能提高实盘资金或风险预算。",
+    "实盘授权必须另行人工批准，且不可被研究流程绕过。"
+  ]
+}

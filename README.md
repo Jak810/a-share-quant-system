@@ -34,7 +34,8 @@ python -m compileall -q backend
 - 退出意图与单笔卖出订单分离：订单失败或撤销不会取消平仓义务，详见 `docs/EXIT_INTENT_STATE_MODEL.md`。
 - 多重检验排名 helper 不等于统计证据来源已完成独立认证；原始 p 值来源仍需进一步闭环。
 - 候选级回测必须通过 `backtest_gates` 的质量、前视和幸存者偏差门禁；合成夹具不能代替真实数据验收。
-- 策略研究候选不自动获得准入或交易权限；人工审批仍是必要条件。
+- 研究实验可自动运行。满足 `config/paper_admission.json` 客观标准的策略可自动进入 PAPER 模拟交易。
+- 实盘交易权限、实盘资金和实盘风险预算提升必须人工授权，研究或 PAPER 流程不得绕过。
 - 本地模拟盘见 `docs/SIMULATED_TRADING.md`。真实券商沙盒、授权行情和真实历史数据验证仍待外部环境。
 
 ## 自动验收
