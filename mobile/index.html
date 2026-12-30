@@ -40,6 +40,24 @@
     <div class="connect-status" id="connect-status" role="status" aria-live="polite">未连接。请勿在此输入券商密码或真实账户凭据。</div>
     <div class="account-values" id="account-values"></div>
   </section>
+  <div class="section">持仓</div>
+  <section class="list" id="positions"><div class="item"><span>尚未读取持仓</span><span class="state">PAPER</span></div></section>
+  <div class="section">订单</div>
+  <section class="list" id="orders"><div class="item"><span>尚未读取订单</span><span class="state">只读</span></div></section>
+  <div class="section">告警</div>
+  <section class="list" id="alerts"><div class="item"><span>尚未读取告警</span><span class="state">监控</span></div></section>
+  <div class="section">报告</div>
+  <section class="list" id="reports"><div class="item"><span>尚未读取报告</span><span class="state">研究</span></div></section>
+  <div class="section">审批</div>
+  <section class="connect" aria-label="双重审批">
+    <p class="hint">审批需要两名不同授权人。手机审批不能开启实盘，也不能发送真实订单。</p>
+    <label for="approval-digest">审批请求 SHA-256</label>
+    <input id="approval-digest" type="text" maxlength="64" autocomplete="off">
+    <label for="approver-id">审批人编号</label>
+    <input id="approver-id" type="text" maxlength="64" autocomplete="off">
+    <div class="actions"><button class="btn" id="approve">提交审批</button></div>
+    <div class="connect-status" id="approval-status" role="status">未提交审批。实盘权限保持关闭。</div>
+  </section>
   <div class="section">账户概览</div>
   <section class="grid" aria-label="账户概览">
     <div class="tile"><div class="k">模拟账户</div><div class="v">未连接</div><div class="hint">等待后台服务部署</div></div>
@@ -120,6 +138,7 @@
         values.textContent = "账户编号：" + overview.account_id + "\n现金：" + item.cash + "\n市值：" + item.market_value + "\n总资产：" + item.total_asset + "\n持仓数量：" + (Array.isArray(item.positions) ? item.positions.length : "未知");
       }
       logoutButton.hidden = false;
+      await loadControlPanels();
     } catch (error) {
       try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
       sessionToken = null;
@@ -134,6 +153,34 @@
     values.textContent = "";
     logoutButton.hidden = true;
     setStatus("已退出；页面内存中的会话令牌已清除。");
+  });
+  function renderList(id, rows, emptyText, format) {
+    const root = document.getElementById(id);
+    if (!rows || !rows.length) { root.innerHTML = '<div class="item"><span>' + emptyText + '</span><span class="state">无记录</span></div>'; return; }
+    root.innerHTML = rows.map(format).join("");
+  }
+  async function loadControlPanels() {
+    const positions = await api("/api/positions");
+    renderList("positions", positions.positions || [], "当前没有模拟持仓", (row) => '<div class="item"><span>' + (row.code || row.symbol || "持仓") + '</span><span class="state">' + (row.quantity ?? row.shares ?? "") + '</span></div>');
+    const orders = await api("/api/orders");
+    renderList("orders", orders.orders || [], "当前没有模拟订单", (row) => '<div class="item"><span>' + row.code + " " + row.side + '</span><span class="state">' + row.status + '</span></div>');
+    const alerts = await api("/api/alerts");
+    renderList("alerts", alerts.alerts || [], "当前没有告警", (row) => '<div class="item"><span>' + row.message + '</span><span class="state">' + row.severity + '</span></div>');
+    const reports = await api("/api/reports");
+    renderList("reports", reports.reports || [], "当前没有报告", (row) => '<div class="item"><span>' + row.title + '</span><span class="state">PAPER</span></div>');
+  }
+  document.getElementById("approve").addEventListener("click", async () => {
+    const approvalStatus = document.getElementById("approval-status");
+    if (!sessionToken) { approvalStatus.textContent = "请先登录。审批不能开启实盘。"; return; }
+    try {
+      const result = await api("/api/approvals", {method:"POST", body:{
+        request_sha256: document.getElementById("approval-digest").value.trim(),
+        approver_id: document.getElementById("approver-id").value.trim()
+      }});
+      approvalStatus.textContent = result.dual_approval_complete ? "双重审批已记录，实盘仍关闭。" : "已记录一名审批人，仍需另一名不同授权人。实盘仍关闭。";
+    } catch (error) {
+      approvalStatus.textContent = "审批失败：" + (error instanceof Error ? error.message : "未知错误");
+    }
   });
 
 </script>

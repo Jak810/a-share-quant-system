@@ -165,6 +165,41 @@ async function handle(request, env) {
     const rows = await env.DB.prepare("SELECT session_date, cash, market_value, total_asset, realized_pnl, unrealized_pnl FROM paper_sessions WHERE account_id=? ORDER BY session_date DESC LIMIT 90").bind(accountId).all();
     return json({ sessions: rows.results || [] }, 200, cors(request, env));
   }
+  if (url.pathname === "/api/positions" && request.method === "GET") {
+    const latest = await env.DB.prepare("SELECT account_id, session_date, positions_json FROM paper_sessions ORDER BY session_date DESC LIMIT 1").first();
+    if (!latest) return json({ connected: false, positions: [], live_permission: false }, 200, cors(request, env));
+    return json({ connected: true, account_id: latest.account_id, session_date: latest.session_date, positions: JSON.parse(latest.positions_json), live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/orders" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT order_id, account_id, code, side, quantity, status, updated_at FROM paper_orders ORDER BY updated_at DESC LIMIT 100").all();
+    return json({ orders: rows.results || [], live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/alerts" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT alert_id, severity, message, created_at FROM paper_alerts ORDER BY created_at DESC LIMIT 100").all();
+    return json({ alerts: rows.results || [], live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/reports" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT report_id, title, body, created_at FROM paper_reports ORDER BY created_at DESC LIMIT 50").all();
+    return json({ reports: rows.results || [], live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/approvals" && request.method === "POST") {
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body.request_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(body.request_sha256) || typeof body.approver_id !== "string" || !/^[A-Za-z0-9_-]{3,64}$/.test(body.approver_id)) {
+      return json({ error: "invalid_approval" }, 400, cors(request, env));
+    }
+    if (body.enable_live === true || body.live === true) return json({ error: "live_permission_forbidden", live_permission: false }, 403, cors(request, env));
+    await env.DB.prepare("INSERT OR IGNORE INTO paper_approvals(request_sha256, approver_id, created_at) VALUES(?,?,?)").bind(body.request_sha256, body.approver_id, Math.floor(Date.now() / 1000)).run();
+    const rows = await env.DB.prepare("SELECT approver_id FROM paper_approvals WHERE request_sha256=?").bind(body.request_sha256).all();
+    const approvers = (rows.results || []).map((row) => row.approver_id);
+    const dual = new Set(approvers).size >= 2;
+    return json({ ok: true, approvers, dual_approval_complete: dual, live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/approvals" && request.method === "GET") {
+    const digest = url.searchParams.get("request_sha256") || "";
+    if (!/^[a-f0-9]{64}$/.test(digest)) return json({ error: "request_sha256_required" }, 400, cors(request, env));
+    const rows = await env.DB.prepare("SELECT approver_id, created_at FROM paper_approvals WHERE request_sha256=?").bind(digest).all();
+    return json({ approvals: rows.results || [], live_permission: false }, 200, cors(request, env));
+  }
   return json({ error: "not_found" }, 404, cors(request, env));
 }
 export default { async fetch(request, env) { try { return await handle(request, env); } catch (error) { console.error("mobile-api-error", error instanceof Error ? error.message : "unknown"); return json({ error: "internal_error" }, 500, cors(request, env)); } } };
