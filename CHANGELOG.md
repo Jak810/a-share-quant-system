@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - global news intelligence and event-driven research
+- 在既有新闻登记、规则分析和 RSS 元数据采集之上增加持牌感知适配器；路透/彭博/FT/CNBC 明确阻断。
+- 新闻流水线保留原文、来源、发布时间、采集时间和修订时间；无翻译后端时标记 blocked_no_backend。
+- 新闻信号接入自主研究说明、只做多回放和统一风险边界；情绪不是价格保证，合成评估已标明。
+- 新增配对消融：同一策略在无新闻与叠加新闻下比较次日/3日/5日结果、风险调整收益、回撤、精确率和成本后表现；合成结果不得当作预测价值证据。
+
 ## Unreleased - global quant research platform expansion
 - 在既有策略族与回测/风险路径上扩展八族算法库，子方法按 genuine / approximation / blocked / blocked_on_data 标注。
 - 价值、质量、成长、资金流、Level-2、隐含波动率按输入合同实现；缺数据失败，不假装完成。

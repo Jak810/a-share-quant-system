@@ -147,9 +147,65 @@
 
 最终提交的 GitHub Actions 运行编号与结论在交付说明中给出。任何 CI 失败都不得视为验收通过。
 
-## 10. 剩余缺口
+## 10. 全球新闻情报与事件驱动研究
+
+本节把新闻模块接到既有登记库、规则分析、自主研究、排名、生命周期和统一风险路径。新闻不得直接授权交易，系统保持 A 股只做多。
+
+### 10.1 适配器与实际可用性
+
+| 适配器 | 可用性 | 说明 |
+|---|---|---|
+| reuters | blocked_license | 付费通讯社，拒绝采集 |
+| bloomberg | blocked_license | 付费终端，拒绝采集 |
+| financial_times | blocked_license | 付费墙，拒绝采集 |
+| cnbc | blocked_license | 未获再分发许可 |
+| official_government | available_metadata_only | 仅在配置白名单公开 feed 后采集元数据 |
+| sse_announcements / szse_announcements / bse_announcements | blocked_on_data | 交易所公告 feed 未配置，禁止爬取回退 |
+| allowlisted_rss | available_metadata_only | 复用 `RSSNewsConnector`，不下载正文 |
+
+### 10.2 采集、翻译、去重、时间戳与归档
+
+流水线复用 `GlobalNewsEventRegistry`：同一内容哈希聚类为同一 story，避免重复事件膨胀。保留原文标题、来源、发布时间、采集时间和可选修订时间。发布时间不得晚于采集时间。翻译走可插拔接口；无许可后端时 `translation_status=blocked_no_backend`，不伪造译文。
+
+### 10.3 事件分类、情绪与来源可信度
+
+复用 `analyze_news`：事件类型、方向、影响强度、置信度、不确定性、证据词。传闻提高不确定性，未证实来源压低置信度。登记库限制事件置信度不得超过来源可信上限。确认事实与未证实报道分开；情绪不是价格预测保证。
+
+### 10.4 A 股 / ETF / 行业 / 供应链映射
+
+别名命中为直接暴露；行业同伴和 ETF 成分为间接暴露。供应链映射需要持牌参考数据，缺失时失败并标记 blocked_on_data。冲突角色会被标出。负向新闻只能研究性减持已有多头，不能开空。
+
+### 10.5 点时回放与前视控制
+
+事件 `available_at` 取证据采集时间的最大值。`events_as_of` / `replay_news_research` 在决策时点之前不可见未采集事件。分析时间早于采集时间会被登记库拒绝。
+
+### 10.6 次日与 3–5 日预测评估
+
+`evaluate_news_predictions` 计算信号后下一交易日和约 4 个交易日方向命中率，并与无条件上涨基线比较。测试使用合成夹具，报告字段 `synthetic_fixture=True`，不得写成真实新闻或真实行情验证。
+
+### 10.6.1 配对消融：无新闻基线 vs 同一策略叠加新闻
+
+`run_news_ablation` 对同一基线策略做配对比较：
+
+1. 基线：八族中的指定策略，默认 `trend_momentum`，不使用新闻。
+2. 处理组：同一策略订单加上只做多新闻叠加。
+
+两组使用同一数据、宇宙、费用、滑点、`EventBacktester` 执行模型和可选 `UnifiedRiskRuntime` 仓位路径。比较字段包括：下一交易日准确率与收益、3 日与 5 日远期收益、Sharpe、回撤、波动、买入精确率、假阳性率、交易次数，以及费用和滑点后的净结果。
+
+日收益差使用配对符号检验，并对检验族做 Bonferroni 校正。单条路径上的其他指标差异不构成独立样本，对应 p 值记为 1。合成夹具下 `predictive_value_claimed=False`，`significant_after_correction=False`。缺少持牌历史新闻时，`real_world_validation=blocked_on_data`。
+
+本仓库当前没有持牌历史新闻库，因此**没有**可报告的真实世界增量价值结果。合成对照只证明工程路径可运行。
+
+### 10.7 测试、许可与不可用依赖
+
+测试文件：`backend/tests/test_news_pipeline.py`，并保留既有 `test_news_intelligence.py`、`test_news_event_registry.py`。覆盖付费源失败、缺失 feed、时间戳泄漏、翻译阻断、供应链合同、只做多回放、合成评估标签、统一风险与生命周期不得授予实盘。
+
+不可用依赖：路透/彭博/FT/CNBC 许可、交易所公告 feed、供应链参考库、许可翻译后端、真实历史新闻库。
+
+## 11. 剩余缺口
 
 - 授权历史/实时行情、官方日历、点时主数据、基本面、资金流、Level-2 与隐含波动率。
+- 路透/彭博/FT/CNBC 许可、交易所公告 feed、供应链参考库、许可翻译后端和真实历史新闻库。
 - 真实券商沙盒与生产凭证。
 - 生产身份、KMS/HSM、WORM、跨主机高可用。
 - 融券做空与期权/卖波工具。

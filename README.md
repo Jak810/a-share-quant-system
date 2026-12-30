@@ -4,7 +4,7 @@
 
 这是个人研究与模拟交易工程，不是已验证盈利的产品，不连接真实券商、不发送真实订单，也不授予自动实盘交易权限。
 
-全球量化研究与 A 股策略平台的八族算法、自主研究和验收边界见 `docs/GLOBAL_QUANT_PLATFORM_ACCEPTANCE.md`。
+全球量化研究与 A 股策略平台的八族算法、自主研究、新闻事件研究和验收边界见 `docs/GLOBAL_QUANT_PLATFORM_ACCEPTANCE.md`。
 
 ## 目录
 

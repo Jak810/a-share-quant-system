@@ -16,6 +16,7 @@
 | R1 | 行情基础设施 | `market_data_platform.py` 复用 ingest/store/quality | `test_institutional_platform.py` | 部分：缺授权行情 |
 | R2 | 研究级回测 | 既有回测器 + `backtest_repro.py` | `test_backtest.py`, `test_institutional_platform.py` | 部分：缺真实成交层 |
 | R3 | 自主研究与策略族 | `autonomous_research.py`, `strategy_families.py`, `algorithm_library.py`, `research_cycle.py` | `test_algorithm_library.py`, `test_strategy_families.py` | 八族子方法分别标注，见 `docs/GLOBAL_QUANT_PLATFORM_ACCEPTANCE.md` |
+| N1 | 全球新闻与事件驱动研究 | `news_adapters.py`, `news_pipeline.py` 复用 registry/intelligence/RSS | `test_news_pipeline.py`, `test_news_intelligence.py`, `test_news_event_registry.py` | 付费源与交易所 feed 按可用性阻断；新闻不授权交易 |
 | R4 | 统一风险 | `unified_risk_runtime.py` | `test_institutional_platform.py` | 本地完成 |
 | R5 | 执行与会计 | `execution_accounting.py` 复用 ledger/intent/broker | `test_requirements_5_10.py`, `test_unified_fill.py` | 本地模拟完成 |
 | R6 | 绩效分析 | `performance.py`, `performance_analytics.py` | `test_performance.py`, `test_requirements_5_10.py` | 本地完成 |

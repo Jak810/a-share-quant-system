@@ -233,6 +233,7 @@ def run_autonomous_research(
     if paper_criteria is not None:
         notes.append("PAPER准入仍取决于版本化客观标准，且永不授予实盘权限。")
     _ = evaluate_paper_admission
+    notes.append("新闻事件信号可与八族策略一并研究，但不得直接授权交易或开空。")
     return AutonomousResearchResult(
         hypotheses, tuple(ranked), tuple(rejected), tuple(paper), False, tuple(notes),
     )
