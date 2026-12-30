@@ -15,7 +15,7 @@
 | `python -m pip check` | No broken requirements found |
 | `pip-audit -r requirements-ci-py311.lock` | No known vulnerabilities found |
 
-GitHub Actions 结果以最终提交的 CI 运行为准，见文末记录。
+GitHub Actions 已在提交 `ac0b6afe6d259d28ffacc4bf123c4a96795212fe` 上通过。全量验收运行 `52811594031` 报告 1294 tests OK。静态审计运行 `52811594071` 成功。Cloudflare 手机后台校验运行 `52811594080` 成功。手机 PWA 构建运行 `52811594036` 成功，部署作业按拉取请求规则跳过。
 
 ## 1. 国内行情、历史数据、交易日历与质量监控
 
@@ -145,4 +145,13 @@ GitHub Actions 结果以最终提交的 CI 运行为准，见文末记录。
 
 ## 最终提交与 CI
 
-最终提交哈希和 GitHub Actions 运行编号在推送并等待 CI 结束后写入本节。
+已核验提交：`ac0b6afe6d259d28ffacc4bf123c4a96795212fe`。
+
+| 工作流 | 运行编号 | 结论 |
+|---|---|---|
+| Qiyun full acceptance | 52811594031 | success，1294 tests |
+| Qiyun static code audit | 52811594071 | success |
+| Cloudflare mobile backend validation | 52811594080 | success |
+| Deploy free mobile PWA | 52811594036 | success；deploy 作业 skipped |
+
+本节之后若只追加 CI 记录，以该记录提交自身的 CI 结果为最终交付头。通过 CI 仍不构成盈利或生产就绪证据。
