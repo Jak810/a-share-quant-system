@@ -145,11 +145,11 @@
 - `python -m pip check`
 - `pip-audit --local`（CI 锁文件环境）
 
-当前已验证提交 `8b199fe0e759ff69d3d9eef5c029a897579c4995` 的结果：
+当前已验证提交 `3d0674d17294201016e5ec0734ed12acc5bdd73c` 的结果：
 
 - 全量测试 1271 项通过（本地与 GitHub Actions 日志均为 `Ran 1271 tests ... OK`）
-- Full acceptance run `52805109204`：success
-- Static audit run `52805109201`：success
+- Full acceptance run `52805696941`：success
+- Static audit run `52805696863`：success
 - 实现修复提交 `a888f7cddbf065016e69f59dff2cc24c95d11628` 的 CI 为 full acceptance `52803958872` 与 audit `52803959038`，结论均为 success
 
 任何 CI 失败都不得视为验收通过。
