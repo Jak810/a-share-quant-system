@@ -110,6 +110,25 @@ class StrategyEvolutionRegistry:
             )
         return self.get(strategy_id, version)
 
+    def promote_or_retire(self, strategy_id: str, version: str, *, promote: bool,
+                          recorded_at: datetime) -> StrategyVersion:
+        current = self.get(strategy_id, version)
+        if current.live_permission:
+            raise PermissionError("生命周期模块不得持有实盘权限")
+        status = "PROMOTED_PAPER" if promote else "RETIRED"
+        with sqlite3.connect(self.database) as db:
+            db.execute(
+                "UPDATE strategy_versions SET status=?, paper_trading=?, live_permission=0 "
+                "WHERE strategy_id=? AND version=?",
+                (status, 1 if promote else 0, strategy_id, version),
+            )
+            db.execute(
+                "INSERT INTO strategy_events(strategy_id,version,event_type,reason,recorded_at) VALUES(?,?,?,?,?)",
+                (strategy_id, version, status, "lifecycle_review",
+                 recorded_at.astimezone(timezone.utc).isoformat()),
+            )
+        return self.get(strategy_id, version)
+
     def grant_live(self, *_args, **_kwargs):
         if LIVE_PERMISSION:
             raise RuntimeError("live permission constant corrupted")

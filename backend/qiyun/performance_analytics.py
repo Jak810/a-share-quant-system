@@ -78,6 +78,10 @@ def evaluate_extended_performance(
         ranking += 0.5 * sortino
     ranking -= base.max_drawdown
     ranking -= min(1.0, total_costs / max(initial_equity, 1.0))
+    ranking -= min(1.0, turnover)
+    ranking += 0.25 * liquidity_score
+    vol = stdev(returns) if len(returns) > 1 else 0.0
+    ranking -= vol
     if not out_of_sample:
         ranking -= 0.25
     values = (ranking, win_rate, expectancy, turnover, total_costs, total_slippage, exposure, liquidity_score)

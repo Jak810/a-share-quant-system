@@ -1,5 +1,9 @@
 
 
+## 2026-12-30 全球量化研究平台扩展
+
+在 PR #34 既有闭环上扩展八族算法库、自主研究、A 股规则和验收报告 `docs/GLOBAL_QUANT_PLATFORM_ACCEPTANCE.md`。缺基本面、资金流、Level-2、隐含波动率的子方法标记为 blocked_on_data。不连接真实券商。
+
 ## 2026-12-30 策略族算法复核修正
 
 独立审查指出部分策略族只是简化代理或别名。现已改为分策略族算法，研究周期不再把未知策略族静默映射到 trend/SMA。统计套利与市场中性因不能融券，只标记为 long-only approximation。波动率风险溢价保持 blocked，不再用最低实现波动选股代替。定义性行为测试见 `backend/tests/test_strategy_families.py`。

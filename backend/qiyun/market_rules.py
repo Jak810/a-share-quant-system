@@ -68,7 +68,9 @@ def resolve_instrument_rule(
     else:
         lot = explicit_lot_size
     if explicit_t_plus is None:
-        t_plus = 0 if is_etf else 1
+        if is_etf:
+            raise ValueError("ETF结算周期因品种而异，必须显式提供T+0或T+1，不得一律假设T+0")
+        t_plus = 1
     else:
         t_plus = explicit_t_plus
     if explicit_limit_pct is None:
@@ -100,3 +102,39 @@ def validate_order_quantity(quantity: int, rule: InstrumentTradingRule, *, side:
         # Residual odd lots may be sold in full, but mixed odd+lot sells are rejected.
         if quantity % rule.lot_size:
             raise ValueError("卖出数量必须为整手，或一次性卖出不足一手的零股余额")
+
+
+def classify_ashare_session(hour: int, minute: int) -> str:
+    stamp = hour * 60 + minute
+    if 9 * 60 + 15 <= stamp < 9 * 60 + 25:
+        return "opening_auction"
+    if 9 * 60 + 25 <= stamp < 9 * 60 + 30:
+        return "auction_freeze"
+    if 9 * 60 + 30 <= stamp < 11 * 60 + 30:
+        return "morning_continuous"
+    if 11 * 60 + 30 <= stamp < 13 * 60:
+        return "lunch_break"
+    if 13 * 60 <= stamp < 14 * 60 + 57:
+        return "afternoon_continuous"
+    if 14 * 60 + 57 <= stamp < 15 * 60:
+        return "closing_auction"
+    return "closed"
+
+
+def validate_price_limit(price: float, prev_close: float, rule: InstrumentTradingRule) -> None:
+    if rule.limit_pct is None:
+        raise ValueError("缺少涨跌幅规则，拒绝推断")
+    if price <= 0 or prev_close <= 0:
+        raise ValueError("价格必须为正")
+    move = abs(price / prev_close - 1.0)
+    if move > rule.limit_pct + 1e-12:
+        raise ValueError("委托价格超出该证券涨跌幅限制")
+
+
+def estimate_market_impact_bps(quantity: int, average_amount: float, participation_cap: float = 0.1) -> float:
+    if quantity <= 0 or average_amount <= 0 or not 0 < participation_cap <= 1:
+        raise ValueError("冲击成本参数无效")
+    participation = min(1.0, quantity * 10.0 / average_amount)
+    if participation > participation_cap:
+        raise ValueError("预计参与率超过流动性上限")
+    return 10.0 * (participation ** 0.5) * 100

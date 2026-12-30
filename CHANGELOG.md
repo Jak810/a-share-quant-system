@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - global quant research platform expansion
+- 在既有策略族与回测/风险路径上扩展八族算法库，子方法按 genuine / approximation / blocked / blocked_on_data 标注。
+- 价值、质量、成长、资金流、Level-2、隐含波动率按输入合同实现；缺数据失败，不假装完成。
+- 机器学习使用本地 numpy 实现，不把 xgboost/sklearn/torch 加入 CI 锁文件。
+- 自主研究可生成假设、做 walk-forward 与过拟合拒绝，并按风险调整分数排名；永不授予实盘权限。
+- ETF 结算周期必须显式给出；补充竞价时段、涨跌幅和流动性冲击检查。
+
 ## Unreleased - strategy family algorithm correction
 - 每个策略族使用独立算法、参数和研究周期转换；未知策略族明确失败，禁止静默回退到 SMA(5,20)。
 - 组合优化改为带约束最小方差，不再调用波动率风险溢价生成器。

@@ -15,7 +15,7 @@
 | E8 | 退出意图回归集 | `test_exit_intent.py` | 同上 | 本地完成 |
 | R1 | 行情基础设施 | `market_data_platform.py` 复用 ingest/store/quality | `test_institutional_platform.py` | 部分：缺授权行情 |
 | R2 | 研究级回测 | 既有回测器 + `backtest_repro.py` | `test_backtest.py`, `test_institutional_platform.py` | 部分：缺真实成交层 |
-| R3 | 自主研究与策略族 | `autonomous_research.py`, `strategy_families.py`, `research_cycle.py` | `test_strategy_families.py`, `test_institutional_platform.py`, `test_requirements_5_10.py` | 按策略族分别标注，见下表 |
+| R3 | 自主研究与策略族 | `autonomous_research.py`, `strategy_families.py`, `algorithm_library.py`, `research_cycle.py` | `test_algorithm_library.py`, `test_strategy_families.py` | 八族子方法分别标注，见 `docs/GLOBAL_QUANT_PLATFORM_ACCEPTANCE.md` |
 | R4 | 统一风险 | `unified_risk_runtime.py` | `test_institutional_platform.py` | 本地完成 |
 | R5 | 执行与会计 | `execution_accounting.py` 复用 ledger/intent/broker | `test_requirements_5_10.py`, `test_unified_fill.py` | 本地模拟完成 |
 | R6 | 绩效分析 | `performance.py`, `performance_analytics.py` | `test_performance.py`, `test_requirements_5_10.py` | 本地完成 |

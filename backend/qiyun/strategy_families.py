@@ -31,7 +31,6 @@ FAMILY_STATUS_BLOCKED = "blocked"
 
 FAMILY_ALIASES = {
     "factor": "multi_factor",
-    "machine_learning": "ml_statistical",
 }
 
 FAMILY_IMPLEMENTATION_STATUS = {
@@ -47,6 +46,11 @@ FAMILY_IMPLEMENTATION_STATUS = {
     "dynamic_allocation": FAMILY_STATUS_GENUINE,
     "regime_detection": FAMILY_STATUS_GENUINE,
     "ensemble": FAMILY_STATUS_GENUINE,
+    "machine_learning": FAMILY_STATUS_GENUINE,
+    "trend_momentum": FAMILY_STATUS_GENUINE,
+    "volatility": FAMILY_STATUS_GENUINE,
+    "market_microstructure": FAMILY_STATUS_BLOCKED,
+    "adaptive_reinforcement": FAMILY_STATUS_GENUINE,
 }
 
 FAMILY_LIMITATIONS = {
@@ -100,6 +104,16 @@ FAMILY_DEFAULT_PARAMETERS: dict[str, dict] = {
         "lookback": 10, "vol_threshold": 0.02, "quantity": 100,
     },
     "ensemble": {"min_votes": 2, "quantity": 100},
+    "machine_learning": {
+        "lookback": 12, "feature_lags": 3, "quantity": 100, "ridge": 1e-6,
+        "method": "time_series_forecast",
+    },
+    "trend_momentum": {"fast": 5, "slow": 20, "quantity": 100, "method": "multi_timeframe"},
+    "volatility": {"lookback": 20, "target_vol": 0.015, "quantity": 100, "method": "targeting"},
+    "market_microstructure": {"method": "order_flow"},
+    "adaptive_reinforcement": {
+        "lookback": 10, "vol_threshold": 0.02, "quantity": 100, "method": "regime_detection",
+    },
 }
 
 
@@ -811,6 +825,155 @@ def mean_reversion_family_orders(bars: Iterable[HistoricalBar], **parameters) ->
     return mean_reversion_orders(bars, **parameters)
 
 
+def machine_learning_orders(
+    bars: Iterable[HistoricalBar], *, method: str = "time_series_forecast", quantity: int = 100,
+    lookback: int = 12, feature_lags: int = 3, ridge: float = 1e-6,
+) -> tuple[BacktestOrder, ...]:
+    from .algorithm_library import ml_forecast
+    grouped = _group(bars)
+    orders: list[BacktestOrder] = []
+    for code, history in sorted(grouped.items()):
+        active = False
+        closes = [bar.close for bar in history]
+        start = lookback + feature_lags + 2
+        for index in range(start, len(history)):
+            window = closes[:index + 1]
+            forecast = (
+                ml_statistical_forecast(window, lookback=lookback, feature_lags=feature_lags, ridge=ridge)
+                if method == "time_series_forecast" else ml_forecast(method, window)
+            )
+            bar = history[index]
+            if not active and forecast > 0:
+                orders.append(_order(code, Side.BUY, bar.timestamp, "ml", quantity))
+                active = True
+            elif active and forecast <= 0:
+                orders.append(_order(code, Side.SELL, bar.timestamp, "ml", quantity))
+                active = False
+    return tuple(orders)
+
+
+def trend_momentum_orders(
+    bars: Iterable[HistoricalBar], *, method: str = "multi_timeframe", quantity: int = 100,
+    fast: int = 5, slow: int = 20,
+) -> tuple[BacktestOrder, ...]:
+    from .algorithm_library import cross_sectional_momentum, multi_timeframe_signal
+    grouped = _group(bars)
+    if method == "trend_following":
+        return sma_crossover_orders(bars, fast_window=fast, slow_window=slow, quantity=quantity)
+    if method == "breakout":
+        return close_breakout_orders(bars, quantity=quantity)
+    stamps, closes = _aligned_closes(grouped)
+    orders: list[BacktestOrder] = []
+    if method == "cross_sectional_momentum":
+        held: str | None = None
+        for index in range(slow, len(stamps)):
+            scores = cross_sectional_momentum(
+                {code: closes[code][:index + 1] for code in closes}, lookback=slow,
+            )
+            winner = max(scores, key=lambda code: (scores[code], code))
+            stamp = stamps[index]
+            if held != winner:
+                if held is not None:
+                    orders.append(_order(held, Side.SELL, stamp, "xsmom", quantity))
+                orders.append(_order(winner, Side.BUY, stamp, "xsmom", quantity))
+                held = winner
+        return tuple(orders)
+    if method != "multi_timeframe":
+        raise ValueError(f"未知趋势动量方法{method}")
+    for code, history in sorted(grouped.items()):
+        active = False
+        series = [bar.close for bar in history]
+        for index in range(slow, len(history)):
+            signal = multi_timeframe_signal(series[:index + 1], fast=fast, slow=slow)
+            bar = history[index]
+            if not active and signal > 0:
+                orders.append(_order(code, Side.BUY, bar.timestamp, "mtf", quantity))
+                active = True
+            elif active and signal <= 0:
+                orders.append(_order(code, Side.SELL, bar.timestamp, "mtf", quantity))
+                active = False
+    return tuple(orders)
+
+
+def volatility_family_orders(
+    bars: Iterable[HistoricalBar], *, method: str = "targeting", quantity: int = 100,
+    target_vol: float = 0.015, lookback: int = 20, implied_vol: Mapping[str, float] | None = None,
+) -> tuple[BacktestOrder, ...]:
+    from .algorithm_library import volatility_target_exposure, volatility_timing_exposure
+    if method == "risk_premium":
+        return volatility_risk_premium_orders(bars, lookback=lookback, implied_vol=implied_vol)
+    grouped = _group(bars)
+    orders: list[BacktestOrder] = []
+    for code, history in sorted(grouped.items()):
+        active = False
+        closes = [bar.close for bar in history]
+        for index in range(lookback, len(history)):
+            window = closes[:index + 1]
+            if method == "forecasting":
+                exposure = 1.0
+            elif method == "timing":
+                exposure = volatility_timing_exposure(window, target_vol=target_vol)
+            elif method == "targeting":
+                exposure = volatility_target_exposure(window, target_vol=target_vol)
+            else:
+                raise ValueError(f"未知波动率方法{method}")
+            bar = history[index]
+            want = exposure >= 0.5
+            if want and not active:
+                orders.append(_order(code, Side.BUY, bar.timestamp, "vol", quantity))
+                active = True
+            elif not want and active:
+                orders.append(_order(code, Side.SELL, bar.timestamp, "vol", quantity))
+                active = False
+    return tuple(orders)
+
+
+def market_microstructure_orders(
+    bars: Iterable[HistoricalBar], *, method: str = "order_flow", **_payload,
+) -> tuple[BacktestOrder, ...]:
+    _group(bars)
+    raise ValueError(
+        f"市场微观结构方法{method}缺少盘口/逐笔/竞价证据合同，禁止用日线收盘价冒充微观结构信号"
+    )
+
+
+def adaptive_reinforcement_orders(
+    bars: Iterable[HistoricalBar], *, method: str = "regime_detection", quantity: int = 100,
+    lookback: int = 10, vol_threshold: float = 0.02,
+) -> tuple[BacktestOrder, ...]:
+    from .algorithm_library import tabular_q_policy
+    if method == "regime_detection":
+        return regime_detection_orders(
+            bars, lookback=lookback, vol_threshold=vol_threshold, quantity=quantity,
+        )
+    if method == "dynamic_allocation":
+        return dynamic_allocation_orders(bars, lookback=max(lookback, 20))
+    if method == "strategy_selection":
+        return regime_detection_orders(
+            bars, lookback=lookback, vol_threshold=vol_threshold, quantity=quantity,
+        )
+    if method != "reinforcement_learning":
+        raise ValueError(f"未知自适应方法{method}")
+    grouped = _group(bars)
+    orders: list[BacktestOrder] = []
+    for code, history in sorted(grouped.items()):
+        closes = [bar.close for bar in history]
+        policy = tabular_q_policy(closes)
+        active = False
+        rets = [closes[i] / closes[i - 1] - 1.0 for i in range(1, len(closes))]
+        for index in range(6, len(history)):
+            state = 1 if sum(rets[index - 6:index - 1]) / 5 > 0 else 0
+            action = policy[(state, 1 if active else 0)]
+            bar = history[index]
+            if not active and action == 1:
+                orders.append(_order(code, Side.BUY, bar.timestamp, "qlearn", quantity))
+                active = True
+            elif active and action == 2:
+                orders.append(_order(code, Side.SELL, bar.timestamp, "qlearn", quantity))
+                active = False
+    return tuple(orders)
+
+
 FAMILY_GENERATORS = {
     "momentum": momentum_orders,
     "trend": trend_orders,
@@ -824,6 +987,11 @@ FAMILY_GENERATORS = {
     "dynamic_allocation": dynamic_allocation_orders,
     "regime_detection": regime_detection_orders,
     "ensemble": ensemble_orders,
+    "machine_learning": machine_learning_orders,
+    "trend_momentum": trend_momentum_orders,
+    "volatility": volatility_family_orders,
+    "market_microstructure": market_microstructure_orders,
+    "adaptive_reinforcement": adaptive_reinforcement_orders,
 }
 
 
