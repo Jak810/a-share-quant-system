@@ -119,6 +119,12 @@ class AutonomousResearchAndPaperAdmissionTests(unittest.TestCase):
             HistoricalBar("000001", bar.timestamp, bar.close * 0.9, bar.close * 0.9, "fixture")
             for bar in bars
         ]
+        short_pair = pair[:10] + [
+            HistoricalBar("000001", bar.timestamp, bar.close * 0.9, bar.close * 0.9, "fixture")
+            for bar in bars[:10]
+        ]
+        with self.assertRaisesRegex(ValueError, "样本不足"):
+            run_family_baseline("statistical_arbitrage", short_pair, FeeSchedule(0, 0, 0, 0))
         self.assertIsInstance(run_family_baseline("statistical_arbitrage", pair, FeeSchedule(0, 0, 0, 0)), float)
         self.assertIn("SHARPE_DETERIORATION", flag_deterioration(
             recent_sharpe=0.2, baseline_sharpe=1.0, recent_drawdown=0.1, max_drawdown=0.2,

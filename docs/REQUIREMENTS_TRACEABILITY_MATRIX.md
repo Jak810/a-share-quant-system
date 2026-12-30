@@ -15,7 +15,7 @@
 | E8 | 退出意图回归集 | `test_exit_intent.py` | 同上 | 本地完成 |
 | R1 | 行情基础设施 | `market_data_platform.py` 复用 ingest/store/quality | `test_institutional_platform.py` | 部分：缺授权行情 |
 | R2 | 研究级回测 | 既有回测器 + `backtest_repro.py` | `test_backtest.py`, `test_institutional_platform.py` | 部分：缺真实成交层 |
-| R3 | 自主研究与策略族 | `autonomous_research.py`, `strategy_families.py` | `test_institutional_platform.py`, `test_requirements_5_10.py` | 本地基线完成 |
+| R3 | 自主研究与策略族 | `autonomous_research.py`, `strategy_families.py`, `research_cycle.py` | `test_strategy_families.py`, `test_institutional_platform.py`, `test_requirements_5_10.py` | 按策略族分别标注，见下表 |
 | R4 | 统一风险 | `unified_risk_runtime.py` | `test_institutional_platform.py` | 本地完成 |
 | R5 | 执行与会计 | `execution_accounting.py` 复用 ledger/intent/broker | `test_requirements_5_10.py`, `test_unified_fill.py` | 本地模拟完成 |
 | R6 | 绩效分析 | `performance.py`, `performance_analytics.py` | `test_performance.py`, `test_requirements_5_10.py` | 本地完成 |
@@ -26,12 +26,19 @@
 
 ## 策略族实现说明
 
-| 策略族 | 实现 | 限制 |
-|---|---|---|
-| statistical_arbitrage | 双证券残差 z-score，只做多滞后一方 | 纸面账本不支持融券做空 |
-| multi_factor | 动量减波动截面排名 | 研究基线，不是完整因子库 |
-| market_neutral | 相对等权宇宙的残差动量，只做多 | 无法做空对冲 |
-| volatility_risk_premium | 持有最低实现波动证券 | 不是期权波动率溢价 |
-| ml_statistical | 滞后收益的滚动线性得分 | 不是深度模型 |
-| portfolio_optimization | 逆波动选择 | 不是完整均值方差求解器 |
-| dynamic_allocation | 等权动量为正才持有一篮子 | 规则配置，不是实盘配置器 |
+状态只使用 **genuine** / **long-only approximation** / **blocked**。未通过定义性行为测试的策略族不得标为完成。研究周期按策略族转换参数并回测；未知或未实现策略族明确失败，禁止静默回退到 SMA(5,20) 或 trend。
+
+| 策略族 | 状态 | 定义性行为 | 测试 | 限制 |
+|---|---|---|---|---|
+| momentum | genuine | 时序动量状态切换 | 既有 `test_signals.py` | 只做多基线 |
+| trend | genuine | SMA 交叉 | 既有 `test_signals.py` | 只做多基线 |
+| mean_reversion | genuine | 滚动 z-score 均值回复 | 既有 `test_signals.py` | 只做多基线 |
+| statistical_arbitrage | long-only approximation | Engle-Granger 协整、残差 z-score 开平仓；完整计划含多空两腿 | `test_strategy_families.py` | 纸面账本不能融券，`require_hedge=True` 失败 |
+| multi_factor | genuine | 动量、反转、低波动截面 z-score 加权合成 | `test_strategy_families.py` | 仅价格衍生因子，不是基本面因子库 |
+| market_neutral | long-only approximation | 对冲权重的市场 beta 接近 0；只做多账面 beta 显著为正 | `test_strategy_families.py` | 不能做空对冲，`require_neutrality=True` 失败 |
+| volatility_risk_premium | blocked | VRP = 隐含波动率 − 实现波动率；缺隐含波动率或无卖波工具时失败 | `test_strategy_families.py` | 禁止用最低实现波动选股冒充 VRP |
+| ml_statistical | genuine | 仅用滞后收益的滚动 ridge 预测，未来价格不影响当前预测 | `test_strategy_families.py` | 线性模型，不是深度网络 |
+| portfolio_optimization | genuine | 最小化方差，权重和为 1 且满足上限，方差不高于等权 | `test_strategy_families.py` | 长约束最小方差，不是完整机构优化器 |
+| dynamic_allocation | genuine | 正动量证券按逆波动分配，动量失败则空仓 | `test_strategy_families.py` | 研究配置，不是实盘配置器 |
+| regime_detection | genuine | 用宇宙波动与收益划分 risk_on / risk_off，而不是 SMA | `test_strategy_families.py` | 规则状态机 |
+| ensemble | genuine | 多成员投票达到门槛才开仓 | `test_strategy_families.py` | 成员仍是本地基线 |

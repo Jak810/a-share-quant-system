@@ -12,30 +12,20 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from .backtest import EventBacktester, FeeSchedule, HistoricalBar
-from .signals import (
-    close_breakout_orders, mean_reversion_orders, sma_crossover_orders,
-    time_series_momentum_orders,
+from .strategy_families import (
+    FAMILY_DEFAULT_PARAMETERS, FAMILY_IMPLEMENTATION_STATUS, canonicalize_family,
+    generate_family_orders,
 )
-from .strategy_families import FAMILY_GENERATORS
 
 
-STRATEGY_FAMILIES = (
-    "momentum", "trend", "mean_reversion", "statistical_arbitrage",
-    "multi_factor", "market_neutral", "volatility_risk_premium",
-    "ml_statistical", "portfolio_optimization", "dynamic_allocation",
-    "regime_detection", "ensemble",
-)
+STRATEGY_FAMILIES = tuple(FAMILY_IMPLEMENTATION_STATUS)
 
 IMPLEMENTED_BASELINES = {
-    "momentum": "time_series_momentum",
-    "trend": "sma_crossover",
-    "mean_reversion": "mean_reversion",
-    "ensemble": "close_breakout",
-    "regime_detection": "sma_crossover",
-    **{name: name for name in FAMILY_GENERATORS},
+    name: name for name, status in FAMILY_IMPLEMENTATION_STATUS.items()
+    if status != "blocked"
 }
 
 
@@ -89,20 +79,14 @@ class FailedExperimentMemory:
             )
 
 
-def run_family_baseline(family: str, bars: Sequence[HistoricalBar], fees: FeeSchedule) -> float:
-    if family not in IMPLEMENTED_BASELINES:
-        raise ValueError("该策略族尚无本地基线实现，不得假装已完成全球方法适配")
-    generators = {
-        "momentum": lambda: time_series_momentum_orders(bars),
-        "trend": lambda: sma_crossover_orders(bars),
-        "regime_detection": lambda: sma_crossover_orders(bars),
-        "mean_reversion": lambda: mean_reversion_orders(bars),
-        "ensemble": lambda: close_breakout_orders(bars),
-    }
-    if family in FAMILY_GENERATORS:
-        orders = FAMILY_GENERATORS[family](bars)
-    else:
-        orders = generators[family]()
+def run_family_baseline(
+    family: str, bars: Sequence[HistoricalBar], fees: FeeSchedule,
+    parameters: Mapping | None = None,
+) -> float:
+    canonical = canonicalize_family(family)
+    if FAMILY_IMPLEMENTATION_STATUS[canonical] == "blocked":
+        generate_family_orders(canonical, bars, parameters)
+    orders = generate_family_orders(canonical, bars, parameters or FAMILY_DEFAULT_PARAMETERS[canonical])
     report = EventBacktester(100000, fees).run(bars, orders)
     return report.net_return
 

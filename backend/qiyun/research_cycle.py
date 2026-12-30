@@ -15,7 +15,7 @@ from typing import Callable, Sequence
 from .backtest import EventBacktester, FeeSchedule, HistoricalBar
 from .paper_admission import PaperAdmissionCriteria, PaperAdmissionRegistry, evaluate_paper_admission
 from .research_governance import RankedCandidate, ResearchAdmissionLedger, ResearchCandidate, rank_candidates
-from .signals import sma_crossover_orders
+from .strategy_families import FAMILY_DEFAULT_PARAMETERS, canonicalize_family, generate_family_orders
 
 
 TRADING_PERMISSION_GRANTED = False
@@ -46,9 +46,9 @@ def convert_discovery_to_strategy(*, discovery_id: str, family: str, source_uri:
                                   license_id: str) -> ConvertedStrategy:
     if license_id not in {"MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"}:
         raise PermissionError("许可不允许把发现结果转换为可实验策略实现")
-    if family not in {"momentum", "mean_reversion", "factor", "trend"}:
-        family = "trend"
-    params = {"fast_window": 5, "slow_window": 20, "family": family}
+    family = canonicalize_family(family)
+    params = dict(FAMILY_DEFAULT_PARAMETERS[family])
+    params["family"] = family
     digest = sha256(json.dumps({
         "discovery_id": discovery_id, "source_uri": source_uri,
         "license_id": license_id, "parameters": params,
@@ -60,10 +60,7 @@ def run_converted_backtest(strategy: ConvertedStrategy, bars: Sequence[Historica
                            fees: FeeSchedule) -> int:
     if strategy.trading_permission:
         raise PermissionError("研究转换结果不得携带交易权限")
-    orders = sma_crossover_orders(
-        bars, fast_window=int(strategy.parameters["fast_window"]),
-        slow_window=int(strategy.parameters["slow_window"]),
-    )
+    orders = generate_family_orders(strategy.family, bars, strategy.parameters)
     report = EventBacktester(100000, fees).run(bars, orders)
     return report.trade_count
 

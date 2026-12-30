@@ -11,7 +11,7 @@ from qiyun.ledger import PaperLedger, Side
 from qiyun.performance_analytics import evaluate_extended_performance, rank_strategies
 from qiyun.runtime_guard import assert_mode_isolation, health_check
 from qiyun.simulated_broker import SimulatedBroker, SimulatedQuote
-from qiyun.strategy_families import FAMILY_GENERATORS
+from qiyun.strategy_families import FAMILY_IMPLEMENTATION_STATUS, generate_family_orders
 from qiyun.strategy_evolution import StrategyEvolutionRegistry
 from qiyun.autonomous_research import run_family_baseline
 
@@ -36,11 +36,15 @@ class StrategyFamilyImplementationTests(unittest.TestCase):
     def test_all_previously_closed_families_run_on_event_backtester(self):
         bars = pair_bars()
         fees = FeeSchedule(0, 0, 0, 0)
-        for family in FAMILY_GENERATORS:
+        for family, status in FAMILY_IMPLEMENTATION_STATUS.items():
             with self.subTest(family=family):
+                if status == "blocked":
+                    with self.assertRaises(ValueError):
+                        run_family_baseline(family, bars, fees)
+                    continue
                 result = run_family_baseline(family, bars, fees)
                 self.assertIsInstance(result, float)
-                orders = FAMILY_GENERATORS[family](bars)
+                orders = generate_family_orders(family, bars)
                 self.assertTrue(all(order.signal_at.tzinfo is not None for order in orders))
 
 

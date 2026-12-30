@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - strategy family algorithm correction
+- 每个策略族使用独立算法、参数和研究周期转换；未知策略族明确失败，禁止静默回退到 SMA(5,20)。
+- 组合优化改为带约束最小方差，不再调用波动率风险溢价生成器。
+- 统计套利改为 Engle-Granger 残差 z-score；市场中性区分 beta 中性对冲权重与只做多近似。
+- 波动率风险溢价在缺少隐含波动率或卖波工具时阻断，不再把低实现波动选股写成完整实现。
+- 新增 `backend/tests/test_strategy_families.py` 验证各算法定义性行为。
+
 ## Unreleased - institutional requirements 5-10
 - 实现此前仅登记的策略族本地基线，并统一走 EventBacktester。
 - 新增执行会计门面、扩展绩效排名、运行模式隔离、策略版本进化与暂停/回滚。

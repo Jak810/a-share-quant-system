@@ -22,7 +22,12 @@
 
 本轮变更：达到 `config/paper_admission.json` 客观标准的策略可自动进入 PAPER。研究实验不再要求逐项人工审批。`grant_live_permission` 始终拒绝；实盘权限、实盘资金和实盘风险预算提升必须人工授权。
 
-已实现本地基线：trend / momentum / mean_reversion / ensemble。statistical arbitrage、multi-factor、market-neutral、volatility、ML、组合优化等族已登记，但没有本地实现时会明确失败，不假装完成。
+研究转换按策略族写入各自参数并调用对应算法，未知策略族明确失败，禁止静默改写成 SMA(5,20)。
+
+策略族状态：
+- genuine：momentum、trend、mean_reversion、multi_factor、ml_statistical、portfolio_optimization、dynamic_allocation、regime_detection、ensemble。
+- long-only approximation：statistical_arbitrage（Engle-Granger 残差 z-score，但不能做空对冲腿）、market_neutral（可计算 beta 中性对冲权重，但不能执行空头）。
+- blocked：volatility_risk_premium。VRP 定义为隐含波动率减实现波动率；缺少隐含波动率或卖波工具时失败，不得用低实现波动选股代替。
 
 ## 4. 统一风险
 

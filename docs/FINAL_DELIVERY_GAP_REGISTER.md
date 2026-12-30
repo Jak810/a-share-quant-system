@@ -1,5 +1,9 @@
 
 
+## 2026-12-30 策略族算法复核修正
+
+独立审查指出部分策略族只是简化代理或别名。现已改为分策略族算法，研究周期不再把未知策略族静默映射到 trend/SMA。统计套利与市场中性因不能融券，只标记为 long-only approximation。波动率风险溢价保持 blocked，不再用最低实现波动选股代替。定义性行为测试见 `backend/tests/test_strategy_families.py`。
+
 ## 2026-12-30 机构级要求 5–10 增量
 
 补齐执行会计门面、扩展绩效、运行隔离、策略族本地实现、自主进化暂停/回滚，以及 `docs/REQUIREMENTS_TRACEABILITY_MATRIX.md` 与 `docs/ACCEPTANCE_REQUIREMENTS_1_10.md`。
