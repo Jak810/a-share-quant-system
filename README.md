@@ -29,8 +29,9 @@ python -m compileall -q backend
 
 ## 研究与回测边界
 
-- 日线 OHLC 回测是简化开盘价执行模型，不等于集合竞价准确回测。
-- 集合竞价合同要求逐订单分配证据；当前尚未完整接入 EventBacktester / PlanBacktester。
+- 日线 OHLC 回测默认是简化开盘价执行模型，不等于集合竞价准确回测。
+- 集合竞价模式要求逐订单分配证据，已接入 EventBacktester / PlanBacktester；缺少证据时 fail-closed，不得用开盘价猜测竞价成交。
+- 退出意图与单笔卖出订单分离：订单失败或撤销不会取消平仓义务，详见 `docs/EXIT_INTENT_STATE_MODEL.md`。
 - 多重检验排名 helper 不等于统计证据来源已完成独立认证；原始 p 值来源仍需进一步闭环。
 - 历史证券属性、幸存者偏差、前视偏差和数据质量门禁必须按具体数据源和时间点提供证据。
 - 策略研究候选不自动获得准入或交易权限；人工审批仍是必要条件。

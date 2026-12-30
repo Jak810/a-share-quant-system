@@ -8,11 +8,23 @@ or live-order integration.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from math import floor, isfinite
+from pathlib import Path
 from typing import Sequence
+import tempfile
 
+from .auction_backtest import (
+    CALL_AUCTION_EVIDENCE,
+    CHINA_TZ,
+    SIMPLIFIED_DAILY_OPEN,
+    AuctionFillEvidence,
+    index_auction_evidence,
+    require_auction_evidence,
+    resolve_auction_fill,
+)
 from .backtest import FeeSchedule
+from .exit_intent import ExitIntentStore, ORDER_BLOCKED, ORDER_FILLED, ORDER_PARTIAL
 from .fees import FeeScheduleBook
 from .ledger import Fill, PaperLedger, Side
 from .models import RiskConfig
@@ -168,6 +180,10 @@ class PlanBacktester:
         start_date: date | None = None,
         end_date: date | None = None,
         corporate_actions: Sequence[PlanCorporateAction] = (),
+        execution_model: str = SIMPLIFIED_DAILY_OPEN,
+        auction_evidence: Sequence[AuctionFillEvidence] | None = None,
+        session_specs: dict | None = None,
+        exit_intent_database: str | Path | None = None,
     ) -> PlanBacktestReport:
         if not bars:
             raise ValueError("历史行情不能为空")
@@ -227,6 +243,20 @@ class PlanBacktester:
             self.fees.validate_dates(bar.timestamp.date() for bar in ordered
                                      if (start_date is None or bar.timestamp.date() >= start_date)
                                      and (end_date is None or bar.timestamp.date() < end_date))
+        if execution_model not in {SIMPLIFIED_DAILY_OPEN, CALL_AUCTION_EVIDENCE}:
+            raise ValueError("execution_model必须为simplified_daily_open或call_auction_evidence")
+        auction_index = index_auction_evidence(auction_evidence)
+        if execution_model == SIMPLIFIED_DAILY_OPEN and auction_index:
+            raise ValueError("简化开盘价模型不得混入集合竞价分配证据")
+        if execution_model == CALL_AUCTION_EVIDENCE and not auction_index:
+            raise ValueError("集合竞价模式必须提供逐订单分配证据，禁止用日线开盘价代替")
+        owns_intent_db = exit_intent_database is None
+        if owns_intent_db:
+            handle = tempfile.NamedTemporaryFile(prefix="qiyun-plan-exit-", suffix=".sqlite", delete=False)
+            handle.close()
+            exit_intent_database = handle.name
+        intent_store = ExitIntentStore(exit_intent_database)
+        self.exit_intent_database = intent_store.database
         ledger = PaperLedger(self.initial_cash)
         trades: list[Fill] = []
         equity: list[tuple[date, float]] = []
@@ -245,23 +275,71 @@ class PlanBacktester:
         def reject(reason: str) -> None:
             rejected[reason] = rejected.get(reason, 0) + 1
 
-        def execute(side: Side, quantity: int, price: float, bar: PlanBar, label: str) -> None:
+        def execute(side: Side, quantity: int, price: float, bar: PlanBar, label: str) -> int:
             nonlocal total_fees, fill_number
             if quantity <= 0:
-                return
+                return 0
+            fill_number += 1
+            fill_id = f"plan-{code}-{bar.timestamp.date().isoformat()}-{label}"
             fee_schedule = (self.fees.for_date(bar.timestamp.date())
                             if isinstance(self.fees, FeeScheduleBook) else self.fees)
-            slip = fee_schedule.slippage_bps / 10000
-            execution_price = price * (1 + slip if side == Side.BUY else 1 - slip)
-            fee = fee_schedule.calculate(side, quantity, execution_price)
-            fill_number += 1
-            fill = Fill(
-                f"plan-{code}-{bar.timestamp.date().isoformat()}-{fill_number}-{label}",
-                code, side, quantity, execution_price, fee, bar.timestamp, bar.source,
-            )
+            fill_quantity = quantity
+            fill_source = bar.source
+            executed_at = bar.timestamp
+            if execution_model == CALL_AUCTION_EVIDENCE:
+                evidence = require_auction_evidence(auction_index, fill_id, bar.timestamp.date())
+                spec = None if session_specs is None else session_specs.get((code, bar.timestamp.date()))
+                signal_at = datetime.combine(
+                    bar.timestamp.date() - timedelta(days=1), time(15, 0), tzinfo=CHINA_TZ,
+                )
+                auction_result = resolve_auction_fill(
+                    order_id=fill_id, code=code, side=side, quantity=quantity,
+                    signal_at=signal_at, session_date=bar.timestamp.date(),
+                    evidence=evidence, spec=spec,
+                )
+                # Plan signals are generated from the prior completed session, so
+                # the auction signal time must be strictly before uncrossing.
+                if auction_result.filled_quantity == 0:
+                    reject(auction_result.reason_code)
+                    return 0
+                fill_quantity = auction_result.filled_quantity
+                execution_price = float(auction_result.fill_price)
+                fill_source = f"auction:{auction_result.execution_phase.value}:{auction_result.execution_source}"
+                executed_at = evidence.observation.uncrossed_at
+            else:
+                slip = fee_schedule.slippage_bps / 10000
+                execution_price = price * (1 + slip if side == Side.BUY else 1 - slip)
+            fee = fee_schedule.calculate(side, fill_quantity, execution_price)
+            fill = Fill(fill_id, code, side, fill_quantity, execution_price, fee, executed_at, fill_source)
+            if side == Side.SELL:
+                intent_store.create_intent(
+                    intent_id=fill_id, account_id="plan-backtest", instrument=code,
+                    strategy_id="plan-backtest", exit_reason=label, quantity=quantity,
+                    created_at=bar.timestamp, source_order_id=fill_id,
+                    order_details={"label": label, "requested_quantity": quantity},
+                )
+                intent_store.submit_order(
+                    intent_id=fill_id, order_id=f"{fill_id}:attempt", quantity=fill_quantity,
+                    submitted_at=executed_at, session_date=bar.timestamp.date(), reason=label,
+                )
             ledger.apply(fill)
             trades.append(fill)
             total_fees += fee
+            if side == Side.SELL:
+                remaining = quantity - fill_quantity
+                intent_store.record_order_outcome(
+                    order_id=f"{fill_id}:attempt",
+                    status=ORDER_FILLED if remaining == 0 else ORDER_PARTIAL,
+                    occurred_at=executed_at,
+                    reason=label if remaining == 0 else f"{label}_partial",
+                    filled_quantity=fill_quantity,
+                )
+                if remaining == 0:
+                    intent_store.confirm_position_closed(
+                        intent_id=fill_id, position_quantity=ledger.quantity(code),
+                        occurred_at=executed_at, require_flat=label in {"stop", "deferred-stop"},
+                    )
+            return fill_quantity
 
         for index, bar in enumerate(ordered):
             day = bar.timestamp.date()
@@ -345,8 +423,12 @@ class PlanBacktester:
                     qty = ledger.sellable_quantity(code, day)
                     if qty:
                         price = bar.open  # stop-market retry fills at the next available open
-                        execute(Side.SELL, qty, price, bar, "deferred-stop")
-                        position = None
+                        filled = execute(Side.SELL, qty, price, bar, "deferred-stop")
+                        if filled and ledger.quantity(code) == 0:
+                            position = None
+                    else:
+                        position.stop_pending = True
+                        reject("stop_exit_blocked")
 
             # Process a limit entry created from the prior completed bar.
             if position is None and pending_plan is not None and pending_candidates:
@@ -444,8 +526,12 @@ class PlanBacktester:
                         qty = ledger.sellable_quantity(code, day)
                         if qty:
                             price = min(bar.open, position.plan.stop)
-                            execute(Side.SELL, qty, price, bar, "stop")
-                            position = None
+                            filled = execute(Side.SELL, qty, price, bar, "stop")
+                            if filled and ledger.quantity(code) == 0:
+                                position = None
+                        else:
+                            position.stop_pending = True
+                            reject("stop_exit_blocked")
                 elif position is not None:
                     for target_index in target_hits:
                         if day <= position.bought_on:
@@ -461,9 +547,12 @@ class PlanBacktester:
                         if qty:
                             target = position.plan.targets[target_index]
                             price = max(bar.open, target)
-                            execute(Side.SELL, qty, price, bar, f"target-{target_index + 1}")
-                            position.remaining_by_target[target_index] -= qty
-                            position.quantity -= qty
+                            filled = execute(Side.SELL, qty, price, bar, f"target-{target_index + 1}")
+                            position.remaining_by_target[target_index] -= filled
+                            position.quantity -= filled
+                        else:
+                            position.reached_targets.add(target_index)
+                            reject("target_exit_blocked")
                     # Retry a target deferred by T+1/market constraints only
                     # when the next session still trades at or above that level.
                     if position is not None:
@@ -472,10 +561,10 @@ class PlanBacktester:
                             target = position.plan.targets[target_index]
                             if (qty and day > position.bought_on and not bar.suspended
                                     and not bar.limit_down and bar.high >= target):
-                                execute(Side.SELL, qty, max(bar.open, target), bar,
+                                filled = execute(Side.SELL, qty, max(bar.open, target), bar,
                                         f"deferred-target-{target_index + 1}")
-                                position.remaining_by_target[target_index] -= qty
-                                position.quantity -= qty
+                                position.remaining_by_target[target_index] -= filled
+                                position.quantity -= filled
                         if all(qty == 0 for qty in position.remaining_by_target):
                             position = None
 
@@ -522,6 +611,10 @@ class PlanBacktester:
         final_asset = ledger.snapshot({code: marks[code]}).total_asset if held else ledger.cash
         outstanding_dividends = sum(amount for _, amount in dividend_receivables)
         final_asset += outstanding_dividends
+        if owns_intent_db:
+            Path(intent_store.database).unlink(missing_ok=True)
+            Path(str(intent_store.database) + "-wal").unlink(missing_ok=True)
+            Path(str(intent_store.database) + "-shm").unlink(missing_ok=True)
         return PlanBacktestReport(
             self.initial_cash, final_asset, final_asset / self.initial_cash - 1,
             max_dd, total_fees, tuple(trades), tuple(equity),
