@@ -237,7 +237,10 @@ class UnifiedFillCoordinator:
         """Atomically post a verified PAPER cash event and consume durable approval nonces."""
         if not isinstance(event, AccountingEventEnvelope):
             raise TypeError("event必须为AccountingEventEnvelope")
-        if event.event_type not in {"CASH_DEPOSIT", "CASH_WITHDRAWAL", "CASH_DIVIDEND"}:
+        if event.event_type not in {
+            "CASH_DEPOSIT", "CASH_WITHDRAWAL", "CASH_DIVIDEND",
+            "SPLIT", "REVERSE_SPLIT", "BONUS_SHARES",
+        }:
             raise PermissionError("该公司行动类型尚无完整FIFO原子过账实现")
         if event.currency != "CNY":
             raise ValueError("A股PAPER账务事件当前仅接受CNY")
@@ -296,6 +299,27 @@ class UnifiedFillCoordinator:
                                   (event.account_id,event.instrument)).fetchone()[0]
                 if held != event.terms["eligible_quantity"]:
                     raise ValueError("分红合资格数量与账本当前持仓不一致")
+            if event.event_type in {"SPLIT", "REVERSE_SPLIT", "BONUS_SHARES"}:
+                numerator = int(event.terms["numerator"])
+                denominator = int(event.terms["denominator"])
+                lots = db.execute(
+                    "SELECT lot_id,quantity,unit_cost FROM accounting_lots WHERE account_id=? AND instrument=?",
+                    (event.account_id, event.instrument),
+                ).fetchall()
+                if not lots:
+                    raise ValueError("股份公司行动缺少可调整持仓批次")
+                for lot in lots:
+                    scaled = lot["quantity"] * numerator
+                    if scaled % denominator:
+                        raise ValueError("公司行动产生碎股，缺少经验证的现金结算规则")
+                    new_quantity = scaled // denominator
+                    if new_quantity <= 0:
+                        raise ValueError("公司行动后的持仓数量无效")
+                    new_cost = (Decimal(lot["unit_cost"]) * Decimal(denominator) / Decimal(numerator))
+                    db.execute(
+                        "UPDATE accounting_lots SET quantity=?, unit_cost=? WHERE lot_id=?",
+                        (new_quantity, str(new_cost), lot["lot_id"]),
+                    )
             cash_after = cash_before + event.cash_delta
             if not cash_after.is_finite() or cash_after < 0:
                 raise ValueError("账务事件将导致可用现金为负，拒绝入账")
@@ -615,6 +639,24 @@ class UnifiedFillCoordinator:
                                     raise ValueError("negative reconstructed position")
                             else:
                                 raise ValueError("invalid order side")
+                        share_events = db.execute(
+                            "SELECT payload FROM accounting_events WHERE account_id=? "
+                            "AND event_type='PAPER_ACCOUNTING_EVENT_POSTED' ORDER BY event_id",
+                            (account_id,),
+                        ).fetchall()
+                        for share_event_row in share_events:
+                            payload = json.loads(share_event_row["payload"])
+                            if payload.get("event_type") not in {"SPLIT", "REVERSE_SPLIT", "BONUS_SHARES"}:
+                                continue
+                            symbol = payload.get("instrument")
+                            terms = payload.get("terms") or {}
+                            numerator = int(terms["numerator"])
+                            denominator = int(terms["denominator"])
+                            current = expected_positions.get(symbol, 0)
+                            scaled = current * numerator
+                            if scaled % denominator:
+                                raise ValueError("share action reconstruction produced fractional shares")
+                            expected_positions[symbol] = scaled // denominator
                         expected_positions = {symbol: qty for symbol, qty in expected_positions.items() if qty}
                         cash_event_rows = db.execute(
                             "SELECT payload FROM accounting_events WHERE account_id=? "
@@ -656,11 +698,31 @@ class UnifiedFillCoordinator:
                                 expected_bought_on = datetime.fromisoformat(
                                     source_payload["executed_at"]
                                 ).date().isoformat()
+                                share_events = db.execute(
+                                    "SELECT payload FROM accounting_events WHERE account_id=? "
+                                    "AND event_type='PAPER_ACCOUNTING_EVENT_POSTED' ORDER BY event_id",
+                                    (account_id,),
+                                ).fetchall()
+                                adjusted_quantity = source_quantity
+                                adjusted_cost = expected_unit_cost
+                                for share_event_row in share_events:
+                                    payload = json.loads(share_event_row["payload"])
+                                    if (payload.get("event_type") not in {"SPLIT", "REVERSE_SPLIT", "BONUS_SHARES"}
+                                            or payload.get("instrument") != lot_row["instrument"]):
+                                        continue
+                                    terms = payload.get("terms") or {}
+                                    numerator = int(terms["numerator"])
+                                    denominator = int(terms["denominator"])
+                                    scaled = adjusted_quantity * numerator
+                                    if scaled % denominator:
+                                        raise ValueError("lot share-action replay produced fractional shares")
+                                    adjusted_quantity = scaled // denominator
+                                    adjusted_cost = adjusted_cost * Decimal(denominator) / Decimal(numerator)
                                 if (lot_row["lot_id"] != expected_lot_id
                                         or lot_row["instrument"] != source_order["instrument"]
                                         or lot_row["bought_on"] != expected_bought_on
-                                        or Decimal(lot_row["unit_cost"]) != expected_unit_cost
-                                        or lot_row["quantity"] > source_quantity):
+                                        or Decimal(lot_row["unit_cost"]) != adjusted_cost
+                                        or lot_row["quantity"] > adjusted_quantity):
                                     differences.append(
                                         f"FIFO批次成本/身份与不可变买入回执不一致:{lot_row['lot_id']}"
                                     )
