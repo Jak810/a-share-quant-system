@@ -9,7 +9,9 @@ from typing import Mapping, Sequence
 
 from .breadth import MarketBreadth, SectorStrength, calculate_market_breadth, rank_sector_strength
 from .data_ingest import DataBatch
-from .universe import ScanConfig, SecurityMasterRecord, UniverseCandidate, scan_universe
+from .universe import (
+    ScanConfig, SecurityAttributePeriod, SecurityMasterRecord, UniverseCandidate, scan_universe,
+)
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,9 @@ class OpportunityScanReport:
 def scan_opportunities(batch: DataBatch,
                        security_master: Sequence[SecurityMasterRecord],
                        market_snapshot: Sequence[Mapping],
-                       config: OpportunityScanConfig = OpportunityScanConfig()) -> OpportunityScanReport:
+                       config: OpportunityScanConfig = OpportunityScanConfig(),
+                       historical_attributes: Sequence[SecurityAttributePeriod] | None = None,
+                       require_point_in_time_attributes: bool = False) -> OpportunityScanReport:
     """Combine screened names, market breadth and sector strength transparently.
 
     ``market_snapshot`` must contain one row per security for the same session,
@@ -98,7 +102,11 @@ def scan_opportunities(batch: DataBatch,
         market_average_change_pct=breadth.median_change_pct or 0.0,
         min_constituents=config.min_sector_constituents)
     sector_by_name = {x.sector: x for x in sectors}
-    universe = scan_universe(batch, security_master, config.universe)
+    universe = scan_universe(
+        batch, security_master, config.universe,
+        historical_attributes=historical_attributes,
+        require_point_in_time_attributes=require_point_in_time_attributes,
+    )
     ranked = []
     for item in universe.candidates:
         sector = sector_by_name.get(item.industry)

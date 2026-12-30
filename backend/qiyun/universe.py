@@ -72,6 +72,9 @@ class SecurityAttributePeriod:
         if re.fullmatch(r"[0-9a-f]{64}", self.source_sha256) is None:
             raise ValueError("历史属性来源必须绑定SHA-256摘要")
 
+KNOWN_BOARDS = frozenset({"MAIN", "STAR", "CHINEXT", "BSE", "ETF"})
+
+
 @dataclass(frozen=True)
 class ScanConfig:
     lookback_sessions: int = 20
@@ -80,6 +83,9 @@ class ScanConfig:
     max_daily_volatility: float = 0.12
     include_etf: bool = False
     exclude_st: bool = True
+    min_listing_calendar_days: int = 0
+    allowed_boards: tuple[str, ...] | None = None
+    require_board_rules: bool = False
     def __post_init__(self):
         if self.lookback_sessions < 2 or self.min_history_sessions < self.lookback_sessions+1:
             raise ValueError("历史窗口至少需要lookback_sessions+1个交易日")
@@ -87,6 +93,15 @@ class ScanConfig:
             raise ValueError("最低日均成交额必须是有限非负数")
         if not isfinite(self.max_daily_volatility) or self.max_daily_volatility <= 0:
             raise ValueError("最大日波动率必须是有限正数")
+        if isinstance(self.min_listing_calendar_days, bool) or not isinstance(self.min_listing_calendar_days, int) or self.min_listing_calendar_days < 0:
+            raise ValueError("最短上市日历天数必须为非负整数")
+        if type(self.require_board_rules) is not bool:
+            raise ValueError("require_board_rules必须为bool")
+        if self.allowed_boards is not None:
+            if (not isinstance(self.allowed_boards, tuple) or not self.allowed_boards
+                    or any(board not in KNOWN_BOARDS for board in self.allowed_boards)
+                    or len(set(self.allowed_boards)) != len(self.allowed_boards)):
+                raise ValueError("允许板块必须为已知且不重复的板块元组")
 
 @dataclass(frozen=True)
 class UniverseCandidate:
@@ -133,7 +148,7 @@ def scan_universe(batch: DataBatch, security_master: Sequence[SecurityMasterReco
     grouped: dict[str,list[OHLCVBar]]={}
     for bar in batch.bars:
         if bar.timestamp <= cutoff: grouped.setdefault(bar.code,[]).append(bar)
-    reasons=("missing_master","inactive_or_not_listed","historical_attributes_missing","st","etf","suspended","insufficient_history","low_liquidity","high_volatility")
+    reasons=("missing_master","inactive_or_not_listed","historical_attributes_missing","st","etf","suspended","listing_age","board","board_rules","insufficient_history","low_liquidity","high_volatility")
     excluded={k:0 for k in reasons}; candidates=[]
     for code,rows in sorted(grouped.items()):
         rec=master.get(code)
@@ -175,6 +190,27 @@ def scan_universe(batch: DataBatch, security_master: Sequence[SecurityMasterReco
         if config.exclude_st and is_st: excluded["st"]+=1; continue
         if is_etf and not config.include_etf: excluded["etf"]+=1; continue
         if last.suspended or last.volume<=0 or last.amount<=0: excluded["suspended"]+=1; continue
+        if config.min_listing_calendar_days and (day - rec.listed_on).days < config.min_listing_calendar_days:
+            excluded["listing_age"] += 1
+            continue
+        board = attributes.board if matching_attributes else rec.board
+        if config.allowed_boards is not None and board not in config.allowed_boards:
+            excluded["board"] += 1
+            continue
+        if config.require_board_rules:
+            from .market_rules import resolve_instrument_rule
+            try:
+                if is_etf:
+                    if board not in KNOWN_BOARDS:
+                        raise ValueError("ETF板块未知")
+                else:
+                    resolve_instrument_rule(
+                        code=code, board=board, is_etf=False, is_st=is_st,
+                        as_of=day, source="universe_scan",
+                    )
+            except ValueError:
+                excluded["board_rules"] += 1
+                continue
         if len(rows)<config.min_history_sessions: excluded["insufficient_history"]+=1; continue
         window=rows[-(config.lookback_sessions+1):]
         rets=[window[i].close/window[i-1].close-1 for i in range(1,len(window))]
