@@ -59,6 +59,7 @@ beforeEach(async () => {
   context = await browser.newContext({serviceWorkers: "block"});
   page = await context.newPage();
   page.on("pageerror", err => pageErrors.push(err.message));
+  await throttleCpu();
 });
 
 afterEach(async () => {
@@ -74,6 +75,25 @@ afterEach(async () => {
 
 const WORKER_URL = "https://mock-qiyun.workers.dev";
 const MOCK_TOKEN = "a".repeat(64);
+function stressEnabled() {
+  return process.env.QIYUN_STRESS === "1";
+}
+
+async function stressPause() {
+  if (!stressEnabled()) return;
+  const delay = Math.floor(Math.random() * 450);
+  if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+}
+
+async function throttleCpu() {
+  if (!stressEnabled()) return;
+  const client = await context.newCDPSession(page);
+  await client.send("Emulation.setCPUThrottlingRate", {rate: 4});
+}
+
+async function waitForPanels(predicate) {
+  await page.waitForFunction(predicate);
+}
 
 async function mockWorker(handlers) {
   const seen = [];
@@ -81,6 +101,7 @@ async function mockWorker(handlers) {
     const req = route.request();
     const url = new URL(req.url());
     seen.push(req.method() + " " + url.pathname);
+    await stressPause();
     const handler = handlers[url.pathname];
     if (!handler) {
       await route.fulfill({status: 404, contentType: "application/json", body: JSON.stringify({error: "not_found"})});
@@ -98,6 +119,7 @@ async function mockWorker(handlers) {
 
 test("F4: mobile approvals form and submission handler are disabled and absent in UI", async () => {
   await page.goto(origin + "/");
+  await page.locator("#approvals-disabled").waitFor({state: "visible"});
   assert.equal(await page.locator("#approve").count(), 0);
   assert.equal(await page.locator("#approval-digest").count(), 0);
   assert.equal(await page.locator("#approver-id").count(), 0);
@@ -119,7 +141,7 @@ test("F2: login succeeds and stays logged in when new control panel endpoints re
   await page.click("#login");
 
   await page.locator("#logout").waitFor({state: "visible"});
-  await page.waitForFunction(() => ["positions", "orders", "alerts", "reports"].every(
+  await waitForPanels(() => ["positions", "orders", "alerts", "reports", "research", "market", "strategies", "signals", "risk", "cash", "fills", "notifications"].every(
     (id) => document.getElementById(id).innerText.includes("面板暂不可用")
   ));
   const statusText = await page.locator("#connect-status").innerText();
@@ -135,6 +157,9 @@ test("F2: login succeeds and stays logged in when new control panel endpoints re
   // Logout clears session and resets panels
   await page.click("#logout");
   await page.locator("#logout").waitFor({state: "hidden"});
+  await waitForPanels(() => document.getElementById("positions").innerText.includes("尚未读取持仓")
+    && document.getElementById("orders").innerText.includes("尚未读取订单")
+    && document.getElementById("market").innerText.includes("尚未读取"));
   assert.ok((await page.locator("#positions").innerText()).includes("尚未读取持仓"));
 });
 
@@ -153,10 +178,13 @@ test("F2: partial panel failure isolates only the failing panel while healthy pa
   await page.click("#login");
 
   await page.locator("#logout").waitFor({state: "visible"});
-  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("600519")
+  await waitForPanels(() => document.getElementById("positions").innerText.includes("600519")
     && document.getElementById("alerts").innerText.includes("Risk check OK")
     && document.getElementById("orders").innerText.includes("orders_unavailable")
-    && document.getElementById("reports").innerText.includes("reports_maintenance"));
+    && document.getElementById("reports").innerText.includes("reports_maintenance")
+    && ["research", "market", "strategies", "signals", "risk", "cash", "fills", "notifications"].every(
+      (id) => document.getElementById(id).innerText.includes("面板暂不可用")
+    ));
   assert.ok((await page.locator("#positions").innerText()).includes("600519"));
   assert.ok((await page.locator("#alerts").innerText()).includes("Risk check OK"));
   assert.ok((await page.locator("#orders").innerText()).includes("orders_unavailable"));
@@ -183,10 +211,13 @@ test("F5: malicious XSS payloads in all panel fields and errors are rendered as 
   await page.fill("#api-password", "valid-test-password-123");
   await page.click("#login");
 
-  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("<img")
+  await waitForPanels(() => document.getElementById("positions").innerText.includes("<img")
     && document.getElementById("orders").innerText.includes("<script>")
     && document.getElementById("alerts").innerText.includes("<svg")
-    && document.getElementById("reports").innerText.includes("<a href="));
+    && document.getElementById("reports").innerText.includes("<a href=")
+    && ["research", "market", "strategies", "signals", "risk", "cash", "fills", "notifications"].every(
+      (id) => document.getElementById(id).innerText.includes("面板暂不可用")
+    ));
   const result = await page.evaluate(() => ({
     xss: window.__xss,
     injectedNodes: document.querySelectorAll("#positions img, #orders script, #alerts svg, #reports a, #positions svg, #orders img").length,
@@ -247,8 +278,16 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
       && text("risk").includes("25%")
       && text("cash").includes("98995")
       && text("fills").includes("600000")
+      && text("strategies").includes("machine_learning")
+      && text("strategies").includes("volatility")
+      && text("strategies").includes("portfolio_optimization")
+      && text("strategies").includes("adaptive_reinforcement")
       && text("research").includes("walk-forward")
-      && text("notifications").includes("seq 2");
+      && text("notifications").includes("seq 2")
+      && text("positions").includes("600000")
+      && text("orders").includes("FILLED")
+      && text("reports").includes("SIMULATED/PAPER report")
+      && text("alerts").includes("当前没有告警");
   });
   const text = await page.locator("main").innerText();
   for (const needle of ["600000", "multi_factor", "statistical_arbitrage", "market_microstructure", "trend_momentum", "10%", "25%", "98995", "SIMULATED/PAPER", "seq 2", "walk-forward"]) {
@@ -261,6 +300,9 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
 
 test("unconnected dashboard stays labelled and does not invent account values", async () => {
   await page.goto(origin + "/");
+  await waitForPanels(() => document.getElementById("market").innerText.includes("SIMULATED 行情尚未读取")
+    && document.getElementById("positions").innerText.includes("尚未读取持仓")
+    && document.getElementById("connect-status").innerText.includes("未连接"));
   const text = await page.locator("main").innerText();
   assert.ok(text.includes("SIMULATED 行情尚未读取"));
   assert.ok(text.includes("尚未读取持仓"));

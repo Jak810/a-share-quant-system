@@ -125,8 +125,12 @@ node scripts/record_phase1_demo.mjs
 - `/opt/cursor/artifacts/phase1-mobile-demo.mp4`
 - `/opt/cursor/artifacts/phase1-mobile-demo.webm`
 - 哈希：`release/phase1-demo.sha256`
+- MP4 SHA-256：`57b9af6d8403d9e1c8ac944970ec52be9bafd58b4688b445c0d6de823e3facf7`
+- WebM SHA-256：`9faa8dc95fbf8674f943bce69ac987f0c4b2a31894944dcfd4e90b0ef8dfe7cb`
 - 视口 393×852，时长约 71 秒。录像在 Chromium 中完成，不是真实 iPhone Safari。
-- 手机看板测试会等到行情、策略、风险用量和上限、现金、成交、研究、通知都渲染完成后再断言，避免面板并行加载造成的竞态。
+- 竞态修复一：看板测试曾在行情面板出现后立刻断言，风险用量 `10%` 尚未渲染。现在等到各看板面板都渲染完成后再断言，断言内容不变。
+- 竞态修复二：旧后台 404 测试曾在退出按钮出现后立刻读取持仓，面板仍显示“尚未读取持仓”。现在等到每个面板都显示错误或数据后再断言，断言仍要求“面板暂不可用”。
+- 压力复跑日志：`release/logs/mobile-stress.txt`。
 
 ## iPhone 安装
 

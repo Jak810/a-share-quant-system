@@ -36,6 +36,16 @@ const TYPES = {
 };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+function stressEnabled() {
+  return process.env.QIYUN_STRESS === "1";
+}
+
+async function stressPause() {
+  if (!stressEnabled()) return;
+  const delay = Math.floor(Math.random() * 450);
+  if (delay) await sleep(delay);
+}
+
 function readDir(dir) {
   const files = {};
   for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
@@ -118,6 +128,7 @@ beforeEach(async () => {
   server = http.createServer((req, res) => {
     if (down) { req.socket.destroy(); return; }
     const url = new URL(req.url, "http://localhost");
+    const respond = () => {
     requests.push(req.method + " " + url.pathname + url.search);
     if (stalled) return;
     if (url.pathname.startsWith(BASE + "api/")) {
@@ -138,12 +149,22 @@ beforeEach(async () => {
       res.end(data);
     };
     send();
+    };
+    if (stressEnabled() && !stalled) {
+      stressPause().then(respond, respond);
+      return;
+    }
+    respond();
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   origin = "http://127.0.0.1:" + server.address().port;
   context = await browser.newContext({serviceWorkers: "allow"});
   page = await context.newPage();
   page.on("pageerror", error => { pageErrors.push(error.message); });
+  if (stressEnabled()) {
+    const client = await context.newCDPSession(page);
+    await client.send("Emulation.setCPUThrottlingRate", {rate: 4});
+  }
 });
 let pageErrors = [];
 afterEach(async () => {
@@ -328,7 +349,7 @@ test("update detection: an open page prompts for content and worker updates with
   assert.equal(await page.inputValue("#api-url"), "https://example.workers.dev");
   await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
   await until(async () => (await version()) === "mobile-pr34-v3", "prompt reload");
-  await sleep(500);
+  await until(async () => !(await page.locator("#update-notice").isVisible()), "update notice hidden after reload");
   assert.equal(await page.locator("#update-notice").isVisible(), false);
 
   const third = changedRelease("mobile-pr34-v4");
@@ -505,6 +526,7 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await page.locator("#update-notice").waitFor({state: "visible"});
       await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
+      await until(async () => (await version()) === CURRENT_BUILD, "rollback user receives later release");
       assert.equal(await version(), CURRENT_BUILD);
     } finally {
       await middleContext.close();
@@ -522,7 +544,17 @@ test("privacy: API, authenticated, and unknown requests are never cached", async
   await fetchText("./api/login", {method: "POST", body: "test"});
   await fetchText("./index.html?private=1", {headers: {Authorization: "Bearer test"}});
   await fetchText("./unknown.json");
-  await page.waitForTimeout(300);
+  await until(async () => {
+    const names = await page.evaluate(async () => {
+      const paths = [];
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) paths.push(new URL(request.url).pathname);
+      }
+      return paths.sort();
+    });
+    return JSON.stringify(names) === JSON.stringify([BASE + "icon.svg", BASE + "index.html", BASE + "manifest.webmanifest"].sort());
+  }, "only public shell assets cached");
   const all = await page.evaluate(async () => {
     const rows = [];
     for (const name of await caches.keys()) {
@@ -546,11 +578,18 @@ test("offline without a saved shell: returns 503 instead of private or unrelated
     const cache = await caches.open("qiyun-mobile-v2");
     await cache.delete(new URL("./index.html", location.href).href);
   });
-  await sleep(300);
+  await until(async () => page.evaluate(async () => {
+    const cache = await caches.open("qiyun-mobile-v2");
+    return !(await cache.match(new URL("./index.html", location.href).href));
+  }), "saved shell removed");
   await page.evaluate(async () => {
     const cache = await caches.open("qiyun-mobile-v2");
     await cache.delete(new URL("./index.html", location.href).href);
   });
+  await until(async () => page.evaluate(async () => {
+    const cache = await caches.open("qiyun-mobile-v2");
+    return !(await cache.match(new URL("./index.html", location.href).href));
+  }), "saved shell still absent");
   await context.setOffline(true);
   const response = await page.goto(origin + BASE);
   assert.equal(response.status(), 503);
