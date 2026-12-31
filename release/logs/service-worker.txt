@@ -1,14 +1,14 @@
 # Browser: chromium 159.0.8154.112 (not iPhone Safari)
-✔ first install: precaches only the public shell and shows the build without login (334.128779ms)
-✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2746.062643ms)
-✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (319.307892ms)
-✔ update detection: an open page prompts for content and worker updates without losing its state (1814.498603ms)
-✔ offline: serves the last online shell and assets, then recovers online (269.39968ms)
-✔ connection failure: cached shell and assets stay marked offline after navigation (272.098039ms)
-✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4162.167751ms)
-✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1813.462335ms)
-✔ privacy: API, authenticated, and unknown requests are never cached (466.781419ms)
-✔ offline without a saved shell: returns 503 instead of private or unrelated content (447.195923ms)
+✔ first install: precaches only the public shell and shows the build without login (361.785088ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2756.864032ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (339.436219ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1844.834296ms)
+✔ offline: serves the last online shell and assets, then recovers online (269.411092ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (278.182169ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4156.118417ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1749.247762ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (465.631864ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (441.853331ms)
 ℹ tests 10
 ℹ suites 0
 ℹ pass 10
@@ -16,4 +16,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 12964.707162
+ℹ duration_ms 12981.392208

@@ -125,7 +125,8 @@ node scripts/record_phase1_demo.mjs
 - `/opt/cursor/artifacts/phase1-mobile-demo.mp4`
 - `/opt/cursor/artifacts/phase1-mobile-demo.webm`
 - 哈希：`release/phase1-demo.sha256`
-- 视口 393×852。录像在 Chromium 中完成，不是真实 iPhone Safari。
+- 视口 393×852，时长约 71 秒。录像在 Chromium 中完成，不是真实 iPhone Safari。
+- 手机看板测试会等到行情、策略、风险用量和上限、现金、成交、研究、通知都渲染完成后再断言，避免面板并行加载造成的竞态。
 
 ## iPhone 安装
 

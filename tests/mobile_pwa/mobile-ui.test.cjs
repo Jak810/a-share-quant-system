@@ -226,11 +226,27 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
   await page.fill("#api-url", WORKER_URL);
   await page.fill("#api-password", "valid-test-password-123");
   await page.click("#login");
-  await page.waitForFunction(() => document.getElementById("market").innerText.includes("600000"));
+  await page.waitForFunction(() => {
+    const text = (id) => document.getElementById(id).innerText;
+    return text("market").includes("600000")
+      && text("strategies").includes("multi_factor")
+      && text("strategies").includes("statistical_arbitrage")
+      && text("strategies").includes("market_microstructure")
+      && text("strategies").includes("trend_momentum")
+      && text("signals").includes("trend_momentum")
+      && text("risk").includes("10%")
+      && text("risk").includes("25%")
+      && text("cash").includes("98995")
+      && text("fills").includes("600000")
+      && text("research").includes("walk-forward")
+      && text("notifications").includes("seq 2");
+  });
   const text = await page.locator("main").innerText();
   for (const needle of ["600000", "multi_factor", "statistical_arbitrage", "market_microstructure", "trend_momentum", "10%", "25%", "98995", "SIMULATED/PAPER", "seq 2", "walk-forward"]) {
     assert.ok(text.includes(needle), "dashboard missing " + needle);
   }
+  assert.ok((await page.locator("#risk").innerText()).includes("10%"), "risk panel missing usage 10%");
+  assert.ok((await page.locator("#risk").innerText()).includes("25%"), "risk panel missing limit 25%");
   assert.equal(await page.locator("#approve").count(), 0);
 });
 
