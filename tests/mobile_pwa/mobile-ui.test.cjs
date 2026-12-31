@@ -119,6 +119,9 @@ test("F2: login succeeds and stays logged in when new control panel endpoints re
   await page.click("#login");
 
   await page.locator("#logout").waitFor({state: "visible"});
+  await page.waitForFunction(() => ["positions", "orders", "alerts", "reports"].every(
+    (id) => document.getElementById(id).innerText.includes("面板暂不可用")
+  ));
   const statusText = await page.locator("#connect-status").innerText();
   assert.ok(statusText.includes("已连接 PAPER 只读后台"), "login status must remain connected: " + statusText);
   assert.equal(seen.includes("POST /api/logout"), false, "failed panels must not log the user out");
@@ -150,7 +153,10 @@ test("F2: partial panel failure isolates only the failing panel while healthy pa
   await page.click("#login");
 
   await page.locator("#logout").waitFor({state: "visible"});
-  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("600519"));
+  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("600519")
+    && document.getElementById("alerts").innerText.includes("Risk check OK")
+    && document.getElementById("orders").innerText.includes("orders_unavailable")
+    && document.getElementById("reports").innerText.includes("reports_maintenance"));
   assert.ok((await page.locator("#positions").innerText()).includes("600519"));
   assert.ok((await page.locator("#alerts").innerText()).includes("Risk check OK"));
   assert.ok((await page.locator("#orders").innerText()).includes("orders_unavailable"));
@@ -177,7 +183,10 @@ test("F5: malicious XSS payloads in all panel fields and errors are rendered as 
   await page.fill("#api-password", "valid-test-password-123");
   await page.click("#login");
 
-  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("<img"));
+  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("<img")
+    && document.getElementById("orders").innerText.includes("<script>")
+    && document.getElementById("alerts").innerText.includes("<svg")
+    && document.getElementById("reports").innerText.includes("<a href="));
   const result = await page.evaluate(() => ({
     xss: window.__xss,
     injectedNodes: document.querySelectorAll("#positions img, #orders script, #alerts svg, #reports a, #positions svg, #orders img").length,
