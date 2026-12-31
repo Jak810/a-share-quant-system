@@ -198,8 +198,25 @@ QIYUN_DEMO_PORT=8788 python3 scripts/phase1_paper_server.py
 - Service Worker 11/11，0 skipped，`release/logs/service-worker.txt`
 - PAPER 引擎 UI 1/1，`release/logs/paper-engine-ui.txt`
 
-GitHub Actions 运行链接以最终提交为准，写在交付说明中。
+## GitHub Actions（提交 `69b0559`）
+
+`61bfa98` 上 Mobile PWA cache tests 与演示录像失败：离线壳测试与自动更新检查存在竞态，演示工作流未安装 numpy。`69b0559` 修复后全部完成：
+
+| 工作流 | 结论 | 链接 |
+|---|---|---|
+| Qiyun full acceptance | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447466 |
+| Qiyun static code audit | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447456 |
+| Cloudflare mobile backend validation | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447487 |
+| Mobile PWA cache tests | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447482 |
+| Deploy free mobile PWA | success，deploy 作业 skipped | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447436 |
+| Phase 1 PAPER demo video | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447462 |
+
+CI 录像 artifact：https://github.com/Jak810/a-share-quant-system/actions/runs/52978447462/artifacts/18335980441
+
+下载后的 MP4 SHA-256 与 CI 日志一致：`9ccf524eef4ddf2cc86893c537046fdefa87e244d4e55c1acafba5b5d4d0372a`。WebM：`a0ceb8e61e08b66699cc3bcdce63c60ba085c8bc2b4ab1049a43c5da1365fb50`。时长 60 秒。该哈希与本地录像哈希不同，因为 CI 重新录制了一次实时 PAPER 引擎画面。
+
+本报告提交会再次触发 CI。最终提交号与该提交上的 artifact 哈希以交付说明为准。
 
 ## 提交
 
-最终提交号在推送后写入交付说明。本文件不在事后改写该提交。
+`69b0559` 是功能与 CI 修复提交。随后的报告提交号在推送后写入交付说明。
