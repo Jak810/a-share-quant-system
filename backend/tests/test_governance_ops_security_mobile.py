@@ -127,3 +127,8 @@ class GovernanceOpsSecurityMobileTests(unittest.TestCase):
         for route in ("/api/positions", "/api/orders", "/api/alerts", "/api/reports", "/api/approvals"):
             self.assertIn(route, worker)
         self.assertIn("live_permission: false", worker)
+        self.assertIn("mobile_approvals_disabled", worker)
+        self.assertIn("approvals_enabled: false", worker)
+        self.assertNotIn("dual_approval_complete", worker)
+        self.assertNotIn("innerHTML", html)
+        self.assertNotIn('id="approve"', html)

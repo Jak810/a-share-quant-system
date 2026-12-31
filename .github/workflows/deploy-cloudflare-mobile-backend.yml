@@ -73,3 +73,26 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4.177.0 deploy --config wrangler.toml
+
+      - name: Unauthenticated post-deploy health and origin checks
+        if: ${{ vars.QIYUN_MOBILE_API_URL != '' }}
+        env:
+          WORKER_URL: ${{ vars.QIYUN_MOBILE_API_URL }}
+        run: |
+          set -euo pipefail
+          WORKER_URL="${WORKER_URL%/}"
+          HEALTH="$(curl -fsS "$WORKER_URL/health")"
+          HEALTH="$HEALTH" python3 - <<'PY'
+          import json, os
+          d = json.loads(os.environ["HEALTH"])
+          assert d.get("ok") is True and d.get("mode") == "paper-read-only", d
+          assert d.get("live_permission") is False and d.get("approvals_enabled") is False, d
+          assert {"/api/positions", "/api/orders", "/api/alerts", "/api/reports"} <= set(d.get("endpoints", [])), d
+          print("Post-deploy /health verified:", d)
+          PY
+          for p in /api/positions /api/orders /api/alerts /api/reports /api/approvals; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://jak810.github.io' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
+            test "$code" = "401" || { echo "Expected 401 on $p without token, got $code"; exit 1; }
+            fcode="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://foreign.invalid' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
+            test "$fcode" = "403" || { echo "Expected 403 on $p with foreign Origin, got $fcode"; exit 1; }
+          done

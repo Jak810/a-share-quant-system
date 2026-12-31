@@ -24,6 +24,7 @@
 <body>
 <main>
   <header class="top"><div><div class="brand">启运量化</div><div class="sub">A 股智能研究与模拟交易 · 手机管理端</div></div><span class="pill">免费 PWA · PAPER</span></header>
+  <div class="note" id="build-status"><span>前端版本 / Frontend build: </span><span id="build-version" data-build="mobile-pr34-v2">mobile-pr34-v2</span> <span id="update-notice" role="status" hidden>有新版本 / New version available <button class="btn secondary" id="update-reload" type="button">重新加载 / Reload</button></span></div>
   <section class="hero">
     <h1>欢迎使用手机管理面板</h1>
     <p>这是部署第一阶段的可安装应用外壳。页面可离线打开；当前尚未连接行情、账户或交易服务，不会显示伪造的资金、持仓或信号。</p>
@@ -49,15 +50,7 @@
   <div class="section">报告</div>
   <section class="list" id="reports"><div class="item"><span>尚未读取报告</span><span class="state">研究</span></div></section>
   <div class="section">审批</div>
-  <section class="connect" aria-label="双重审批">
-    <p class="hint">审批需要两名不同授权人。手机审批不能开启实盘，也不能发送真实订单。</p>
-    <label for="approval-digest">审批请求 SHA-256</label>
-    <input id="approval-digest" type="text" maxlength="64" autocomplete="off">
-    <label for="approver-id">审批人编号</label>
-    <input id="approver-id" type="text" maxlength="64" autocomplete="off">
-    <div class="actions"><button class="btn" id="approve">提交审批</button></div>
-    <div class="connect-status" id="approval-status" role="status">未提交审批。实盘权限保持关闭。</div>
-  </section>
+  <section class="list" id="approvals-disabled" aria-label="审批状态"><div class="item"><span>手机审批本版本已临时关闭（当前为共享密码登录，未绑定独立身份）；实盘权限保持关闭。</span><span class="state">已关闭</span></div></section>
   <div class="section">账户概览</div>
   <section class="grid" aria-label="账户概览">
     <div class="tile"><div class="k">模拟账户</div><div class="v">未连接</div><div class="hint">等待后台服务部署</div></div>
@@ -86,9 +79,53 @@
   installButton.addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;installButton.hidden=true;});
   document.getElementById("refresh").addEventListener("click",()=>location.reload());
   const offline=document.getElementById("offline");
+  // QIYUN-PWA-UPDATES:START
   if("serviceWorker" in navigator && location.protocol.startsWith("http")){
-    navigator.serviceWorker.register("./sw.js").then(()=>offline.textContent="已启用").catch(()=>offline.textContent="不可用");
-  }else{offline.textContent="浏览器不支持";}
+    const buildVersion=document.getElementById("build-version").dataset.build;
+    const updateNotice=document.getElementById("update-notice");
+    let registration=null;
+    let initialServerPage=null;
+    let checking=false;
+    const showUpdate=()=>{updateNotice.hidden=false;};
+    document.getElementById("update-reload").addEventListener("click",()=>location.reload());
+    async function checkForUpdates(){
+      if(checking || !navigator.onLine)return;
+      checking=true;
+      try{
+        if(registration){try{await registration.update();}catch(_){}}
+        try{
+          const response=await fetch("./index.html",{cache:"no-store",credentials:"same-origin"});
+          if(response.ok){
+            const text=await response.text();
+            const parsed=new DOMParser().parseFromString(text,"text/html");
+            const marker=parsed.getElementById("build-version");
+            if(!marker || marker.dataset.build!==buildVersion)showUpdate();
+            if(initialServerPage===null)initialServerPage=text;
+            else if(text!==initialServerPage)showUpdate();
+          }
+        }catch(_){}
+      }finally{checking=false;}
+    }
+    const hadController=!!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadController)showUpdate();});
+    navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(reg=>{
+      registration=reg;
+      offline.textContent="已启用";
+      reg.addEventListener("updatefound",()=>{
+        const worker=reg.installing;
+        if(!worker)return;
+        worker.addEventListener("statechange",()=>{
+          if(worker.state==="installed" && navigator.serviceWorker.controller)showUpdate();
+        });
+      });
+      checkForUpdates();
+    }).catch(()=>offline.textContent="不可用");
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForUpdates();});
+    window.addEventListener("pageshow",event=>{if(event.persisted)checkForUpdates();});
+    window.addEventListener("online",()=>checkForUpdates());
+    setInterval(()=>{if(document.visibilityState==="visible")checkForUpdates();},60000);
+  }else if(!("serviceWorker" in navigator)){offline.textContent="浏览器不支持";}
+  // QIYUN-PWA-UPDATES:END
 
   let sessionToken = null;
   let apiBase = "";
@@ -138,7 +175,6 @@
         values.textContent = "账户编号：" + overview.account_id + "\n现金：" + item.cash + "\n市值：" + item.market_value + "\n总资产：" + item.total_asset + "\n持仓数量：" + (Array.isArray(item.positions) ? item.positions.length : "未知");
       }
       logoutButton.hidden = false;
-      await loadControlPanels();
     } catch (error) {
       try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
       sessionToken = null;
@@ -146,42 +182,65 @@
     } finally {
       loginButton.disabled = false;
     }
+    if (sessionToken) await loadControlPanels();
   });
   logoutButton.addEventListener("click", async () => {
     try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
     sessionToken = null;
     values.textContent = "";
     logoutButton.hidden = true;
+    resetControlPanels();
     setStatus("已退出；页面内存中的会话令牌已清除。");
   });
-  function renderList(id, rows, emptyText, format) {
+  function createItem(labelText, stateText) {
+    const item = document.createElement("div");
+    item.className = "item";
+    const label = document.createElement("span");
+    label.textContent = String(labelText ?? "");
+    const state = document.createElement("span");
+    state.className = "state";
+    state.textContent = String(stateText ?? "");
+    item.append(label, state);
+    return item;
+  }
+  function renderList(id, rows, emptyText, toItem) {
     const root = document.getElementById(id);
-    if (!rows || !rows.length) { root.innerHTML = '<div class="item"><span>' + emptyText + '</span><span class="state">无记录</span></div>'; return; }
-    root.innerHTML = rows.map(format).join("");
+    if (!rows || !rows.length) {
+      root.replaceChildren(createItem(emptyText, "无记录"));
+      return;
+    }
+    root.replaceChildren(...rows.map((row) => {
+      const pair = toItem(row);
+      return createItem(pair[0], pair[1]);
+    }));
+  }
+  function renderPanelError(id, error) {
+    const root = document.getElementById(id);
+    const detail = error instanceof Error ? error.message : "未知错误";
+    root.replaceChildren(createItem("面板暂不可用：" + detail, "错误"));
+  }
+  function resetControlPanels() {
+    document.getElementById("positions").replaceChildren(createItem("尚未读取持仓", "PAPER"));
+    document.getElementById("orders").replaceChildren(createItem("尚未读取订单", "只读"));
+    document.getElementById("alerts").replaceChildren(createItem("尚未读取告警", "监控"));
+    document.getElementById("reports").replaceChildren(createItem("尚未读取报告", "研究"));
+  }
+  async function loadPanel(id, path, field, emptyText, toItem) {
+    try {
+      const data = await api(path);
+      renderList(id, data[field] || [], emptyText, toItem);
+    } catch (error) {
+      renderPanelError(id, error);
+    }
   }
   async function loadControlPanels() {
-    const positions = await api("/api/positions");
-    renderList("positions", positions.positions || [], "当前没有模拟持仓", (row) => '<div class="item"><span>' + (row.code || row.symbol || "持仓") + '</span><span class="state">' + (row.quantity ?? row.shares ?? "") + '</span></div>');
-    const orders = await api("/api/orders");
-    renderList("orders", orders.orders || [], "当前没有模拟订单", (row) => '<div class="item"><span>' + row.code + " " + row.side + '</span><span class="state">' + row.status + '</span></div>');
-    const alerts = await api("/api/alerts");
-    renderList("alerts", alerts.alerts || [], "当前没有告警", (row) => '<div class="item"><span>' + row.message + '</span><span class="state">' + row.severity + '</span></div>');
-    const reports = await api("/api/reports");
-    renderList("reports", reports.reports || [], "当前没有报告", (row) => '<div class="item"><span>' + row.title + '</span><span class="state">PAPER</span></div>');
+    await Promise.all([
+      loadPanel("positions", "/api/positions", "positions", "当前没有模拟持仓", (row) => [row.code || row.symbol || "持仓", row.quantity ?? row.shares ?? ""]),
+      loadPanel("orders", "/api/orders", "orders", "当前没有模拟订单", (row) => [(row.code ?? "") + " " + (row.side ?? ""), row.status ?? ""]),
+      loadPanel("alerts", "/api/alerts", "alerts", "当前没有告警", (row) => [row.message ?? "", row.severity ?? ""]),
+      loadPanel("reports", "/api/reports", "reports", "当前没有报告", (row) => [row.title ?? "", "PAPER"])
+    ]);
   }
-  document.getElementById("approve").addEventListener("click", async () => {
-    const approvalStatus = document.getElementById("approval-status");
-    if (!sessionToken) { approvalStatus.textContent = "请先登录。审批不能开启实盘。"; return; }
-    try {
-      const result = await api("/api/approvals", {method:"POST", body:{
-        request_sha256: document.getElementById("approval-digest").value.trim(),
-        approver_id: document.getElementById("approver-id").value.trim()
-      }});
-      approvalStatus.textContent = result.dual_approval_complete ? "双重审批已记录，实盘仍关闭。" : "已记录一名审批人，仍需另一名不同授权人。实盘仍关闭。";
-    } catch (error) {
-      approvalStatus.textContent = "审批失败：" + (error instanceof Error ? error.message : "未知错误");
-    }
-  });
 
 </script>
 </body>

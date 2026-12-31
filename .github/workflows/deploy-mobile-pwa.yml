@@ -6,12 +6,25 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/deploy-mobile-pwa.yml"
+      - ".github/workflows/mobile-pwa-cache-tests.yml"
   push:
     branches: [main]
     paths:
       - "mobile/**"
       - ".github/workflows/deploy-mobile-pwa.yml"
+      - ".github/workflows/mobile-pwa-cache-tests.yml"
   workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: Type yes to deploy the mobile PWA after backend verification and real iPhone testing
+        required: true
+        type: string
+        default: 'no'
+      worker_url:
+        description: Optional HTTPS Worker base URL (https://<name>.workers.dev); defaults to vars.QIYUN_MOBILE_API_URL
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -26,22 +39,28 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Validate static PWA files
+      - name: Validate static PWA files and PAPER-only safety gate
         run: |
           test -s mobile/index.html
           test -s mobile/manifest.webmanifest
           test -s mobile/sw.js
-          python -m json.tool mobile/manifest.webmanifest >/dev/null
+          python3 -m json.tool mobile/manifest.webmanifest >/dev/null
           grep -q 'serviceWorker.register' mobile/index.html
           grep -q '启运量化' mobile/index.html
+          python3 scripts/check_mobile_paper_safety.py
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
           path: mobile/
 
+  cache-tests:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mobile-pwa-cache-tests.yml
+
   deploy:
-    if: github.ref == 'refs/heads/main'
-    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_deploy == 'yes'
+    needs: [build, cache-tests]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -50,6 +69,32 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Pre-deploy check production backend health and endpoints
+        env:
+          WORKER_URL: ${{ inputs.worker_url != '' && inputs.worker_url || vars.QIYUN_MOBILE_API_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$WORKER_URL" || { echo "Blocked: set worker_url input or QIYUN_MOBILE_API_URL repository variable."; exit 1; }
+          WORKER_URL="${WORKER_URL%/}"
+          [[ "$WORKER_URL" =~ ^https://[A-Za-z0-9.-]+\.workers\.dev$ ]] || { echo "Blocked: invalid workers.dev URL: $WORKER_URL"; exit 1; }
+          HEALTH="$(curl -fsS "$WORKER_URL/health")"
+          HEALTH="$HEALTH" python3 - <<'PY'
+          import json, os
+          d = json.loads(os.environ["HEALTH"])
+          assert d.get("ok") is True, d
+          assert d.get("mode") == "paper-read-only", d
+          assert d.get("live_permission") is False, d
+          assert d.get("approvals_enabled") is False, d
+          required = {"/api/positions", "/api/orders", "/api/alerts", "/api/reports"}
+          assert required <= set(d.get("endpoints", [])), d
+          print("Backend /health precheck passed:", d)
+          PY
+          for p in /api/positions /api/orders /api/alerts /api/reports; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://jak810.github.io' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
+            test "$code" = "401" || { echo "Blocked: expected 401 on $p without token, got $code"; exit 1; }
+            fcode="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://foreign.invalid' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
+            test "$fcode" = "403" || { echo "Blocked: expected 403 on $p with foreign Origin, got $fcode"; exit 1; }
+          done
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

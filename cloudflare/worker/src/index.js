@@ -102,7 +102,7 @@ async function importPaperPackage(pkg, env, mode) {
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") { if (!originAllowed(request, env)) return new Response(null, { status: 403 }); return new Response(null, { status: 204, headers: cors(request, env) }); }
-  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only" });
+  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
   if (!requireBrowserRequest(request, env)) return json({ error: "origin_or_request_rejected" }, 403, cors(request, env));
   if (url.pathname === "/api/login" && request.method === "POST") {
     const now = Math.floor(Date.now() / 1000);
@@ -182,23 +182,13 @@ async function handle(request, env) {
     const rows = await env.DB.prepare("SELECT report_id, title, body, created_at FROM paper_reports ORDER BY created_at DESC LIMIT 50").all();
     return json({ reports: rows.results || [], live_permission: false }, 200, cors(request, env));
   }
-  if (url.pathname === "/api/approvals" && request.method === "POST") {
-    const body = await request.json().catch(() => null);
-    if (!body || typeof body.request_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(body.request_sha256) || typeof body.approver_id !== "string" || !/^[A-Za-z0-9_-]{3,64}$/.test(body.approver_id)) {
-      return json({ error: "invalid_approval" }, 400, cors(request, env));
-    }
-    if (body.enable_live === true || body.live === true) return json({ error: "live_permission_forbidden", live_permission: false }, 403, cors(request, env));
-    await env.DB.prepare("INSERT OR IGNORE INTO paper_approvals(request_sha256, approver_id, created_at) VALUES(?,?,?)").bind(body.request_sha256, body.approver_id, Math.floor(Date.now() / 1000)).run();
-    const rows = await env.DB.prepare("SELECT approver_id FROM paper_approvals WHERE request_sha256=?").bind(body.request_sha256).all();
-    const approvers = (rows.results || []).map((row) => row.approver_id);
-    const dual = new Set(approvers).size >= 2;
-    return json({ ok: true, approvers, dual_approval_complete: dual, live_permission: false }, 200, cors(request, env));
-  }
-  if (url.pathname === "/api/approvals" && request.method === "GET") {
-    const digest = url.searchParams.get("request_sha256") || "";
-    if (!/^[a-f0-9]{64}$/.test(digest)) return json({ error: "request_sha256_required" }, 400, cors(request, env));
-    const rows = await env.DB.prepare("SELECT approver_id, created_at FROM paper_approvals WHERE request_sha256=?").bind(digest).all();
-    return json({ approvals: rows.results || [], live_permission: false }, 200, cors(request, env));
+  if (url.pathname === "/api/approvals") {
+    return json({
+      error: "mobile_approvals_disabled",
+      reason: "Mobile approvals are temporarily disabled for this release until bound to distinct per-user identities.",
+      approvals_enabled: false,
+      live_permission: false
+    }, 403, cors(request, env));
   }
   return json({ error: "not_found" }, 404, cors(request, env));
 }

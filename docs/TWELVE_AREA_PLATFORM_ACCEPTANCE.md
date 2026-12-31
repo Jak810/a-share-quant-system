@@ -127,7 +127,7 @@ GitHub Actions 已在提交 `ac0b6afe6d259d28ffacc4bf123c4a96795212fe` 上通过
 
 状态：**approximation**。代码已扩展，生产部署与真实推送仍未验收。
 
-`mobile/index.html` 在既有登录之上增加持仓、订单、告警、报告和审批。Worker 增加 `/api/positions`、`/api/orders`、`/api/alerts`、`/api/reports`、`/api/approvals`。审批需要两名不同审批人，响应固定 `live_permission: false`。`MobileControlService.enable_live` 拒绝。手机审批不能单独开启实盘。
+`mobile/index.html` 在既有登录之上增加持仓、订单、告警、报告只读面板，并通过纯文本 DOM 渲染防止 XSS，面板加载失败不会导致登录退出。Worker 增加 `/api/positions`、`/api/orders`、`/api/alerts`、`/api/reports`，响应固定 `live_permission: false`。由于手机端登录使用共享密码（`MOBILE_PASSWORD`）而非独立用户身份，本版本临时关闭手机审批 UI 与 `/api/approvals` 接口（返回 403 `mobile_approvals_disabled`、`approvals_enabled: false`、`live_permission: false`），不将其宣称为真实双重审批。`MobileControlService.enable_live` 拒绝。手机端不能开启实盘。
 
 证据：`test_governance_ops_security_mobile.py`。D1 迁移见 `cloudflare/worker/migrations/0004_mobile_control.sql`。未部署的 Worker 不能当作已上线后台。
 

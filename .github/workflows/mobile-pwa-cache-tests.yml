@@ -1,0 +1,62 @@
+name: Mobile PWA cache tests
+
+# Validation only. This workflow has no deployment job, secrets, or write permissions.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - "cloudflare/worker/src/index.js"
+      - "scripts/rollback_mobile_frontend.py"
+      - "scripts/check_mobile_paper_safety.py"
+      - "scripts/verify_mobile_backend.sh"
+      - "tests/mobile_pwa/**"
+      - ".github/workflows/mobile-pwa-cache-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - "cloudflare/worker/src/index.js"
+      - "scripts/rollback_mobile_frontend.py"
+      - "scripts/check_mobile_paper_safety.py"
+      - "scripts/verify_mobile_backend.sh"
+      - "tests/mobile_pwa/**"
+      - ".github/workflows/mobile-pwa-cache-tests.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  service-worker-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run PAPER-only safety gate and Worker unit tests
+        run: |
+          python3 scripts/check_mobile_paper_safety.py
+          node --check mobile/sw.js
+          node --check cloudflare/worker/src/index.js
+          python3 -m py_compile scripts/rollback_mobile_frontend.py scripts/check_mobile_paper_safety.py
+          bash -n scripts/verify_mobile_backend.sh
+          node --test tests/mobile_pwa/worker.test.cjs
+      - name: Install pinned browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pwa-tests" --no-audit --no-fund playwright@1.59.1
+          "$RUNNER_TEMP/pwa-tests/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run mobile UI and service-worker browser tests
+        env:
+          PWA_USE_BUNDLED_BROWSER: "1"
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-tests/node_modules/playwright"
+          node --test tests/mobile_pwa/mobile-ui.test.cjs
+          node --test tests/mobile_pwa/service-worker.test.cjs
