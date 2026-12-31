@@ -1,0 +1,9 @@
+cloudflare/worker/src/index.js:105:  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
+cloudflare/worker/src/index.js:170:    if (!latest) return json({ connected: false, positions: [], live_permission: false }, 200, cors(request, env));
+cloudflare/worker/src/index.js:171:    return json({ connected: true, account_id: latest.account_id, session_date: latest.session_date, positions: JSON.parse(latest.positions_json), live_permission: false }, 200, cors(request, env));
+cloudflare/worker/src/index.js:175:    return json({ orders: rows.results || [], live_permission: false }, 200, cors(request, env));
+cloudflare/worker/src/index.js:179:    return json({ alerts: rows.results || [], live_permission: false }, 200, cors(request, env));
+cloudflare/worker/src/index.js:183:    return json({ reports: rows.results || [], live_permission: false }, 200, cors(request, env));
+cloudflare/worker/src/index.js:187:      error: "mobile_approvals_disabled",
+cloudflare/worker/src/index.js:189:      approvals_enabled: false,
+cloudflare/worker/src/index.js:190:      live_permission: false

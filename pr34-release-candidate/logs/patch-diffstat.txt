@@ -1,0 +1,20 @@
+ .github/workflows/cloudflare-mobile-backend.yml    |   9 +
+ .../workflows/deploy-cloudflare-mobile-backend.yml |  23 +
+ .github/workflows/deploy-mobile-pwa.yml            |  53 ++-
+ .github/workflows/mobile-pwa-cache-tests.yml       |  62 +++
+ .../tests/test_governance_ops_security_mobile.py   |   5 +
+ cloudflare/worker/src/index.js                     |  26 +-
+ docs/TWELVE_AREA_PLATFORM_ACCEPTANCE.md            |   2 +-
+ mobile/index.html                                  | 127 ++++--
+ mobile/sw.js                                       | 146 +++++-
+ scripts/check_mobile_paper_safety.py               |  54 +++
+ scripts/rollback_mobile_frontend.py                | 120 +++++
+ scripts/verify_mobile_backend.sh                   | 160 +++++++
+ tests/mobile_pwa/fixtures/legacy/icon.svg          |   1 +
+ tests/mobile_pwa/fixtures/legacy/index.html        | 141 ++++++
+ .../fixtures/legacy/manifest.webmanifest           |  15 +
+ tests/mobile_pwa/fixtures/legacy/sw.js             |  13 +
+ tests/mobile_pwa/mobile-ui.test.cjs                | 196 ++++++++
+ tests/mobile_pwa/service-worker.test.cjs           | 504 +++++++++++++++++++++
+ tests/mobile_pwa/worker.test.cjs                   | 194 ++++++++
+ 19 files changed, 1781 insertions(+), 70 deletions(-)

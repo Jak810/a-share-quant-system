@@ -1,0 +1,11 @@
+.github/workflows/mobile-pwa-cache-tests.yml
+scripts/check_mobile_paper_safety.py
+scripts/rollback_mobile_frontend.py
+scripts/verify_mobile_backend.sh
+tests/mobile_pwa/fixtures/legacy/icon.svg
+tests/mobile_pwa/fixtures/legacy/index.html
+tests/mobile_pwa/fixtures/legacy/manifest.webmanifest
+tests/mobile_pwa/fixtures/legacy/sw.js
+tests/mobile_pwa/mobile-ui.test.cjs
+tests/mobile_pwa/service-worker.test.cjs
+tests/mobile_pwa/worker.test.cjs

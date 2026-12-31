@@ -1,0 +1,3 @@
+[baseline] Static audit: files=116 lines=28805 functions=932 classes=334 findings=0
+[baseline] CF mobile validation OK; tables=10 ['mobile_login_attempts', 'mobile_sessions', 'paper_accounts', 'paper_alerts', 'paper_approvals', 'paper_backups', 'paper_import_batches', 'paper_orders', 'paper_reports', 'paper_sessions']
+[baseline] PWA build validation OK

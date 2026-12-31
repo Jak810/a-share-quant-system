@@ -1,0 +1,99 @@
+=== 1. PIP CHECK ===
+No broken requirements found.
+pip_check_exit=0
+=== 2. PIP AUDIT ===
+No known vulnerabilities found
+pip_audit_exit=0
+=== 3. BACKEND UNITTEST ===
+unittest_exit=0
+test_window_sizes_reject_booleans (test_walk_forward.WalkForwardTests.test_window_sizes_reject_booleans) ... ok
+
+----------------------------------------------------------------------
+Ran 1294 tests in 11.669s
+
+OK
+=== 4. COMPILEALL ===
+compileall_exit=0
+=== 5. STATIC AUDIT ===
+  File "<string>", line 20
+    print(f"Static audit: files={len(files)} lines={totals["lines"]} funcs={totals["functions"]} classes={totals["classes"]} findings={len(findings)}")
+                                                            ^^^^^
+SyntaxError: f-string: unmatched '['
+static_audit_exit=1
+=== 6. SAFETY GATE + SYNTAX + D1 + PWA BUILD ===
+  File "/workspace/qiyun-release/repo/scripts/check_mobile_paper_safety.py", line 24
+    require(not re.search(r'["']?live_permission["']?\s*:\s*true\b', text, flags=re.I),
+                               ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+safety_gate_exit=1
+worker_syntax_exit=0
+sw_syntax_exit=0
+  File "scripts/check_mobile_paper_safety.py", line 24
+    require(not re.search(r'["']?live_permission["']?\s*:\s*true\b', text, flags=re.I),
+                               ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+scripts_pycompile_exit=1
+verify_sh_syntax_exit=0
+  File "<string>", line 6
+    Path("/tmp/patched-mobile-inline.js").write_text("
+                                                     ^
+SyntaxError: unterminated string literal (detected at line 6)
+cf_mobile_exit=1
+pwa_build_exit=0
+=== 7. WORKER UNIT TESTS (incl. verify_mobile_backend.sh) ===
+worker_tests_exit=1
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (39.974747ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.738156ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (10.260211ms)
+
+Interrupted while running:
+
+⚠ tests/mobile_pwa/worker.test.cjs (tests/mobile_pwa/worker.test.cjs:1:1)
+✖ tests/mobile_pwa/worker.test.cjs (508922.415989ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 1
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 508928.580946
+
+✖ failing tests:
+
+test at tests/mobile_pwa/worker.test.cjs:1:1
+✖ tests/mobile_pwa/worker.test.cjs (508922.415989ms)
+  'Promise resolution is still pending but the event loop has already resolved'
+=== 8. MOBILE UI BROWSER TESTS (F2, F4, F5) ===
+mobile_ui_tests_exit=0
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (368.501462ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (259.752897ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (221.619933ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (199.588796ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1395.27702
+=== 9. SERVICE WORKER BROWSER TESTS (F8) ===
+sw_tests_exit=0
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (427.699737ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3155.986335ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (286.549394ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1813.559344ms)
+✔ offline: serves the last online shell and assets, then recovers online (229.339284ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4144.337924ms)✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1734.871167ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (450.698635ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (449.478123ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13059.039527

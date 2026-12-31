@@ -1,0 +1,12 @@
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (440.719621ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (264.168221ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (209.128115ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (195.75085ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1403.997661

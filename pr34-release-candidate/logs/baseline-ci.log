@@ -1,0 +1,32 @@
+=== PIP CHECK ===
+No broken requirements found.
+pip_check_exit=0
+=== PIP AUDIT ===
+No known vulnerabilities found
+pip_audit_exit=0
+=== BACKEND UNITTEST ===
+unittest_exit=0
+test_embargo_windows_are_disjoint (test_walk_forward.WalkForwardTests.test_embargo_windows_are_disjoint) ... ok
+test_evaluation_cost_stress (test_walk_forward.WalkForwardTests.test_evaluation_cost_stress) ... ok
+test_evaluator_rejects_boolean_and_non_numeric_inputs (test_walk_forward.WalkForwardTests.test_evaluator_rejects_boolean_and_non_numeric_inputs) ... ok
+test_failed_stress_does_not_pass (test_walk_forward.WalkForwardTests.test_failed_stress_does_not_pass) ... ok
+test_insufficient_data_rejected (test_walk_forward.WalkForwardTests.test_insufficient_data_rejected) ... ok
+test_naive_timestamp_rejected (test_walk_forward.WalkForwardTests.test_naive_timestamp_rejected) ... ok
+test_negative_validation_cannot_pass_on_positive_test_alone (test_walk_forward.WalkForwardTests.test_negative_validation_cannot_pass_on_positive_test_alone) ... ok
+test_returns_compounded_and_drawdown (test_walk_forward.WalkForwardTests.test_returns_compounded_and_drawdown) ... ok
+test_train_overfit_gap_uses_same_base_cost_as_test (test_walk_forward.WalkForwardTests.test_train_overfit_gap_uses_same_base_cost_as_test) ... ok
+test_window_sizes_reject_booleans (test_walk_forward.WalkForwardTests.test_window_sizes_reject_booleans) ... ok
+
+----------------------------------------------------------------------
+Ran 1294 tests in 11.888s
+
+OK
+=== COMPILEALL ===
+compileall_exit=0
+=== WORKER + MOBILE SYNTAX + D1 ===
+worker_syntax_exit=0
+  File "<stdin>", line 6
+    Path("/tmp/baseline-mobile-inline.js").write_text("
+                                                      ^
+SyntaxError: unterminated string literal (detected at line 6)
+cf_mobile_exit=1

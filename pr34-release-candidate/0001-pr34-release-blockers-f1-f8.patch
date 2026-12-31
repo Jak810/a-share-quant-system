@@ -1,0 +1,2126 @@
+From ac5b002ffd7bd675879f85f1369f753ccda17c6b Mon Sep 17 00:00:00 2001
+From: Qiyun Release Candidate <release-candidate@local.invalid>
+Date: Thu, 31 Dec 2026 11:36:30 +0800
+Subject: [PATCH] Resolve PR #34 release blockers F1-F8 (PAPER-only, approvals
+ disabled, network-first SW)
+
+---
+ .../workflows/cloudflare-mobile-backend.yml   |   9 +
+ .../deploy-cloudflare-mobile-backend.yml      |  23 +
+ .github/workflows/deploy-mobile-pwa.yml       |  53 +-
+ .github/workflows/mobile-pwa-cache-tests.yml  |  62 +++
+ .../test_governance_ops_security_mobile.py    |   5 +
+ cloudflare/worker/src/index.js                |  26 +-
+ docs/TWELVE_AREA_PLATFORM_ACCEPTANCE.md       |   2 +-
+ mobile/index.html                             | 127 +++--
+ mobile/sw.js                                  | 146 ++++-
+ scripts/check_mobile_paper_safety.py          |  54 ++
+ scripts/rollback_mobile_frontend.py           | 120 +++++
+ scripts/verify_mobile_backend.sh              | 160 ++++++
+ tests/mobile_pwa/fixtures/legacy/icon.svg     |   1 +
+ tests/mobile_pwa/fixtures/legacy/index.html   | 141 +++++
+ .../fixtures/legacy/manifest.webmanifest      |  15 +
+ tests/mobile_pwa/fixtures/legacy/sw.js        |  13 +
+ tests/mobile_pwa/mobile-ui.test.cjs           | 196 +++++++
+ tests/mobile_pwa/service-worker.test.cjs      | 504 ++++++++++++++++++
+ tests/mobile_pwa/worker.test.cjs              | 194 +++++++
+ 19 files changed, 1781 insertions(+), 70 deletions(-)
+ create mode 100644 .github/workflows/mobile-pwa-cache-tests.yml
+ create mode 100755 scripts/check_mobile_paper_safety.py
+ create mode 100755 scripts/rollback_mobile_frontend.py
+ create mode 100755 scripts/verify_mobile_backend.sh
+ create mode 100644 tests/mobile_pwa/fixtures/legacy/icon.svg
+ create mode 100644 tests/mobile_pwa/fixtures/legacy/index.html
+ create mode 100644 tests/mobile_pwa/fixtures/legacy/manifest.webmanifest
+ create mode 100644 tests/mobile_pwa/fixtures/legacy/sw.js
+ create mode 100644 tests/mobile_pwa/mobile-ui.test.cjs
+ create mode 100644 tests/mobile_pwa/service-worker.test.cjs
+ create mode 100644 tests/mobile_pwa/worker.test.cjs
+
+diff --git a/.github/workflows/cloudflare-mobile-backend.yml b/.github/workflows/cloudflare-mobile-backend.yml
+index 171a611..4acebaa 100644
+--- a/.github/workflows/cloudflare-mobile-backend.yml
++++ b/.github/workflows/cloudflare-mobile-backend.yml
+@@ -6,6 +6,10 @@ on:
+     paths:
+       - "cloudflare/worker/**"
+       - "mobile/index.html"
++      - "mobile/sw.js"
++      - "scripts/check_mobile_paper_safety.py"
++      - "scripts/verify_mobile_backend.sh"
++      - "tests/mobile_pwa/worker.test.cjs"
+       - "docs/FREE_MOBILE_BACKEND.md"
+       - ".github/workflows/cloudflare-mobile-backend.yml"
+   push:
+@@ -60,3 +64,8 @@ jobs:
+           assert db.execute("SELECT attempts FROM mobile_login_attempts WHERE ip_hash='ip-hash'").fetchone()[0] == 2
+           print("D1 migrations and schema smoke tests passed")
+           PY
++      - name: Run PAPER-only safety gate and Worker unit tests
++        run: |
++          python3 scripts/check_mobile_paper_safety.py
++          bash -n scripts/verify_mobile_backend.sh
++          node --test tests/mobile_pwa/worker.test.cjs
+diff --git a/.github/workflows/deploy-cloudflare-mobile-backend.yml b/.github/workflows/deploy-cloudflare-mobile-backend.yml
+index 08f46ad..1935cf9 100644
+--- a/.github/workflows/deploy-cloudflare-mobile-backend.yml
++++ b/.github/workflows/deploy-cloudflare-mobile-backend.yml
+@@ -73,3 +73,26 @@ jobs:
+           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+         run: npx --yes wrangler@4.177.0 deploy --config wrangler.toml
++
++      - name: Unauthenticated post-deploy health and origin checks
++        if: ${{ vars.QIYUN_MOBILE_API_URL != '' }}
++        env:
++          WORKER_URL: ${{ vars.QIYUN_MOBILE_API_URL }}
++        run: |
++          set -euo pipefail
++          WORKER_URL="${WORKER_URL%/}"
++          HEALTH="$(curl -fsS "$WORKER_URL/health")"
++          HEALTH="$HEALTH" python3 - <<'PY'
++          import json, os
++          d = json.loads(os.environ["HEALTH"])
++          assert d.get("ok") is True and d.get("mode") == "paper-read-only", d
++          assert d.get("live_permission") is False and d.get("approvals_enabled") is False, d
++          assert {"/api/positions", "/api/orders", "/api/alerts", "/api/reports"} <= set(d.get("endpoints", [])), d
++          print("Post-deploy /health verified:", d)
++          PY
++          for p in /api/positions /api/orders /api/alerts /api/reports /api/approvals; do
++            code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://jak810.github.io' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
++            test "$code" = "401" || { echo "Expected 401 on $p without token, got $code"; exit 1; }
++            fcode="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://foreign.invalid' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
++            test "$fcode" = "403" || { echo "Expected 403 on $p with foreign Origin, got $fcode"; exit 1; }
++          done
+diff --git a/.github/workflows/deploy-mobile-pwa.yml b/.github/workflows/deploy-mobile-pwa.yml
+index f330c57..86ff6d4 100644
+--- a/.github/workflows/deploy-mobile-pwa.yml
++++ b/.github/workflows/deploy-mobile-pwa.yml
+@@ -6,12 +6,25 @@ on:
+     paths:
+       - "mobile/**"
+       - ".github/workflows/deploy-mobile-pwa.yml"
++      - ".github/workflows/mobile-pwa-cache-tests.yml"
+   push:
+     branches: [main]
+     paths:
+       - "mobile/**"
+       - ".github/workflows/deploy-mobile-pwa.yml"
++      - ".github/workflows/mobile-pwa-cache-tests.yml"
+   workflow_dispatch:
++    inputs:
++      confirm_deploy:
++        description: Type yes to deploy the mobile PWA after backend verification and real iPhone testing
++        required: true
++        type: string
++        default: 'no'
++      worker_url:
++        description: Optional HTTPS Worker base URL (https://<name>.workers.dev); defaults to vars.QIYUN_MOBILE_API_URL
++        required: false
++        type: string
++        default: ''
+ 
+ permissions:
+   contents: read
+@@ -26,22 +39,28 @@ jobs:
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v6
+-      - name: Validate static PWA files
++      - name: Validate static PWA files and PAPER-only safety gate
+         run: |
+           test -s mobile/index.html
+           test -s mobile/manifest.webmanifest
+           test -s mobile/sw.js
+-          python -m json.tool mobile/manifest.webmanifest >/dev/null
++          python3 -m json.tool mobile/manifest.webmanifest >/dev/null
+           grep -q 'serviceWorker.register' mobile/index.html
+           grep -q '启运量化' mobile/index.html
++          python3 scripts/check_mobile_paper_safety.py
+       - name: Upload Pages artifact
+         uses: actions/upload-pages-artifact@v4
+         with:
+           path: mobile/
+ 
++  cache-tests:
++    permissions:
++      contents: read
++    uses: ./.github/workflows/mobile-pwa-cache-tests.yml
++
+   deploy:
+-    if: github.ref == 'refs/heads/main'
+-    needs: build
++    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_deploy == 'yes'
++    needs: [build, cache-tests]
+     runs-on: ubuntu-latest
+     permissions:
+       pages: write
+@@ -50,6 +69,32 @@ jobs:
+       name: github-pages
+       url: ${{ steps.deployment.outputs.page_url }}
+     steps:
++      - name: Pre-deploy check production backend health and endpoints
++        env:
++          WORKER_URL: ${{ inputs.worker_url != '' && inputs.worker_url || vars.QIYUN_MOBILE_API_URL }}
++        run: |
++          set -euo pipefail
++          test -n "$WORKER_URL" || { echo "Blocked: set worker_url input or QIYUN_MOBILE_API_URL repository variable."; exit 1; }
++          WORKER_URL="${WORKER_URL%/}"
++          [[ "$WORKER_URL" =~ ^https://[A-Za-z0-9.-]+\.workers\.dev$ ]] || { echo "Blocked: invalid workers.dev URL: $WORKER_URL"; exit 1; }
++          HEALTH="$(curl -fsS "$WORKER_URL/health")"
++          HEALTH="$HEALTH" python3 - <<'PY'
++          import json, os
++          d = json.loads(os.environ["HEALTH"])
++          assert d.get("ok") is True, d
++          assert d.get("mode") == "paper-read-only", d
++          assert d.get("live_permission") is False, d
++          assert d.get("approvals_enabled") is False, d
++          required = {"/api/positions", "/api/orders", "/api/alerts", "/api/reports"}
++          assert required <= set(d.get("endpoints", [])), d
++          print("Backend /health precheck passed:", d)
++          PY
++          for p in /api/positions /api/orders /api/alerts /api/reports; do
++            code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://jak810.github.io' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
++            test "$code" = "401" || { echo "Blocked: expected 401 on $p without token, got $code"; exit 1; }
++            fcode="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://foreign.invalid' -H 'X-Qiyun-Request: 1' "$WORKER_URL$p")"
++            test "$fcode" = "403" || { echo "Blocked: expected 403 on $p with foreign Origin, got $fcode"; exit 1; }
++          done
+       - name: Deploy to GitHub Pages
+         id: deployment
+         uses: actions/deploy-pages@v4
+diff --git a/.github/workflows/mobile-pwa-cache-tests.yml b/.github/workflows/mobile-pwa-cache-tests.yml
+new file mode 100644
+index 0000000..3315eb9
+--- /dev/null
++++ b/.github/workflows/mobile-pwa-cache-tests.yml
+@@ -0,0 +1,62 @@
++name: Mobile PWA cache tests
++
++# Validation only. This workflow has no deployment job, secrets, or write permissions.
++on:
++  pull_request:
++    branches: [main]
++    paths:
++      - "mobile/**"
++      - "cloudflare/worker/src/index.js"
++      - "scripts/rollback_mobile_frontend.py"
++      - "scripts/check_mobile_paper_safety.py"
++      - "scripts/verify_mobile_backend.sh"
++      - "tests/mobile_pwa/**"
++      - ".github/workflows/mobile-pwa-cache-tests.yml"
++  push:
++    branches: [main]
++    paths:
++      - "mobile/**"
++      - "cloudflare/worker/src/index.js"
++      - "scripts/rollback_mobile_frontend.py"
++      - "scripts/check_mobile_paper_safety.py"
++      - "scripts/verify_mobile_backend.sh"
++      - "tests/mobile_pwa/**"
++      - ".github/workflows/mobile-pwa-cache-tests.yml"
++  workflow_dispatch:
++  workflow_call:
++
++permissions:
++  contents: read
++
++jobs:
++  service-worker-tests:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - name: Checkout
++        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++        with:
++          persist-credentials: false
++      - name: Set up Node.js
++        uses: actions/setup-node@v4
++        with:
++          node-version: 22
++      - name: Run PAPER-only safety gate and Worker unit tests
++        run: |
++          python3 scripts/check_mobile_paper_safety.py
++          node --check mobile/sw.js
++          node --check cloudflare/worker/src/index.js
++          python3 -m py_compile scripts/rollback_mobile_frontend.py scripts/check_mobile_paper_safety.py
++          bash -n scripts/verify_mobile_backend.sh
++          node --test tests/mobile_pwa/worker.test.cjs
++      - name: Install pinned browser test tools
++        run: |
++          npm install --prefix "$RUNNER_TEMP/pwa-tests" --no-audit --no-fund playwright@1.59.1
++          "$RUNNER_TEMP/pwa-tests/node_modules/.bin/playwright" install --with-deps chromium
++      - name: Run mobile UI and service-worker browser tests
++        env:
++          PWA_USE_BUNDLED_BROWSER: "1"
++        run: |
++          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-tests/node_modules/playwright"
++          node --test tests/mobile_pwa/mobile-ui.test.cjs
++          node --test tests/mobile_pwa/service-worker.test.cjs
+diff --git a/backend/tests/test_governance_ops_security_mobile.py b/backend/tests/test_governance_ops_security_mobile.py
+index 8de557e..bb78160 100644
+--- a/backend/tests/test_governance_ops_security_mobile.py
++++ b/backend/tests/test_governance_ops_security_mobile.py
+@@ -127,3 +127,8 @@ class GovernanceOpsSecurityMobileTests(unittest.TestCase):
+         for route in ("/api/positions", "/api/orders", "/api/alerts", "/api/reports", "/api/approvals"):
+             self.assertIn(route, worker)
+         self.assertIn("live_permission: false", worker)
++        self.assertIn("mobile_approvals_disabled", worker)
++        self.assertIn("approvals_enabled: false", worker)
++        self.assertNotIn("dual_approval_complete", worker)
++        self.assertNotIn("innerHTML", html)
++        self.assertNotIn('id="approve"', html)
+diff --git a/cloudflare/worker/src/index.js b/cloudflare/worker/src/index.js
+index bfa3963..79fe6a4 100644
+--- a/cloudflare/worker/src/index.js
++++ b/cloudflare/worker/src/index.js
+@@ -102,7 +102,7 @@ async function importPaperPackage(pkg, env, mode) {
+ async function handle(request, env) {
+   const url = new URL(request.url);
+   if (request.method === "OPTIONS") { if (!originAllowed(request, env)) return new Response(null, { status: 403 }); return new Response(null, { status: 204, headers: cors(request, env) }); }
+-  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only" });
++  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
+   if (!requireBrowserRequest(request, env)) return json({ error: "origin_or_request_rejected" }, 403, cors(request, env));
+   if (url.pathname === "/api/login" && request.method === "POST") {
+     const now = Math.floor(Date.now() / 1000);
+@@ -182,23 +182,13 @@ async function handle(request, env) {
+     const rows = await env.DB.prepare("SELECT report_id, title, body, created_at FROM paper_reports ORDER BY created_at DESC LIMIT 50").all();
+     return json({ reports: rows.results || [], live_permission: false }, 200, cors(request, env));
+   }
+-  if (url.pathname === "/api/approvals" && request.method === "POST") {
+-    const body = await request.json().catch(() => null);
+-    if (!body || typeof body.request_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(body.request_sha256) || typeof body.approver_id !== "string" || !/^[A-Za-z0-9_-]{3,64}$/.test(body.approver_id)) {
+-      return json({ error: "invalid_approval" }, 400, cors(request, env));
+-    }
+-    if (body.enable_live === true || body.live === true) return json({ error: "live_permission_forbidden", live_permission: false }, 403, cors(request, env));
+-    await env.DB.prepare("INSERT OR IGNORE INTO paper_approvals(request_sha256, approver_id, created_at) VALUES(?,?,?)").bind(body.request_sha256, body.approver_id, Math.floor(Date.now() / 1000)).run();
+-    const rows = await env.DB.prepare("SELECT approver_id FROM paper_approvals WHERE request_sha256=?").bind(body.request_sha256).all();
+-    const approvers = (rows.results || []).map((row) => row.approver_id);
+-    const dual = new Set(approvers).size >= 2;
+-    return json({ ok: true, approvers, dual_approval_complete: dual, live_permission: false }, 200, cors(request, env));
+-  }
+-  if (url.pathname === "/api/approvals" && request.method === "GET") {
+-    const digest = url.searchParams.get("request_sha256") || "";
+-    if (!/^[a-f0-9]{64}$/.test(digest)) return json({ error: "request_sha256_required" }, 400, cors(request, env));
+-    const rows = await env.DB.prepare("SELECT approver_id, created_at FROM paper_approvals WHERE request_sha256=?").bind(digest).all();
+-    return json({ approvals: rows.results || [], live_permission: false }, 200, cors(request, env));
++  if (url.pathname === "/api/approvals") {
++    return json({
++      error: "mobile_approvals_disabled",
++      reason: "Mobile approvals are temporarily disabled for this release until bound to distinct per-user identities.",
++      approvals_enabled: false,
++      live_permission: false
++    }, 403, cors(request, env));
+   }
+   return json({ error: "not_found" }, 404, cors(request, env));
+ }
+diff --git a/docs/TWELVE_AREA_PLATFORM_ACCEPTANCE.md b/docs/TWELVE_AREA_PLATFORM_ACCEPTANCE.md
+index 4e80f67..667421b 100644
+--- a/docs/TWELVE_AREA_PLATFORM_ACCEPTANCE.md
++++ b/docs/TWELVE_AREA_PLATFORM_ACCEPTANCE.md
+@@ -127,7 +127,7 @@ GitHub Actions 已在提交 `ac0b6afe6d259d28ffacc4bf123c4a96795212fe` 上通过
+ 
+ 状态：**approximation**。代码已扩展，生产部署与真实推送仍未验收。
+ 
+-`mobile/index.html` 在既有登录之上增加持仓、订单、告警、报告和审批。Worker 增加 `/api/positions`、`/api/orders`、`/api/alerts`、`/api/reports`、`/api/approvals`。审批需要两名不同审批人，响应固定 `live_permission: false`。`MobileControlService.enable_live` 拒绝。手机审批不能单独开启实盘。
++`mobile/index.html` 在既有登录之上增加持仓、订单、告警、报告只读面板，并通过纯文本 DOM 渲染防止 XSS，面板加载失败不会导致登录退出。Worker 增加 `/api/positions`、`/api/orders`、`/api/alerts`、`/api/reports`，响应固定 `live_permission: false`。由于手机端登录使用共享密码（`MOBILE_PASSWORD`）而非独立用户身份，本版本临时关闭手机审批 UI 与 `/api/approvals` 接口（返回 403 `mobile_approvals_disabled`、`approvals_enabled: false`、`live_permission: false`），不将其宣称为真实双重审批。`MobileControlService.enable_live` 拒绝。手机端不能开启实盘。
+ 
+ 证据：`test_governance_ops_security_mobile.py`。D1 迁移见 `cloudflare/worker/migrations/0004_mobile_control.sql`。未部署的 Worker 不能当作已上线后台。
+ 
+diff --git a/mobile/index.html b/mobile/index.html
+index c714df7..3934157 100644
+--- a/mobile/index.html
++++ b/mobile/index.html
+@@ -24,6 +24,7 @@
+ <body>
+ <main>
+   <header class="top"><div><div class="brand">启运量化</div><div class="sub">A 股智能研究与模拟交易 · 手机管理端</div></div><span class="pill">免费 PWA · PAPER</span></header>
++  <div class="note" id="build-status"><span>前端版本 / Frontend build: </span><span id="build-version" data-build="mobile-pr34-v2">mobile-pr34-v2</span> <span id="update-notice" role="status" hidden>有新版本 / New version available <button class="btn secondary" id="update-reload" type="button">重新加载 / Reload</button></span></div>
+   <section class="hero">
+     <h1>欢迎使用手机管理面板</h1>
+     <p>这是部署第一阶段的可安装应用外壳。页面可离线打开；当前尚未连接行情、账户或交易服务，不会显示伪造的资金、持仓或信号。</p>
+@@ -49,15 +50,7 @@
+   <div class="section">报告</div>
+   <section class="list" id="reports"><div class="item"><span>尚未读取报告</span><span class="state">研究</span></div></section>
+   <div class="section">审批</div>
+-  <section class="connect" aria-label="双重审批">
+-    <p class="hint">审批需要两名不同授权人。手机审批不能开启实盘，也不能发送真实订单。</p>
+-    <label for="approval-digest">审批请求 SHA-256</label>
+-    <input id="approval-digest" type="text" maxlength="64" autocomplete="off">
+-    <label for="approver-id">审批人编号</label>
+-    <input id="approver-id" type="text" maxlength="64" autocomplete="off">
+-    <div class="actions"><button class="btn" id="approve">提交审批</button></div>
+-    <div class="connect-status" id="approval-status" role="status">未提交审批。实盘权限保持关闭。</div>
+-  </section>
++  <section class="list" id="approvals-disabled" aria-label="审批状态"><div class="item"><span>手机审批本版本已临时关闭（当前为共享密码登录，未绑定独立身份）；实盘权限保持关闭。</span><span class="state">已关闭</span></div></section>
+   <div class="section">账户概览</div>
+   <section class="grid" aria-label="账户概览">
+     <div class="tile"><div class="k">模拟账户</div><div class="v">未连接</div><div class="hint">等待后台服务部署</div></div>
+@@ -86,9 +79,53 @@
+   installButton.addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;installButton.hidden=true;});
+   document.getElementById("refresh").addEventListener("click",()=>location.reload());
+   const offline=document.getElementById("offline");
++  // QIYUN-PWA-UPDATES:START
+   if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+-    navigator.serviceWorker.register("./sw.js").then(()=>offline.textContent="已启用").catch(()=>offline.textContent="不可用");
+-  }else{offline.textContent="浏览器不支持";}
++    const buildVersion=document.getElementById("build-version").dataset.build;
++    const updateNotice=document.getElementById("update-notice");
++    let registration=null;
++    let initialServerPage=null;
++    let checking=false;
++    const showUpdate=()=>{updateNotice.hidden=false;};
++    document.getElementById("update-reload").addEventListener("click",()=>location.reload());
++    async function checkForUpdates(){
++      if(checking || !navigator.onLine)return;
++      checking=true;
++      try{
++        if(registration){try{await registration.update();}catch(_){}}
++        try{
++          const response=await fetch("./index.html",{cache:"no-store",credentials:"same-origin"});
++          if(response.ok){
++            const text=await response.text();
++            const parsed=new DOMParser().parseFromString(text,"text/html");
++            const marker=parsed.getElementById("build-version");
++            if(!marker || marker.dataset.build!==buildVersion)showUpdate();
++            if(initialServerPage===null)initialServerPage=text;
++            else if(text!==initialServerPage)showUpdate();
++          }
++        }catch(_){}
++      }finally{checking=false;}
++    }
++    const hadController=!!navigator.serviceWorker.controller;
++    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadController)showUpdate();});
++    navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(reg=>{
++      registration=reg;
++      offline.textContent="已启用";
++      reg.addEventListener("updatefound",()=>{
++        const worker=reg.installing;
++        if(!worker)return;
++        worker.addEventListener("statechange",()=>{
++          if(worker.state==="installed" && navigator.serviceWorker.controller)showUpdate();
++        });
++      });
++      checkForUpdates();
++    }).catch(()=>offline.textContent="不可用");
++    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForUpdates();});
++    window.addEventListener("pageshow",event=>{if(event.persisted)checkForUpdates();});
++    window.addEventListener("online",()=>checkForUpdates());
++    setInterval(()=>{if(document.visibilityState==="visible")checkForUpdates();},60000);
++  }else if(!("serviceWorker" in navigator)){offline.textContent="浏览器不支持";}
++  // QIYUN-PWA-UPDATES:END
+ 
+   let sessionToken = null;
+   let apiBase = "";
+@@ -138,7 +175,6 @@
+         values.textContent = "账户编号：" + overview.account_id + "\n现金：" + item.cash + "\n市值：" + item.market_value + "\n总资产：" + item.total_asset + "\n持仓数量：" + (Array.isArray(item.positions) ? item.positions.length : "未知");
+       }
+       logoutButton.hidden = false;
+-      await loadControlPanels();
+     } catch (error) {
+       try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
+       sessionToken = null;
+@@ -146,42 +182,65 @@
+     } finally {
+       loginButton.disabled = false;
+     }
++    if (sessionToken) await loadControlPanels();
+   });
+   logoutButton.addEventListener("click", async () => {
+     try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
+     sessionToken = null;
+     values.textContent = "";
+     logoutButton.hidden = true;
++    resetControlPanels();
+     setStatus("已退出；页面内存中的会话令牌已清除。");
+   });
+-  function renderList(id, rows, emptyText, format) {
++  function createItem(labelText, stateText) {
++    const item = document.createElement("div");
++    item.className = "item";
++    const label = document.createElement("span");
++    label.textContent = String(labelText ?? "");
++    const state = document.createElement("span");
++    state.className = "state";
++    state.textContent = String(stateText ?? "");
++    item.append(label, state);
++    return item;
++  }
++  function renderList(id, rows, emptyText, toItem) {
+     const root = document.getElementById(id);
+-    if (!rows || !rows.length) { root.innerHTML = '<div class="item"><span>' + emptyText + '</span><span class="state">无记录</span></div>'; return; }
+-    root.innerHTML = rows.map(format).join("");
++    if (!rows || !rows.length) {
++      root.replaceChildren(createItem(emptyText, "无记录"));
++      return;
++    }
++    root.replaceChildren(...rows.map((row) => {
++      const pair = toItem(row);
++      return createItem(pair[0], pair[1]);
++    }));
+   }
+-  async function loadControlPanels() {
+-    const positions = await api("/api/positions");
+-    renderList("positions", positions.positions || [], "当前没有模拟持仓", (row) => '<div class="item"><span>' + (row.code || row.symbol || "持仓") + '</span><span class="state">' + (row.quantity ?? row.shares ?? "") + '</span></div>');
+-    const orders = await api("/api/orders");
+-    renderList("orders", orders.orders || [], "当前没有模拟订单", (row) => '<div class="item"><span>' + row.code + " " + row.side + '</span><span class="state">' + row.status + '</span></div>');
+-    const alerts = await api("/api/alerts");
+-    renderList("alerts", alerts.alerts || [], "当前没有告警", (row) => '<div class="item"><span>' + row.message + '</span><span class="state">' + row.severity + '</span></div>');
+-    const reports = await api("/api/reports");
+-    renderList("reports", reports.reports || [], "当前没有报告", (row) => '<div class="item"><span>' + row.title + '</span><span class="state">PAPER</span></div>');
++  function renderPanelError(id, error) {
++    const root = document.getElementById(id);
++    const detail = error instanceof Error ? error.message : "未知错误";
++    root.replaceChildren(createItem("面板暂不可用：" + detail, "错误"));
+   }
+-  document.getElementById("approve").addEventListener("click", async () => {
+-    const approvalStatus = document.getElementById("approval-status");
+-    if (!sessionToken) { approvalStatus.textContent = "请先登录。审批不能开启实盘。"; return; }
++  function resetControlPanels() {
++    document.getElementById("positions").replaceChildren(createItem("尚未读取持仓", "PAPER"));
++    document.getElementById("orders").replaceChildren(createItem("尚未读取订单", "只读"));
++    document.getElementById("alerts").replaceChildren(createItem("尚未读取告警", "监控"));
++    document.getElementById("reports").replaceChildren(createItem("尚未读取报告", "研究"));
++  }
++  async function loadPanel(id, path, field, emptyText, toItem) {
+     try {
+-      const result = await api("/api/approvals", {method:"POST", body:{
+-        request_sha256: document.getElementById("approval-digest").value.trim(),
+-        approver_id: document.getElementById("approver-id").value.trim()
+-      }});
+-      approvalStatus.textContent = result.dual_approval_complete ? "双重审批已记录，实盘仍关闭。" : "已记录一名审批人，仍需另一名不同授权人。实盘仍关闭。";
++      const data = await api(path);
++      renderList(id, data[field] || [], emptyText, toItem);
+     } catch (error) {
+-      approvalStatus.textContent = "审批失败：" + (error instanceof Error ? error.message : "未知错误");
++      renderPanelError(id, error);
+     }
+-  });
++  }
++  async function loadControlPanels() {
++    await Promise.all([
++      loadPanel("positions", "/api/positions", "positions", "当前没有模拟持仓", (row) => [row.code || row.symbol || "持仓", row.quantity ?? row.shares ?? ""]),
++      loadPanel("orders", "/api/orders", "orders", "当前没有模拟订单", (row) => [(row.code ?? "") + " " + (row.side ?? ""), row.status ?? ""]),
++      loadPanel("alerts", "/api/alerts", "alerts", "当前没有告警", (row) => [row.message ?? "", row.severity ?? ""]),
++      loadPanel("reports", "/api/reports", "reports", "当前没有报告", (row) => [row.title ?? "", "PAPER"])
++    ]);
++  }
+ 
+ </script>
+ </body>
+diff --git a/mobile/sw.js b/mobile/sw.js
+index 23bef17..f0b8930 100644
+--- a/mobile/sw.js
++++ b/mobile/sw.js
+@@ -1,13 +1,133 @@
+-const CACHE="qiyun-mobile-v1";
+-const ASSETS=["./","./index.html","./manifest.webmanifest","./icon.svg"];
+-self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
+-self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key))))));
+-self.addEventListener("fetch",event=>{
+-  if(event.request.method!=="GET")return;
+-  const url=new URL(event.request.url);
+-  if(url.origin!==self.location.origin)return;
+-  event.respondWith(caches.match(event.request).then(cached=>cached||fetch(event.request).then(response=>{
+-    if(response.ok && url.pathname.includes("/mobile/")){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(event.request,copy));}
+-    return response;
+-  }).catch(()=>caches.match("./index.html"))));
+-});
+\ No newline at end of file
++// Qiyun mobile PWA: network-first public app shell with offline fallback.
++// Keep this worker when rolling back other frontend files.
++const CACHE_PREFIX = "qiyun-mobile-";
++const CACHE = "qiyun-mobile-v2";
++const SCOPE = new URL(self.registration.scope);
++const ROOT = new URL("./", SCOPE).href;
++const INDEX = new URL("./index.html", SCOPE).href;
++const MANIFEST = new URL("./manifest.webmanifest", SCOPE).href;
++const ICON = new URL("./icon.svg", SCOPE).href;
++const ASSETS = [INDEX, MANIFEST, ICON];
++const NETWORK_TIMEOUT_MS = 4000;
++
++function canonicalAsset(url) {
++  const path = url.origin + url.pathname;
++  if (path === ROOT || path === INDEX) return INDEX;
++  if (path === MANIFEST || path === ICON) return path;
++  return null;
++}
++
++function isCacheable(response) {
++  if (!response || response.status !== 200 || response.type !== "basic") return false;
++  const control = (response.headers.get("Cache-Control") || "").toLowerCase();
++  return !/(^|,)\s*(private|no-store)(\s|,|=|$)/.test(control);
++}
++
++async function fetchPublic(url) {
++  const controller = new AbortController();
++  const timer = setTimeout(() => controller.abort(), NETWORK_TIMEOUT_MS);
++  try {
++    const response = await fetch(url, {
++      method: "GET",
++      cache: "no-store",
++      credentials: "same-origin",
++      signal: controller.signal
++    });
++    const body = await response.arrayBuffer();
++    const copy = new Response([204, 205, 304].includes(response.status) ? null : body, {
++      status: response.status,
++      statusText: response.statusText,
++      headers: response.headers
++    });
++    return {response: copy, cacheable: isCacheable(response)};
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
++self.addEventListener("install", event => {
++  event.waitUntil((async () => {
++    const entries = await Promise.all(ASSETS.map(async url => {
++      const result = await fetchPublic(url);
++      if (!result.cacheable) throw new Error("Cannot precache public asset: " + url);
++      return [url, result.response];
++    }));
++    const cache = await caches.open(CACHE);
++    await Promise.all(entries.map(([url, response]) => cache.put(url, response)));
++    await self.skipWaiting();
++  })());
++});
++
++self.addEventListener("activate", event => {
++  event.waitUntil((async () => {
++    // jak810.github.io is shared with other project sites; delete only Qiyun caches.
++    const keys = await caches.keys();
++    await Promise.all(keys
++      .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE)
++      .map(key => caches.delete(key)));
++    await self.clients.claim();
++  })());
++});
++
++async function networkFirst(asset) {
++  let cachedResponse = async () => {
++    try {
++      const cache = await caches.open(CACHE);
++      return await cache.match(asset);
++    } catch (_) {
++      return undefined;
++    }
++  };
++  try {
++    const result = await fetchPublic(asset);
++    if (result.response.status >= 500) {
++      const cached = await cachedResponse();
++      if (cached) return markOffline(cached);
++    }
++    if (result.cacheable) {
++      try {
++        const cache = await caches.open(CACHE);
++        await cache.put(asset, result.response.clone());
++      } catch (error) {
++        console.warn("Qiyun offline cache could not be updated", error);
++      }
++    }
++    return result.response;
++  } catch (error) {
++    const cached = await cachedResponse();
++    if (cached) return markOffline(cached);
++    return new Response("Offline and no cached content is available.", {
++      status: 503,
++      headers: {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"}
++    });
++  }
++}
++
++function markOffline(cached) {
++  const headers = new Headers(cached.headers);
++  headers.set("X-Qiyun-Cache", "offline");
++  return new Response(cached.body, {
++    status: cached.status,
++    statusText: cached.statusText,
++    headers
++  });
++}
++
++self.addEventListener("fetch", event => {
++  const request = event.request;
++  if (request.method !== "GET") return;
++  if (request.headers.has("Authorization") || request.headers.has("Range")) return;
++  const url = new URL(request.url);
++  if (url.origin !== self.location.origin) return;
++  const asset = canonicalAsset(url);
++  // Only the public app shell is handled. APIs and all other paths go to the network.
++  if (!asset) return;
++  if (url.search && asset !== INDEX) return;
++  event.respondWith(networkFirst(asset));
++});
++
++self.addEventListener("message", event => {
++  if (event.data && event.data.type === "QIYUN_CACHE_INFO" && event.ports && event.ports[0]) {
++    event.ports[0].postMessage({cache: CACHE, strategy: "network-first"});
++  }
++});
+diff --git a/scripts/check_mobile_paper_safety.py b/scripts/check_mobile_paper_safety.py
+new file mode 100755
+index 0000000..a14fe38
+--- /dev/null
++++ b/scripts/check_mobile_paper_safety.py
+@@ -0,0 +1,54 @@
++#!/usr/bin/env python3
++"""CI safety gate for Qiyun mobile frontend and Cloudflare Worker.
++
++Enforces PAPER-only operation, live_permission: false, disabled mobile approvals,
++no unescaped innerHTML, no browser storage of credentials, and network-first SW.
++"""
++from pathlib import Path
++import re
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++WORKER = (ROOT / "cloudflare" / "worker" / "src" / "index.js").read_text(encoding="utf-8")
++HTML = (ROOT / "mobile" / "index.html").read_text(encoding="utf-8")
++SW = (ROOT / "mobile" / "sw.js").read_text(encoding="utf-8")
++
++errors = []
++
++def require(cond, msg):
++    if not cond:
++        errors.append(msg)
++
++# PAPER-only / live_permission: false
++for name, text in (("worker", WORKER), ("mobile/index.html", HTML), ("mobile/sw.js", SW)):
++    require(not re.search(r"""["']?live_permission["']?\s*:\s*true\b""", text, flags=re.I),
++            f"{name} must not contain live_permission: true")
++
++for forbidden_route in ("/api/broker", "/api/live", "/api/trade", "/api/short", "/api/options"):
++    require(forbidden_route not in WORKER, f"worker must not expose forbidden route {forbidden_route}")
++
++require('mode: "paper-read-only"' in WORKER, "worker /health must report mode: paper-read-only")
++require("live_permission: false" in WORKER, "worker must explicitly enforce live_permission: false")
++require('error: "mobile_approvals_disabled"' in WORKER, "worker /api/approvals must be disabled for this release")
++require("approvals_enabled: false" in WORKER, "worker must report approvals_enabled: false")
++require("INSERT OR IGNORE INTO paper_approvals" not in WORKER, "worker must not write to paper_approvals while disabled")
++require("dual_approval_complete" not in WORKER, "worker must not emit dual_approval_complete while disabled")
++
++# Frontend XSS, storage, approvals disabled, and resilience
++require("innerHTML" not in HTML, "mobile/index.html must not use innerHTML")
++require("localStorage" not in HTML and "sessionStorage" not in HTML, "mobile/index.html must not use Web Storage")
++require('id="approve"' not in HTML and "/api/approvals" not in HTML, "mobile/index.html must not expose approval submission UI")
++require("updateViaCache" in HTML, "mobile/index.html must register SW with updateViaCache: none")
++require('id="build-version"' in HTML, "mobile/index.html must display a visible build version marker")
++
++# Service worker caching strategy
++require('const CACHE = "qiyun-mobile-v1"' not in SW and 'const CACHE="qiyun-mobile-v1"' not in SW,
++        "mobile/sw.js must not use legacy cache-first qiyun-mobile-v1")
++require("networkFirst" in SW, "mobile/sw.js must implement network-first strategy")
++
++if errors:
++    for item in errors:
++        print("SAFETY GATE FAIL:", item, file=sys.stderr)
++    sys.exit(1)
++
++print("Mobile PAPER-only safety gate passed (live_permission: false, approvals disabled, no innerHTML, network-first SW).")
+diff --git a/scripts/rollback_mobile_frontend.py b/scripts/rollback_mobile_frontend.py
+new file mode 100755
+index 0000000..940ab5d
+--- /dev/null
++++ b/scripts/rollback_mobile_frontend.py
+@@ -0,0 +1,120 @@
++#!/usr/bin/env python3
++"""Prepare a frontend rollback in the working tree, keeping the network-first worker.
++
++Only edits working-tree files under mobile/. Does not stage, commit, push, or deploy.
++"""
++import argparse
++import html
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++START = "  // QIYUN-PWA-UPDATES:START"
++END = "  // QIYUN-PWA-UPDATES:END"
++LEGACY_REGISTRATION = '''  if("serviceWorker" in navigator && location.protocol.startsWith("http")){
++    navigator.serviceWorker.register("./sw.js").then(()=>offline.textContent="已启用").catch(()=>offline.textContent="不可用");
++  }else{offline.textContent="浏览器不支持";}'''
++
++
++def git(root, *args):
++    return subprocess.check_output(["git", "-C", str(root), *args])
++
++
++def extract_block(text, pattern, label):
++    matches = re.findall(pattern, text, flags=re.S)
++    if len(matches) != 1:
++        sys.exit(f"Expected exactly one {label}, found {len(matches)}")
++    return matches[0]
++
++
++VERSION_RE = r'  <div class="note" id="build-status">.*?</div>'
++JS_RE = re.escape(START) + r".*?" + re.escape(END)
++
++
++def inject(page, current, version):
++    status = extract_block(current, VERSION_RE, "version marker in current page")
++    updates = extract_block(current, JS_RE, "update script in current page")
++    escaped = html.escape(version, quote=True)
++    status, n1 = re.subn(r'(<span id="build-version" data-build=")[^"]*("[^>]*>)[^<]*(</span>)',
++                         lambda m: m.group(1) + escaped + m.group(2) + escaped + m.group(3), status)
++    if n1 != 1:
++        sys.exit("Could not set the rollback version marker")
++
++    if re.search(VERSION_RE, page, flags=re.S):
++        page = re.sub(VERSION_RE, lambda _: status, page, count=1, flags=re.S)
++    else:
++        anchor = "</header>"
++        if page.count(anchor) != 1:
++            sys.exit("Target page has no unique header; prepare this rollback manually")
++        page = page.replace(anchor, anchor + "\n" + status.rstrip("\n"), 1)
++
++    if re.search(JS_RE, page, flags=re.S):
++        page = re.sub(JS_RE, lambda _: updates, page, count=1, flags=re.S)
++    elif page.count(LEGACY_REGISTRATION) == 1:
++        page = page.replace(LEGACY_REGISTRATION, updates, 1)
++    else:
++        sys.exit("Target page registration is unknown; prepare this rollback manually")
++    return page
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--to", required=True, help="Git commit containing the frontend content to restore")
++    parser.add_argument("--version", required=True, help="New, unique visible rollback build identifier")
++    parser.add_argument("--root", default=str(Path(__file__).resolve().parents[1]))
++    args = parser.parse_args()
++    root = Path(args.root).resolve()
++    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", args.version):
++        sys.exit("Invalid --version")
++
++    dirty = git(root, "status", "--porcelain", "--untracked-files=all", "--", "mobile").decode()
++    if dirty.strip():
++        sys.exit("mobile/ has uncommitted changes; refusing to overwrite them")
++
++    commit = git(root, "rev-parse", "--verify", args.to + "^{commit}").decode().strip()
++    mobile = root / "mobile"
++    current_sw = (mobile / "sw.js").read_bytes()
++    if b'const CACHE = "qiyun-mobile-v' not in current_sw or b"networkFirst" not in current_sw:
++        sys.exit("Current mobile/sw.js is not the network-first worker; refusing rollback")
++    current_page = (mobile / "index.html").read_text(encoding="utf-8")
++    current_version = extract_block(current_page, r'<span id="build-version" data-build="([^"]*)"', "current build")
++    if args.version == current_version:
++        sys.exit("--version must differ from the current build")
++
++    target = {}
++    listing = git(root, "ls-tree", "-r", "-z", commit, "--", "mobile/").decode().split("\0")
++    for item in filter(None, listing):
++        meta, name = item.split("\t", 1)
++        mode = meta.split()[0]
++        if mode not in ("100644", "100755"):
++            sys.exit(f"Unsupported file mode for {name}: {mode}")
++        if name != "mobile/sw.js":
++            target[name] = (git(root, "show", f"{commit}:{name}"), mode)
++    if "mobile/index.html" not in target:
++        sys.exit("Target commit has no mobile/index.html")
++    restored = inject(target["mobile/index.html"][0].decode("utf-8"), current_page, args.version)
++    target["mobile/index.html"] = (restored.encode("utf-8"), target["mobile/index.html"][1])
++
++    for path in sorted(mobile.rglob("*"), reverse=True):
++        if path.is_symlink():
++            sys.exit(f"Unexpected symlink: {path}")
++    for path in sorted(mobile.rglob("*"), reverse=True):
++        if path.is_file():
++            name = path.relative_to(root).as_posix()
++            if name != "mobile/sw.js" and name not in target:
++                path.unlink()
++    for name, (data, mode) in target.items():
++        path = root / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(data)
++        path.chmod(0o755 if mode == "100755" else 0o644)
++
++    if (mobile / "sw.js").read_bytes() != current_sw:
++        sys.exit("mobile/sw.js changed unexpectedly")
++    print(f"Prepared rollback to {commit} with build {args.version}; kept current mobile/sw.js.")
++    print("Review git diff. Nothing was staged, committed, pushed, or deployed.")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/verify_mobile_backend.sh b/scripts/verify_mobile_backend.sh
+new file mode 100755
+index 0000000..194569e
+--- /dev/null
++++ b/scripts/verify_mobile_backend.sh
+@@ -0,0 +1,160 @@
++#!/usr/bin/env bash
++# Authenticated and unauthenticated verification for Qiyun Cloudflare mobile backend.
++# Reads QIYUN_MOBILE_API_URL and QIYUN_MOBILE_PASSWORD from environment variables.
++# Never prints passwords or session tokens.
++set -euo pipefail
++
++API_URL="${QIYUN_MOBILE_API_URL:-}"
++PASSWORD="${QIYUN_MOBILE_PASSWORD:-}"
++APP_ORIGIN="${QIYUN_APP_ORIGIN:-https://jak810.github.io}"
++ALLOW_LOCALHOST="${QIYUN_ALLOW_LOCALHOST_TEST:-0}"
++
++if [[ -z "$API_URL" || -z "$PASSWORD" ]]; then
++  echo "Usage: QIYUN_MOBILE_API_URL=https://<worker>.workers.dev QIYUN_MOBILE_PASSWORD=<secret> $0" >&2
++  exit 2
++fi
++
++API_URL="${API_URL%/}"
++if [[ "$ALLOW_LOCALHOST" != "1" ]]; then
++  if [[ ! "$API_URL" =~ ^https://[A-Za-z0-9.-]+\.workers\.dev$ ]]; then
++    echo "Refusing non-workers.dev HTTPS URL: $API_URL" >&2
++    exit 2
++  fi
++fi
++
++TOKEN=""
++cleanup() {
++  if [[ -n "$TOKEN" ]]; then
++    curl -sS -o /dev/null -X POST \
++      -H "Origin: $APP_ORIGIN" \
++      -H "X-Qiyun-Request: 1" \
++      -H "Authorization: Bearer $TOKEN" \
++      "$API_URL/api/logout" || true
++    TOKEN=""
++  fi
++}
++trap cleanup EXIT
++
++req() {
++  local method="$1" path="$2" origin="$3" auth="$4" body="${5:-}"
++  local tmp
++  tmp="$(mktemp)"
++  local -a args=(-sS -o "$tmp" -w "%{http_code}" -X "$method" -H "Origin: $origin" -H "X-Qiyun-Request: 1")
++  if [[ -n "$auth" ]]; then
++    args+=(-H "Authorization: Bearer $auth")
++  fi
++  if [[ -n "$body" ]]; then
++    args+=(-H "Content-Type: application/json" --data-binary "$body")
++  fi
++  local code
++  code="$(curl "${args[@]}" "$API_URL$path")"
++  RESP_STATUS="$code"
++  RESP_BODY="$(cat "$tmp")"
++  rm -f "$tmp"
++}
++
++assert_status() {
++  local label="$1" expected="$2"
++  if [[ "$RESP_STATUS" != "$expected" ]]; then
++    echo "FAIL [$label]: expected HTTP $expected, got HTTP $RESP_STATUS" >&2
++    exit 1
++  fi
++  echo "PASS [$label]: HTTP $RESP_STATUS"
++}
++
++assert_json() {
++  local label="$1" expr="$2"
++  if ! RESP_BODY="$RESP_BODY" python3 - "$expr" <<'PY'
++import json, os, sys
++data = json.loads(os.environ["RESP_BODY"])
++expr = sys.argv[1]
++ok = eval(expr, {"__builtins__": {"isinstance": isinstance, "list": list, "set": set, "bool": bool}}, {"d": data})
++if not ok:
++    raise SystemExit(1)
++PY
++  then
++    echo "FAIL [$label]: JSON assertion failed ($expr)" >&2
++    exit 1
++  fi
++  echo "PASS [$label]: JSON verified"
++}
++
++# 1. Unauthenticated /health
++req GET /health "$APP_ORIGIN" ""
++assert_status "GET /health" 200
++assert_json "GET /health" 'd.get("ok") is True and d.get("mode") == "paper-read-only" and d.get("live_permission") is False and d.get("approvals_enabled") is False and {"/api/positions","/api/orders","/api/alerts","/api/reports"} <= set(d.get("endpoints", []))'
++
++# 2. Unauthenticated 401 with valid Origin, 403 with foreign Origin
++for path in /api/overview /api/positions /api/orders /api/alerts /api/reports /api/approvals; do
++  req GET "$path" "$APP_ORIGIN" ""
++  assert_status "unauth valid-origin GET $path" 401
++  req GET "$path" "https://foreign-origin.invalid" ""
++  assert_status "unauth foreign-origin GET $path" 403
++done
++req POST /api/approvals "$APP_ORIGIN" "" '{}'
++assert_status "unauth valid-origin POST /api/approvals" 401
++
++# 3. Authenticated login (password passed via stdin to python -> curl, never echoed)
++LOGIN_TMP="$(mktemp)"
++LOGIN_CODE="$(QIYUN_PW="$PASSWORD" python3 -c 'import json,os,sys; sys.stdout.write(json.dumps({"password": os.environ["QIYUN_PW"]}))' | curl -sS -o "$LOGIN_TMP" -w "%{http_code}" -X POST -H "Origin: $APP_ORIGIN" -H "X-Qiyun-Request: 1" -H "Content-Type: application/json" --data-binary @- "$API_URL/api/login")"
++if [[ "$LOGIN_CODE" != "200" ]]; then
++  rm -f "$LOGIN_TMP"
++  echo "FAIL [POST /api/login]: expected HTTP 200, got HTTP $LOGIN_CODE" >&2
++  exit 1
++fi
++TOKEN="$(python3 - "$LOGIN_TMP" <<'PY'
++import json, sys
++data = json.load(open(sys.argv[1], encoding="utf-8"))
++tok = data.get("token", "")
++if not isinstance(tok, str) or len(tok) != 64:
++    raise SystemExit(1)
++print(tok, end="")
++PY
++)"
++rm -f "$LOGIN_TMP"
++echo "PASS [POST /api/login]: HTTP 200 (token held in memory, not printed)"
++
++# 4. Authenticated read-only endpoints
++req GET /api/overview "$APP_ORIGIN" "$TOKEN"
++assert_status "GET /api/overview" 200
++
++req GET /api/positions "$APP_ORIGIN" "$TOKEN"
++assert_status "GET /api/positions" 200
++assert_json "GET /api/positions" 'isinstance(d.get("positions"), list) and d.get("live_permission") is False'
++
++req GET /api/orders "$APP_ORIGIN" "$TOKEN"
++assert_status "GET /api/orders" 200
++assert_json "GET /api/orders" 'isinstance(d.get("orders"), list) and d.get("live_permission") is False'
++
++req GET /api/alerts "$APP_ORIGIN" "$TOKEN"
++assert_status "GET /api/alerts" 200
++assert_json "GET /api/alerts" 'isinstance(d.get("alerts"), list) and d.get("live_permission") is False'
++
++req GET /api/reports "$APP_ORIGIN" "$TOKEN"
++assert_status "GET /api/reports" 200
++assert_json "GET /api/reports" 'isinstance(d.get("reports"), list) and d.get("live_permission") is False'
++
++# 5. Approvals must be disabled (403 mobile_approvals_disabled, live_permission: false)
++DIGEST="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
++req GET "/api/approvals?request_sha256=$DIGEST" "$APP_ORIGIN" "$TOKEN"
++assert_status "GET /api/approvals disabled" 403
++assert_json "GET /api/approvals disabled" 'd.get("error") == "mobile_approvals_disabled" and d.get("approvals_enabled") is False and d.get("live_permission") is False'
++
++req POST /api/approvals "$APP_ORIGIN" "$TOKEN" "{"request_sha256":"$DIGEST","approver_id":"owner-1"}"
++assert_status "POST /api/approvals disabled" 403
++assert_json "POST /api/approvals disabled" 'd.get("error") == "mobile_approvals_disabled" and d.get("approvals_enabled") is False and d.get("live_permission") is False'
++
++req POST /api/approvals "$APP_ORIGIN" "$TOKEN" "{"request_sha256":"$DIGEST","approver_id":"owner-1","enable_live":true,"live":true}"
++assert_status "POST /api/approvals enable_live rejected" 403
++assert_json "POST /api/approvals enable_live rejected" 'd.get("approvals_enabled") is False and d.get("live_permission") is False'
++
++# 6. Logout and confirm token is invalidated
++OLD_TOKEN="$TOKEN"
++req POST /api/logout "$APP_ORIGIN" "$OLD_TOKEN"
++assert_status "POST /api/logout" 200
++TOKEN=""
++
++req GET /api/positions "$APP_ORIGIN" "$OLD_TOKEN"
++assert_status "post-logout token rejected" 401
++
++echo "ALL MOBILE BACKEND VERIFICATION CHECKS PASSED (PAPER-only, live_permission=false, approvals disabled)."
+diff --git a/tests/mobile_pwa/fixtures/legacy/icon.svg b/tests/mobile_pwa/fixtures/legacy/icon.svg
+new file mode 100644
+index 0000000..d4c319b
+--- /dev/null
++++ b/tests/mobile_pwa/fixtures/legacy/icon.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#101827"/><path d="M92 350h68V235H92zm130 0h68V150h-68zm130 0h68V205h-68z" fill="#77a9ff"/><path d="m90 180 108 45 100-95 120 48" fill="none" stroke="#75d6ad" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/></svg>
+\ No newline at end of file
+diff --git a/tests/mobile_pwa/fixtures/legacy/index.html b/tests/mobile_pwa/fixtures/legacy/index.html
+new file mode 100644
+index 0000000..148aef0
+--- /dev/null
++++ b/tests/mobile_pwa/fixtures/legacy/index.html
+@@ -0,0 +1,141 @@
++<!doctype html>
++<html lang="zh-CN">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
++  <meta name="theme-color" content="#101827">
++  <meta name="description" content="启运 A 股量化系统手机管理面板（免费 PWA）">
++  <link rel="manifest" href="./manifest.webmanifest">
++  <link rel="icon" href="./icon.svg" type="image/svg+xml">
++  <title>启运量化 · 手机端</title>
++  <style>
++    :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--line:#26354b;--muted:#91a0b7;--text:#edf3fb;--blue:#77a9ff;--amber:#f3c879;--green:#75d6ad}
++    *{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#111d30 0,#0b1220 250px);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
++    main{max-width:760px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;padding:22px 2px 16px}.brand{font-size:21px;font-weight:750;letter-spacing:.3px}.sub{color:var(--muted);font-size:12px;margin-top:5px}.pill{font-size:11px;color:var(--amber);border:1px solid #735b30;border-radius:30px;padding:6px 9px;white-space:nowrap}
++    .hero{padding:19px;border:1px solid #31445e;border-radius:20px;background:linear-gradient(135deg,#1b2b43,#152033);box-shadow:0 12px 32px #0003}.hero h1{font-size:18px;margin:0 0 8px}.hero p{color:#b6c4d8;line-height:1.55;margin:0;font-size:13px}.section{margin:23px 0 10px;font-size:14px;color:#c6d2e3;font-weight:650}
++    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px;min-height:105px}.k{font-size:12px;color:var(--muted)}.v{font-size:18px;font-weight:700;margin-top:12px}.hint{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.45}
++    .list{background:var(--panel);border:1px solid var(--line);border-radius:15px;overflow:hidden}.item{display:flex;justify-content:space-between;gap:12px;padding:14px 15px;border-bottom:1px solid var(--line);font-size:13px}.item:last-child{border:0}.state{color:var(--amber);white-space:nowrap}
++    .actions{display:flex;gap:9px;margin-top:14px}.btn{border:1px solid #49658b;background:#213957;color:#f4f8ff;border-radius:12px;padding:11px 14px;font-weight:650;font-size:13px}.btn.secondary{background:#172337;border-color:var(--line);color:#c9d5e5}
++    .note{font-size:12px;color:var(--muted);line-height:1.6;margin:18px 2px}.foot{text-align:center;color:#64748b;font-size:11px;margin:25px 0 8px}a{color:var(--blue)}
++    .connect{margin-top:18px;padding:17px;background:var(--panel);border:1px solid var(--line);border-radius:16px}.connect label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px}.connect input{width:100%;padding:12px;border:1px solid #40516b;border-radius:10px;background:#0b1423;color:var(--text);font-size:14px}.connect .btn{margin-top:12px}.connect-status{font-size:12px;color:var(--amber);margin-top:10px;line-height:1.5}.account-values{font-size:13px;line-height:1.8;margin-top:10px;white-space:pre-line}
++    @media(min-width:600px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
++  </style>
++</head>
++<body>
++<main>
++  <header class="top"><div><div class="brand">启运量化</div><div class="sub">A 股智能研究与模拟交易 · 手机管理端</div></div><span class="pill">免费 PWA · PAPER</span></header>
++  <section class="hero">
++    <h1>欢迎使用手机管理面板</h1>
++    <p>这是部署第一阶段的可安装应用外壳。页面可离线打开；当前尚未连接行情、账户或交易服务，不会显示伪造的资金、持仓或信号。</p>
++    <div class="actions"><button class="btn" id="install" hidden>安装到主屏幕</button><button class="btn secondary" id="refresh">刷新页面</button></div>
++  </section>
++  <section class="connect" aria-label="模拟后台连接">
++    <strong>连接模拟后台</strong>
++    <p class="hint">后台尚未部署时，此处无法登录。只接受 HTTPS Worker 地址；密码仅用于本次登录请求，不会保存在浏览器存储中。</p>
++    <label for="api-url">Worker HTTPS 地址</label>
++    <input id="api-url" type="url" inputmode="url" placeholder="https://你的Worker地址.workers.dev" autocomplete="url">
++    <label for="api-password">模拟后台密码</label>
++    <input id="api-password" type="password" autocomplete="current-password" maxlength="256">
++    <div class="actions"><button class="btn" id="login">登录并读取模拟账户</button><button class="btn secondary" id="logout" hidden>退出</button></div>
++    <div class="connect-status" id="connect-status" role="status" aria-live="polite">未连接。请勿在此输入券商密码或真实账户凭据。</div>
++    <div class="account-values" id="account-values"></div>
++  </section>
++  <div class="section">账户概览</div>
++  <section class="grid" aria-label="账户概览">
++    <div class="tile"><div class="k">模拟账户</div><div class="v">未连接</div><div class="hint">等待后台服务部署</div></div>
++    <div class="tile"><div class="k">账户净值</div><div class="v">—</div><div class="hint">无实时或模拟数据</div></div>
++    <div class="tile"><div class="k">当前持仓</div><div class="v">—</div><div class="hint">未读取账户账本</div></div>
++    <div class="tile"><div class="k">今日盈亏</div><div class="v">—</div><div class="hint">未计算</div></div>
++  </section>
++  <div class="section">系统服务状态</div>
++  <section class="list">
++    <div class="item"><span>手机端页面 / 离线缓存</span><span class="state" id="offline">检测中</span></div>
++    <div class="item"><span>A 股行情服务</span><span class="state">未接入</span></div>
++    <div class="item"><span>SQLite 模拟账户后台</span><span class="state">代码已合并 · 待部署</span></div>
++    <div class="item"><span>策略信号 / 回测接口</span><span class="state">未接入</span></div>
++    <div class="item"><span>ntfy 手机推送</span><span class="state">代码已合并 · 待配置</span></div>
++    <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
++  </section>
++  <div class="section">安全边界</div>
++  <p class="note">本页面不接受券商密码、API 密钥或真实账户凭据。这里只用于独立 PAPER 后台的身份认证和只读展示；所有交易能力均保持关闭。登录令牌只保存在当前页面内存中，刷新页面后需要重新登录。</p>
++  <p class="note">iPhone 安装方法：在 Safari 打开本页面，点“分享”→“添加到主屏幕”。若未出现安装按钮，这是 iOS 的正常表现，可直接使用上述 Safari 菜单。</p>
++  <footer class="foot">启运 A 股量化系统 · 手机端第一阶段 · <a href="https://github.com/Jak810/a-share-quant-system">项目仓库</a></footer>
++</main>
++<script>
++  let installPrompt;
++  const installButton=document.getElementById("install");
++  window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;installButton.hidden=false;});
++  installButton.addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;installButton.hidden=true;});
++  document.getElementById("refresh").addEventListener("click",()=>location.reload());
++  const offline=document.getElementById("offline");
++  if("serviceWorker" in navigator && location.protocol.startsWith("http")){
++    navigator.serviceWorker.register("./sw.js").then(()=>offline.textContent="已启用").catch(()=>offline.textContent="不可用");
++  }else{offline.textContent="浏览器不支持";}
++
++  let sessionToken = null;
++  let apiBase = "";
++  const status = document.getElementById("connect-status");
++  const values = document.getElementById("account-values");
++  const loginButton = document.getElementById("login");
++  const logoutButton = document.getElementById("logout");
++  function setStatus(message) { status.textContent = message; }
++  function normalizeApiBase(raw) {
++    const parsed = new URL(raw);
++    if (parsed.protocol !== "https:" || !parsed.hostname.endsWith(".workers.dev") || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
++      throw new Error("请输入 Cloudflare workers.dev 的 HTTPS 根地址。");
++    }
++    return parsed.origin;
++  }
++  async function api(path, options = {}) {
++    const headers = {"X-Qiyun-Request":"1"};
++    if (options.body) headers["content-type"] = "application/json";
++    if (sessionToken) headers.authorization = "Bearer " + sessionToken;
++    const response = await fetch(apiBase + path, {
++      method: options.method || "GET",
++      headers,
++      ...(options.body ? {body:JSON.stringify(options.body)} : {})
++    });
++    const data = await response.json().catch(()=>({}));
++    if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
++    return data;
++  }
++  loginButton.addEventListener("click", async () => {
++    const passwordInput = document.getElementById("api-password");
++    const password = passwordInput.value;
++    passwordInput.value = "";
++    values.textContent = "";
++    if (!password) { setStatus("请输入独立的 PAPER 后台密码。"); return; }
++    loginButton.disabled = true;
++    try {
++      apiBase = normalizeApiBase(document.getElementById("api-url").value.trim());
++      const result = await api("/api/login", {method:"POST", body:{password}});
++      sessionToken = result.token;
++      const overview = await api("/api/overview");
++      if (!overview.connected || !overview.latest) {
++        setStatus("身份验证成功，但 D1 中尚无模拟账户数据。当前仍显示未连接。");
++        values.textContent = "请先完成安全的数据导入与恢复测试。";
++      } else {
++        const item = overview.latest;
++        setStatus("已连接 PAPER 只读后台 · 数据日期：" + item.session_date);
++        values.textContent = "账户编号：" + overview.account_id + "\n现金：" + item.cash + "\n市值：" + item.market_value + "\n总资产：" + item.total_asset + "\n持仓数量：" + (Array.isArray(item.positions) ? item.positions.length : "未知");
++      }
++      logoutButton.hidden = false;
++    } catch (error) {
++      try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
++      sessionToken = null;
++      setStatus("连接失败：" + (error instanceof Error ? error.message : "未知错误"));
++    } finally {
++      loginButton.disabled = false;
++    }
++  });
++  logoutButton.addEventListener("click", async () => {
++    try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
++    sessionToken = null;
++    values.textContent = "";
++    logoutButton.hidden = true;
++    setStatus("已退出；页面内存中的会话令牌已清除。");
++  });
++
++</script>
++</body>
++</html>
+\ No newline at end of file
+diff --git a/tests/mobile_pwa/fixtures/legacy/manifest.webmanifest b/tests/mobile_pwa/fixtures/legacy/manifest.webmanifest
+new file mode 100644
+index 0000000..d1e0560
+--- /dev/null
++++ b/tests/mobile_pwa/fixtures/legacy/manifest.webmanifest
+@@ -0,0 +1,15 @@
++{
++  "id": "./",
++  "name": "启运 A 股量化系统",
++  "short_name": "启运量化",
++  "description": "启运 A 股量化系统手机管理面板",
++  "lang": "zh-CN",
++  "start_url": "./index.html",
++  "scope": "./",
++  "display": "standalone",
++  "background_color": "#0b1220",
++  "theme_color": "#101827",
++  "icons": [
++    {"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
++  ]
++}
+\ No newline at end of file
+diff --git a/tests/mobile_pwa/fixtures/legacy/sw.js b/tests/mobile_pwa/fixtures/legacy/sw.js
+new file mode 100644
+index 0000000..23bef17
+--- /dev/null
++++ b/tests/mobile_pwa/fixtures/legacy/sw.js
+@@ -0,0 +1,13 @@
++const CACHE="qiyun-mobile-v1";
++const ASSETS=["./","./index.html","./manifest.webmanifest","./icon.svg"];
++self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
++self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key))))));
++self.addEventListener("fetch",event=>{
++  if(event.request.method!=="GET")return;
++  const url=new URL(event.request.url);
++  if(url.origin!==self.location.origin)return;
++  event.respondWith(caches.match(event.request).then(cached=>cached||fetch(event.request).then(response=>{
++    if(response.ok && url.pathname.includes("/mobile/")){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(event.request,copy));}
++    return response;
++  }).catch(()=>caches.match("./index.html"))));
++});
+\ No newline at end of file
+diff --git a/tests/mobile_pwa/mobile-ui.test.cjs b/tests/mobile_pwa/mobile-ui.test.cjs
+new file mode 100644
+index 0000000..ddfa515
+--- /dev/null
++++ b/tests/mobile_pwa/mobile-ui.test.cjs
+@@ -0,0 +1,196 @@
++#!/usr/bin/env node
++// Browser tests for Qiyun mobile UI: login resilience (F2), approvals disabled (F4), XSS escaping (F5).
++// Runs in Chromium only; does not establish iPhone Safari compatibility.
++"use strict";
++const assert = require("node:assert/strict");
++const fs = require("node:fs");
++const path = require("node:path");
++const http = require("node:http");
++const {test, before, after, beforeEach, afterEach} = require("node:test");
++
++function loadPlaywright() {
++  const candidates = [
++    process.env.PLAYWRIGHT_MODULE,
++    "playwright",
++    "playwright-core",
++    "/usr/local/lib/pnpm/5/.pnpm/playwright-core@1.59.1/node_modules/playwright-core"
++  ].filter(Boolean);
++  for (const candidate of candidates) {
++    try { return require(candidate); } catch (error) {
++      if (error.code !== "MODULE_NOT_FOUND") throw error;
++    }
++  }
++  throw new Error("Playwright is required. Install playwright or set PLAYWRIGHT_MODULE.");
++}
++const {chromium} = loadPlaywright();
++
++const ROOT = path.resolve(__dirname, "../..");
++const MOBILE_HTML = fs.readFileSync(path.join(ROOT, "mobile", "index.html"));
++const MOBILE_SW = fs.readFileSync(path.join(ROOT, "mobile", "sw.js"));
++const MOBILE_MANIFEST = fs.readFileSync(path.join(ROOT, "mobile", "manifest.webmanifest"));
++const MOBILE_ICON = fs.readFileSync(path.join(ROOT, "mobile", "icon.svg"));
++
++let browser, server, origin, context, page;
++let pageErrors = [];
++
++before(async () => {
++  const executablePath = process.env.CHROME_PATH ||
++    (process.env.PWA_USE_BUNDLED_BROWSER === "1" ? undefined :
++      (fs.existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : undefined));
++  const args = process.getuid && process.getuid() === 0 ? ["--no-sandbox"] : [];
++  browser = await chromium.launch({headless: true, executablePath, args});
++});
++
++after(async () => {
++  if (browser) await browser.close();
++});
++
++beforeEach(async () => {
++  server = http.createServer((req, res) => {
++    const p = new URL(req.url, "http://localhost").pathname;
++    if (p === "/" || p === "/index.html") { res.writeHead(200, {"Content-Type": "text/html; charset=utf-8"}); res.end(MOBILE_HTML); return; }
++    if (p === "/sw.js") { res.writeHead(200, {"Content-Type": "application/javascript; charset=utf-8"}); res.end(MOBILE_SW); return; }
++    if (p === "/manifest.webmanifest") { res.writeHead(200, {"Content-Type": "application/manifest+json"}); res.end(MOBILE_MANIFEST); return; }
++    if (p === "/icon.svg") { res.writeHead(200, {"Content-Type": "image/svg+xml"}); res.end(MOBILE_ICON); return; }
++    res.writeHead(404); res.end("missing");
++  });
++  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
++  origin = "http://127.0.0.1:" + server.address().port;
++  context = await browser.newContext({serviceWorkers: "block"});
++  page = await context.newPage();
++  page.on("pageerror", err => pageErrors.push(err.message));
++});
++
++afterEach(async () => {
++  if (context) await context.close();
++  if (server) {
++    server.closeAllConnections();
++    await new Promise(resolve => server.close(resolve));
++  }
++  const errs = pageErrors;
++  pageErrors = [];
++  assert.deepEqual(errs, [], "unexpected page JavaScript errors");
++});
++
++const WORKER_URL = "https://mock-qiyun.workers.dev";
++const MOCK_TOKEN = "a".repeat(64);
++
++async function mockWorker(handlers) {
++  const seen = [];
++  await page.route(WORKER_URL + "/**", async route => {
++    const req = route.request();
++    const url = new URL(req.url());
++    seen.push(req.method() + " " + url.pathname);
++    const handler = handlers[url.pathname];
++    if (!handler) {
++      await route.fulfill({status: 404, contentType: "application/json", body: JSON.stringify({error: "not_found"})});
++      return;
++    }
++    const resp = typeof handler === "function" ? handler(req) : handler;
++    await route.fulfill({
++      status: resp.status || 200,
++      contentType: "application/json",
++      body: JSON.stringify(resp.body || {})
++    });
++  });
++  return seen;
++}
++
++test("F4: mobile approvals form and submission handler are disabled and absent in UI", async () => {
++  await page.goto(origin + "/");
++  assert.equal(await page.locator("#approve").count(), 0);
++  assert.equal(await page.locator("#approval-digest").count(), 0);
++  assert.equal(await page.locator("#approver-id").count(), 0);
++  assert.equal(await page.locator("#approvals-disabled").isVisible(), true);
++  const text = await page.locator("#approvals-disabled").innerText();
++  assert.ok(text.includes("已关闭"), "disabled notice should state approvals are disabled");
++  assert.ok(text.includes("实盘权限保持关闭"), "disabled notice should confirm live remains off");
++});
++
++test("F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend)", async () => {
++  const seen = await mockWorker({
++    "/api/login": {status: 200, body: {ok: true, token: MOCK_TOKEN, expires_at: 9999999999}},
++    "/api/overview": {status: 200, body: {connected: true, account_id: "paper-1", latest: {session_date: "2026-12-30", cash: 100000, market_value: 0, total_asset: 100000, positions: []}}},
++    "/api/logout": {status: 200, body: {ok: true}}
++  });
++  await page.goto(origin + "/");
++  await page.fill("#api-url", WORKER_URL);
++  await page.fill("#api-password", "valid-test-password-123");
++  await page.click("#login");
++
++  await page.locator("#logout").waitFor({state: "visible"});
++  const statusText = await page.locator("#connect-status").innerText();
++  assert.ok(statusText.includes("已连接 PAPER 只读后台"), "login status must remain connected: " + statusText);
++  assert.equal(seen.includes("POST /api/logout"), false, "failed panels must not log the user out");
++  assert.equal(seen.some(s => s.includes("/api/approvals")), false, "UI must never call /api/approvals");
++
++  for (const id of ["positions", "orders", "alerts", "reports"]) {
++    const panelText = await page.locator("#" + id).innerText();
++    assert.ok(panelText.includes("面板暂不可用"), id + " should show visible error: " + panelText);
++  }
++
++  // Logout clears session and resets panels
++  await page.click("#logout");
++  await page.locator("#logout").waitFor({state: "hidden"});
++  assert.ok((await page.locator("#positions").innerText()).includes("尚未读取持仓"));
++});
++
++test("F2: partial panel failure isolates only the failing panel while healthy panels still render", async () => {
++  await mockWorker({
++    "/api/login": {status: 200, body: {ok: true, token: MOCK_TOKEN, expires_at: 9999999999}},
++    "/api/overview": {status: 200, body: {connected: true, account_id: "paper-1", latest: {session_date: "2026-12-30", cash: 50000, market_value: 50000, total_asset: 100000, positions: [{code: "600519", quantity: 100}]}}},
++    "/api/positions": {status: 200, body: {positions: [{code: "600519", quantity: 100}], live_permission: false}},
++    "/api/orders": {status: 500, body: {error: "orders_unavailable"}},
++    "/api/alerts": {status: 200, body: {alerts: [{message: "Risk check OK", severity: "INFO"}], live_permission: false}},
++    "/api/reports": {status: 503, body: {error: "reports_maintenance"}}
++  });
++  await page.goto(origin + "/");
++  await page.fill("#api-url", WORKER_URL);
++  await page.fill("#api-password", "valid-test-password-123");
++  await page.click("#login");
++
++  await page.locator("#logout").waitFor({state: "visible"});
++  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("600519"));
++  assert.ok((await page.locator("#positions").innerText()).includes("600519"));
++  assert.ok((await page.locator("#alerts").innerText()).includes("Risk check OK"));
++  assert.ok((await page.locator("#orders").innerText()).includes("orders_unavailable"));
++  assert.ok((await page.locator("#reports").innerText()).includes("reports_maintenance"));
++});
++
++test("F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution", async () => {
++  const xss1 = '<img src=x onerror="window.__xss=1">';
++  const xss2 = '<script>window.__xss=2<\/script>';
++  const xss3 = '"><svg onload="window.__xss=3">';
++  const xss4 = '<a href="javascript:window.__xss=4">click</a>';
++
++  await mockWorker({
++    "/api/login": {status: 200, body: {ok: true, token: MOCK_TOKEN, expires_at: 9999999999}},
++    "/api/overview": {status: 200, body: {connected: true, account_id: "paper-xss", latest: {session_date: "2026-12-30", cash: 100000, market_value: 0, total_asset: 100000, positions: []}}},
++    "/api/positions": {status: 200, body: {positions: [{code: xss1, quantity: xss3}], live_permission: false}},
++    "/api/orders": {status: 200, body: {orders: [{code: xss2, side: xss1, status: xss3}], live_permission: false}},
++    "/api/alerts": {status: 200, body: {alerts: [{message: xss3, severity: xss4}], live_permission: false}},
++    "/api/reports": {status: 200, body: {reports: [{title: xss4}], live_permission: false}}
++  });
++
++  await page.goto(origin + "/");
++  await page.fill("#api-url", WORKER_URL);
++  await page.fill("#api-password", "valid-test-password-123");
++  await page.click("#login");
++
++  await page.waitForFunction(() => document.getElementById("positions").innerText.includes("<img"));
++  const result = await page.evaluate(() => ({
++    xss: window.__xss,
++    injectedNodes: document.querySelectorAll("#positions img, #orders script, #alerts svg, #reports a, #positions svg, #orders img").length,
++    positionsText: document.getElementById("positions").innerText,
++    ordersText: document.getElementById("orders").innerText,
++    alertsText: document.getElementById("alerts").innerText,
++    reportsText: document.getElementById("reports").innerText
++  }));
++
++  assert.equal(result.xss, undefined, "XSS payload must never execute");
++  assert.equal(result.injectedNodes, 0, "no HTML elements may be injected into panels");
++  assert.ok(result.positionsText.includes(xss1), "payload should render literally as text");
++  assert.ok(result.ordersText.includes(xss2), "script tag should render literally as text");
++  assert.ok(result.alertsText.includes(xss3), "svg payload should render literally as text");
++  assert.ok(result.reportsText.includes(xss4), "anchor payload should render literally as text");
++});
+diff --git a/tests/mobile_pwa/service-worker.test.cjs b/tests/mobile_pwa/service-worker.test.cjs
+new file mode 100644
+index 0000000..4fd8607
+--- /dev/null
++++ b/tests/mobile_pwa/service-worker.test.cjs
+@@ -0,0 +1,504 @@
++#!/usr/bin/env node
++// Browser tests for the Qiyun mobile service worker.
++// These tests run in Chromium only and do not establish iPhone Safari compatibility.
++"use strict";
++const assert = require("node:assert/strict");
++const fs = require("node:fs");
++const os = require("node:os");
++const path = require("node:path");
++const http = require("node:http");
++const {execFileSync} = require("node:child_process");
++const {test, before, after, beforeEach, afterEach} = require("node:test");
++
++function loadPlaywright() {
++  const candidates = [
++    process.env.PLAYWRIGHT_MODULE,
++    "playwright",
++    "playwright-core",
++    "/usr/local/lib/pnpm/5/.pnpm/playwright-core@1.59.1/node_modules/playwright-core"
++  ].filter(Boolean);
++  for (const candidate of candidates) {
++    try { return require(candidate); } catch (error) {
++      if (error.code !== "MODULE_NOT_FOUND") throw error;
++    }
++  }
++  throw new Error("Playwright is required. Install playwright or set PLAYWRIGHT_MODULE.");
++}
++const {chromium} = loadPlaywright();
++
++const ROOT = path.resolve(__dirname, "../..");
++const BASE = "/a-share-quant-system/";
++const TYPES = {
++  ".html": "text/html; charset=utf-8",
++  ".js": "application/javascript; charset=utf-8",
++  ".webmanifest": "application/manifest+json",
++  ".svg": "image/svg+xml"
++};
++const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
++
++function readDir(dir) {
++  const files = {};
++  for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
++    const full = path.join(dir, entry.name);
++    if (entry.isDirectory()) {
++      for (const [name, data] of Object.entries(readDir(full))) files[entry.name + "/" + name] = data;
++    } else files[entry.name] = fs.readFileSync(full);
++  }
++  return files;
++}
++function writeDir(dir, files) {
++  for (const [name, data] of Object.entries(files)) {
++    const full = path.join(dir, name);
++    fs.mkdirSync(path.dirname(full), {recursive: true});
++    fs.writeFileSync(full, data);
++  }
++}
++function git(cwd, ...args) {
++  return execFileSync("git", ["-C", cwd, ...args], {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}).trim();
++}
++
++const legacy = readDir(path.join(__dirname, "fixtures", "legacy"));
++const current = readDir(path.join(ROOT, "mobile"));
++const CURRENT_BUILD = current["index.html"].toString().match(/<span id="build-version" data-build="([^"]+)"/)[1];
++const ROLLBACK_BUILD = CURRENT_BUILD === "test-rollback-a" ? "test-rollback-b" : "test-rollback-a";
++
++function changedRelease(version) {
++  const files = {...current};
++  files["index.html"] = Buffer.from(current["index.html"].toString().replaceAll(CURRENT_BUILD, version));
++  files["icon.svg"] = Buffer.from(current["icon.svg"].toString().replace("</svg>", "<!-- " + version + " --></svg>"));
++  return files;
++}
++
++let rollback, tmp, browser;
++let server, origin, context, page, deployed, down, stalled, failStatus, requests;
++
++function buildRollback() {
++  const repo = path.join(tmp, "repo");
++  fs.mkdirSync(repo, {recursive: true});
++  git(repo, "init", "-q");
++  git(repo, "config", "user.email", "test@example.invalid");
++  git(repo, "config", "user.name", "Local test");
++  git(repo, "config", "commit.gpgsign", "false");
++  writeDir(path.join(repo, "mobile"), legacy);
++  git(repo, "add", ".");
++  git(repo, "commit", "-qm", "legacy");
++  const previous = git(repo, "rev-parse", "HEAD");
++  writeDir(path.join(repo, "mobile"), current);
++  fs.writeFileSync(path.join(repo, "mobile", "added-in-release.txt"), "new release only");
++  fs.mkdirSync(path.join(repo, "scripts"));
++  fs.copyFileSync(path.join(ROOT, "scripts", "rollback_mobile_frontend.py"),
++                  path.join(repo, "scripts", "rollback_mobile_frontend.py"));
++  git(repo, "add", ".");
++  git(repo, "commit", "-qm", "release");
++  execFileSync(process.env.PYTHON || "python3", [
++    path.join(repo, "scripts", "rollback_mobile_frontend.py"),
++    "--to", previous, "--version", ROLLBACK_BUILD
++  ], {encoding: "utf8"});
++  return readDir(path.join(repo, "mobile"));
++}
++
++before(async () => {
++  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qiyun-pwa-"));
++  const executablePath = process.env.CHROME_PATH ||
++    (process.env.PWA_USE_BUNDLED_BROWSER === "1" ? undefined :
++      (fs.existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : undefined));
++  const args = process.getuid && process.getuid() === 0 ? ["--no-sandbox"] : [];
++  browser = await chromium.launch({headless: true, executablePath, args});
++  console.log("# Browser: " + browser.browserType().name() + " " + browser.version() +
++              " (not iPhone Safari)");
++});
++after(async () => {
++  if (browser) await browser.close();
++  if (tmp) fs.rmSync(tmp, {recursive: true, force: true});
++});
++
++beforeEach(async () => {
++  deployed = current;
++  down = false; stalled = false; failStatus = 0; requests = [];
++  server = http.createServer((req, res) => {
++    if (down) { req.socket.destroy(); return; }
++    const url = new URL(req.url, "http://localhost");
++    requests.push(req.method + " " + url.pathname + url.search);
++    if (stalled) return;
++    if (url.pathname.startsWith(BASE + "api/")) {
++      res.writeHead(200, {"Content-Type": "application/json", "Cache-Control": "max-age=600"});
++      res.end(JSON.stringify({private: "account-data"}));
++      return;
++    }
++    if (!url.pathname.startsWith(BASE)) { res.writeHead(404); res.end("missing"); return; }
++    if (failStatus) { res.writeHead(failStatus); res.end("server error"); return; }
++    let name = url.pathname.slice(BASE.length) || "index.html";
++    const data = deployed[name];
++    if (!data) { res.writeHead(404); res.end("missing"); return; }
++    const send = () => {
++      res.writeHead(200, {
++        "Content-Type": TYPES[path.extname(name)] || "application/octet-stream",
++        "Cache-Control": "max-age=600"
++      });
++      res.end(data);
++    };
++    send();
++  });
++  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
++  origin = "http://127.0.0.1:" + server.address().port;
++  context = await browser.newContext({serviceWorkers: "allow"});
++  page = await context.newPage();
++  page.on("pageerror", error => { pageErrors.push(error.message); });
++});
++let pageErrors = [];
++afterEach(async () => {
++  if (context) await context.close();
++  if (server) {
++    server.closeAllConnections();
++    await new Promise(resolve => server.close(resolve));
++  }
++  const errors = pageErrors;
++  pageErrors = [];
++  assert.deepEqual(errors, [], "page JavaScript errors");
++});
++
++async function until(fn, message, timeout = 10000) {
++  const start = Date.now();
++  let last;
++  while (Date.now() - start < timeout) {
++    try {
++      if (await fn()) return;
++    } catch (error) { last = error; }
++    await sleep(100);
++  }
++  throw new Error("Timed out: " + message + (last ? " (" + last.message + ")" : ""));
++}
++
++async function open(suffix = "") {
++  await page.goto(origin + BASE + suffix);
++  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
++  try {
++    await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), "service worker control", 2000);
++  } catch (_) {
++    // Allow a worker that only controls pages after reload to reach the behavioral assertions.
++    await page.reload();
++  }
++  await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), "service worker control");
++}
++async function version() {
++  return page.evaluate(() => {
++    const marker = document.getElementById("build-version");
++    if (marker) return marker.dataset.build;
++    return document.querySelector("script") && document.documentElement.innerHTML.includes("loadControlPanels")
++      ? "unmarked-pr34" : "legacy";
++  });
++}
++async function cacheNames() {
++  return page.evaluate(async () => (await caches.keys()).sort());
++}
++async function cacheEntries(name = "qiyun-mobile-v2") {
++  return page.evaluate(async cacheName => {
++    const cache = await caches.open(cacheName);
++    const result = {};
++    for (const request of await cache.keys()) {
++      result[new URL(request.url).pathname] = await (await cache.match(request)).text();
++    }
++    return result;
++  }, name);
++}
++async function expectCached(files) {
++  await until(async () => {
++    const entries = await cacheEntries();
++    return entries[BASE + "index.html"] === files["index.html"].toString();
++  }, "cached HTML matches deployed content");
++}
++async function workerInfo() {
++  return page.evaluate(() => new Promise(resolve => {
++    const channel = new MessageChannel();
++    const done = value => { clearTimeout(timer); try { channel.port1.close(); } catch (_) {} resolve(value); };
++    const timer = setTimeout(() => done(null), 1000);
++    channel.port1.onmessage = event => done(event.data);
++    const controller = navigator.serviceWorker.controller;
++    if (!controller) { done(null); return; }
++    controller.postMessage({type: "QIYUN_CACHE_INFO"}, [channel.port2]);
++  }));
++}
++async function seedLegacy() {
++  deployed = legacy;
++  // The legacy worker does not claim clients; a reload is needed to control the page.
++  await page.goto(origin + BASE);
++  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
++  await page.reload();
++  await until(() => page.evaluate(() => !!navigator.serviceWorker.controller), "legacy service worker control");
++  assert.equal(await version(), "legacy");
++  await until(async () => (await cacheNames()).includes("qiyun-mobile-v1"), "legacy cache");
++  assert.deepEqual(await cacheNames(), ["qiyun-mobile-v1"]);
++}
++async function migrate() {
++  await page.goto(origin + BASE);
++  await page.evaluate(async () => {
++    const reg = await navigator.serviceWorker.getRegistration();
++    if (reg) await reg.update();
++  });
++  await until(async () => {
++    const names = await cacheNames();
++    if (!names.includes("qiyun-mobile-v2") || names.includes("qiyun-mobile-v1")) return false;
++    const info = await workerInfo();
++    return info && info.cache === "qiyun-mobile-v2";
++  }, "migration to network-first worker");
++  await page.reload();
++}
++async function fetchText(relative, options) {
++  return page.evaluate(async ({relative, options}) => {
++    try {
++      const response = await fetch(relative, options);
++      return {status: response.status, text: await response.text(), cache: response.headers.get("X-Qiyun-Cache")};
++    } catch (error) {
++      return {error: String(error)};
++    }
++  }, {relative, options});
++}
++
++test("first install: precaches only the public shell and shows the build without login", async () => {
++  await open();
++  assert.equal(await version(), CURRENT_BUILD);
++  assert.equal(await page.locator("#build-version").isVisible(), true);
++  assert.deepEqual(await cacheNames(), ["qiyun-mobile-v2"]);
++  assert.deepEqual(Object.keys(await cacheEntries()).sort(),
++    [BASE + "icon.svg", BASE + "index.html", BASE + "manifest.webmanifest"].sort());
++  assert.deepEqual(await workerInfo(), {cache: "qiyun-mobile-v2", strategy: "network-first"});
++  assert.equal(await page.locator("#update-notice").isVisible(), false);
++  assert.equal(await page.evaluate(async () =>
++    (await navigator.serviceWorker.getRegistration()).updateViaCache), "none");
++  await context.setOffline(true);
++  await page.reload();
++  assert.equal(await version(), CURRENT_BUILD);
++});
++
++test("legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches", async () => {
++  await seedLegacy();
++  await page.evaluate(async () => {
++    await (await caches.open("another-project-cache")).put("./unrelated", new Response("keep"));
++    await (await caches.open("qiyun-mobile-v0")).put("./obsolete", new Response("delete"));
++  });
++  deployed = current;
++  await page.goto(origin + BASE);
++  // The browser checks for a worker update on navigation; neither the tester nor
++  // the test clears site data or forces an update here.
++  await until(async () => {
++    const names = await cacheNames();
++    return names.includes("qiyun-mobile-v2") && !names.includes("qiyun-mobile-v1");
++  }, "automatic migration on navigation and legacy cache deletion");
++  const info = await workerInfo();
++  assert.deepEqual(info, {cache: "qiyun-mobile-v2", strategy: "network-first"});
++  await page.reload();
++  assert.equal(await version(), CURRENT_BUILD);
++  assert.equal(await page.locator("#positions").count(), current["index.html"].toString().includes('id="positions"') ? 1 : 0);
++  assert.deepEqual(await cacheNames(), ["another-project-cache", "qiyun-mobile-v2"]);
++  await expectCached(current);
++});
++
++test("deployment: returning users get new HTML and assets despite HTTP max-age=600", async () => {
++  await open();
++  await page.reload();
++  await fetchText("./icon.svg");
++  await fetchText("./manifest.webmanifest");
++  const next = changedRelease("mobile-pr34-v3");
++  next["manifest.webmanifest"] = Buffer.from(current["manifest.webmanifest"].toString().replace("启运量化", "启运量化 v3"));
++  deployed = next;
++  assert.deepEqual(next["sw.js"], current["sw.js"], "content-only deployment");
++
++  await page.close();
++  page = await context.newPage();
++  await page.goto(origin + BASE);
++  assert.equal(await version(), "mobile-pr34-v3");
++  assert.equal((await fetchText("./icon.svg")).text, next["icon.svg"].toString());
++  assert.equal((await fetchText("./manifest.webmanifest")).text, next["manifest.webmanifest"].toString());
++  await page.goto(origin + BASE + "index.html?source=home");
++  assert.equal(await version(), "mobile-pr34-v3");
++  await expectCached(next);
++  assert.deepEqual(await cacheNames(), ["qiyun-mobile-v2"]);
++});
++
++test("update detection: an open page prompts for content and worker updates without losing its state", async () => {
++  await open();
++  await expectCached(current);
++  await page.fill("#api-url", "https://example.workers.dev");
++
++  const next = changedRelease("mobile-pr34-v3");
++  deployed = next;
++  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
++  await page.locator("#update-notice").waitFor({state: "visible"});
++  assert.equal(await version(), CURRENT_BUILD, "no automatic reload");
++  assert.equal(await page.inputValue("#api-url"), "https://example.workers.dev");
++  await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
++  await until(async () => (await version()) === "mobile-pr34-v3", "prompt reload");
++  await sleep(500);
++  assert.equal(await page.locator("#update-notice").isVisible(), false);
++
++  const third = changedRelease("mobile-pr34-v4");
++  third["sw.js"] = Buffer.from(current["sw.js"].toString().replaceAll("qiyun-mobile-v2", "qiyun-mobile-v3"));
++  deployed = third;
++  await page.evaluate(() => window.dispatchEvent(new Event("online")));
++  await page.locator("#update-notice").waitFor({state: "visible"});
++  await until(async () => {
++    const info = await workerInfo();
++    return info && info.cache === "qiyun-mobile-v3";
++  }, "new worker activation");
++  await until(async () => JSON.stringify(await cachesList()) === JSON.stringify(["qiyun-mobile-v3"]), "v2 deletion");
++  await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
++  assert.equal(await version(), "mobile-pr34-v4");
++});
++function cachesList() { return cacheNames(); }
++
++test("offline: serves the last online shell and assets, then recovers online", async () => {
++  await open();
++  const next = changedRelease("mobile-pr34-v3");
++  deployed = next;
++  await page.reload();
++  assert.equal(await version(), "mobile-pr34-v3");
++  await fetchText("./icon.svg");
++  await expectCached(next);
++
++  await context.setOffline(true);
++  for (const suffix of ["", "index.html", "index.html?source=home"]) {
++    const response = await page.goto(origin + BASE + suffix);
++    assert.equal(response.status(), 200);
++    assert.equal(await version(), "mobile-pr34-v3");
++  }
++  const icon = await fetchText("./icon.svg");
++  assert.equal(icon.cache, "offline");
++  assert.equal(icon.text, next["icon.svg"].toString());
++  assert.equal((await fetchText("./manifest.webmanifest")).status, 200);
++
++  await context.setOffline(false);
++  deployed = current;
++  await page.reload();
++  assert.equal(await version(), CURRENT_BUILD);
++});
++
++test("server errors: 404 is not cached; 503 and timeout fall back to the saved shell", async () => {
++  await open();
++  await expectCached(current);
++  failStatus = 404;
++  assert.equal((await fetchText("./index.html")).status, 404);
++  await expectCached(current);
++
++  failStatus = 503;
++  const unavailable = await fetchText("./index.html");
++  assert.equal(unavailable.status, 200);
++  assert.equal(unavailable.cache, "offline");
++  assert.equal(unavailable.text, current["index.html"].toString());
++
++  failStatus = 0;
++  stalled = true;
++  const slow = await fetchText("./index.html");
++  assert.equal(slow.status, 200);
++  assert.equal(slow.cache, "offline");
++  stalled = false;
++  server.closeAllConnections();
++});
++
++test("rollback: restores previous content, retains the new worker, and reaches users with different caches", async () => {
++  rollback = buildRollback();
++  assert.deepEqual(rollback["sw.js"], current["sw.js"]);
++  assert.equal(rollback["added-in-release.txt"], undefined);
++  assert.equal(rollback["index.html"].toString().includes('id="positions"'), false);
++  assert.equal(rollback["index.html"].toString().includes('updateViaCache:"none"'), true);
++  assert.equal(git(path.join(tmp, "repo"), "diff", "--name-only", "--", "mobile/sw.js"), "");
++
++  // User A is on the new release.
++  await open();
++  const releasePage = page;
++  const releaseContext = context;
++
++  // User B never installed the release and still has the legacy worker.
++  context = await browser.newContext({serviceWorkers: "allow"});
++  page = await context.newPage();
++  const legacyContext = context;
++  try {
++    await seedLegacy();
++    const legacyPage = page;
++
++    // User C stopped on an intermediate fixed release.
++    const middleContext = await browser.newContext({serviceWorkers: "allow"});
++    try {
++      context = middleContext;
++      page = await context.newPage();
++      deployed = changedRelease("mobile-pr34-v3");
++      await open();
++      assert.equal(await version(), "mobile-pr34-v3");
++      await expectCached(deployed);
++      const middlePage = page;
++
++      deployed = rollback;
++      context = releaseContext; page = releasePage;
++      await page.goto(origin + BASE);
++      assert.equal(await version(), ROLLBACK_BUILD);
++      assert.equal(await page.locator("#positions").count(), 0);
++      await expectCached(rollback);
++
++      context = legacyContext; page = legacyPage;
++      await migrate();
++      assert.equal(await version(), ROLLBACK_BUILD);
++      assert.deepEqual(await cacheNames(), ["qiyun-mobile-v2"]);
++
++      context = middleContext; page = middlePage;
++      await page.goto(origin + BASE);
++      assert.equal(await version(), ROLLBACK_BUILD);
++      await expectCached(rollback);
++      await context.setOffline(true);
++      await page.reload();
++      assert.equal(await version(), ROLLBACK_BUILD);
++      await context.setOffline(false);
++
++      // Rolled-back users still detect and receive a later release.
++      deployed = current;
++      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
++      await page.locator("#update-notice").waitFor({state: "visible"});
++      await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
++      assert.equal(await version(), CURRENT_BUILD);
++    } finally {
++      await middleContext.close();
++    }
++  } finally {
++    await legacyContext.close();
++    context = releaseContext;
++    page = releasePage;
++  }
++});
++
++test("privacy: API, authenticated, and unknown requests are never cached", async () => {
++  await open();
++  await fetchText("./api/positions");
++  await fetchText("./api/login", {method: "POST", body: "test"});
++  await fetchText("./index.html?private=1", {headers: {Authorization: "Bearer test"}});
++  await fetchText("./unknown.json");
++  await page.waitForTimeout(300);
++  const all = await page.evaluate(async () => {
++    const rows = [];
++    for (const name of await caches.keys()) {
++      const cache = await caches.open(name);
++      for (const request of await cache.keys()) {
++        rows.push({url: request.url, text: await (await cache.match(request)).text()});
++      }
++    }
++    return rows;
++  });
++  assert.deepEqual(all.map(row => new URL(row.url).pathname).sort(),
++    [BASE + "icon.svg", BASE + "index.html", BASE + "manifest.webmanifest"].sort());
++  assert.equal(all.some(row => row.text.includes('"account-data"')), false);
++  await context.setOffline(true);
++  assert.ok((await fetchText("./api/positions", {cache: "no-store"})).error, "API requests have no service-worker cached offline response");
++});
++
++test("offline without a saved shell: returns 503 instead of private or unrelated content", async () => {
++  await open();
++  await page.evaluate(async () => {
++    const cache = await caches.open("qiyun-mobile-v2");
++    await cache.delete(new URL("./index.html", location.href).href);
++  });
++  await sleep(300);
++  await page.evaluate(async () => {
++    const cache = await caches.open("qiyun-mobile-v2");
++    await cache.delete(new URL("./index.html", location.href).href);
++  });
++  await context.setOffline(true);
++  const response = await page.goto(origin + BASE);
++  assert.equal(response.status(), 503);
++});
+diff --git a/tests/mobile_pwa/worker.test.cjs b/tests/mobile_pwa/worker.test.cjs
+new file mode 100644
+index 0000000..ea9cdf2
+--- /dev/null
++++ b/tests/mobile_pwa/worker.test.cjs
+@@ -0,0 +1,194 @@
++#!/usr/bin/env node
++// Unit tests for cloudflare/worker/src/index.js and scripts/verify_mobile_backend.sh.
++"use strict";
++const assert = require("node:assert/strict");
++const fs = require("node:fs");
++const http = require("node:http");
++const path = require("node:path");
++const {pathToFileURL} = require("node:url");
++const {execFile} = require("node:child_process");
++const {promisify} = require("node:util");
++const execFileAsync = promisify(execFile);
++const {DatabaseSync} = require("node:sqlite");
++const {test, before} = require("node:test");
++
++const ROOT = path.resolve(__dirname, "../..");
++const APP_ORIGIN = "https://jak810.github.io";
++const TEST_PASSWORD = "test-mobile-secret-password-2026";
++const TEST_DATA_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef";
++
++let worker;
++
++function createMockD1() {
++  const db = new DatabaseSync(":memory:");
++  const migDir = path.join(ROOT, "cloudflare", "worker", "migrations");
++  for (const file of fs.readdirSync(migDir).filter(f => f.endsWith(".sql")).sort()) {
++    db.exec(fs.readFileSync(path.join(migDir, file), "utf8"));
++  }
++  return {
++    _db: db,
++    prepare(sql) {
++      let params = [];
++      const stmt = {
++        bind(...args) { params = args; return stmt; },
++        async first() { return db.prepare(sql).get(...params) || null; },
++        async all() { return {results: db.prepare(sql).all(...params)}; },
++        async run() { return db.prepare(sql).run(...params); }
++      };
++      return stmt;
++    },
++    async batch(statements) {
++      for (const s of statements) await s.run();
++    }
++  };
++}
++
++function makeEnv(db) {
++  return {
++    DB: db,
++    APP_ORIGIN,
++    MOBILE_PASSWORD: TEST_PASSWORD,
++    PAPER_DATA_KEY: TEST_DATA_KEY
++  };
++}
++
++async function call(env, method, pathname, {origin = APP_ORIGIN, token = null, body = null, reqHeader = "1", ip = "203.0.113.10"} = {}) {
++  const headers = new Headers();
++  if (origin) headers.set("Origin", origin);
++  if (reqHeader) headers.set("X-Qiyun-Request", reqHeader);
++  if (token) headers.set("Authorization", "Bearer " + token);
++  if (ip) headers.set("CF-Connecting-IP", ip);
++  if (body !== null) headers.set("Content-Type", "application/json");
++  const req = new Request("https://qiyun-mobile-api.example.workers.dev" + pathname, {
++    method,
++    headers,
++    body: body !== null ? JSON.stringify(body) : undefined
++  });
++  const res = await worker.fetch(req, env);
++  return {status: res.status, json: await res.json().catch(() => null), headers: res.headers};
++}
++
++before(async () => {
++  const mod = await import(pathToFileURL(path.join(ROOT, "cloudflare", "worker", "src", "index.js")).href);
++  worker = mod.default;
++});
++
++test("Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints", async () => {
++  const env = makeEnv(createMockD1());
++  const res = await call(env, "GET", "/health", {origin: null, reqHeader: null});
++  assert.equal(res.status, 200);
++  assert.equal(res.json.ok, true);
++  assert.equal(res.json.mode, "paper-read-only");
++  assert.equal(res.json.live_permission, false);
++  assert.equal(res.json.approvals_enabled, false);
++  for (const ep of ["/api/positions", "/api/orders", "/api/alerts", "/api/reports"]) {
++    assert.ok(res.json.endpoints.includes(ep), "missing endpoint " + ep);
++  }
++  assert.equal(res.json.endpoints.includes("/api/approvals"), false);
++});
++
++test("Worker rejects foreign origin (403) and unauthenticated requests (401)", async () => {
++  const env = makeEnv(createMockD1());
++  for (const p of ["/api/positions", "/api/orders", "/api/alerts", "/api/reports", "/api/approvals"]) {
++    const foreign = await call(env, "GET", p, {origin: "https://evil.example"});
++    assert.equal(foreign.status, 403);
++    const unauth = await call(env, "GET", p);
++    assert.equal(unauth.status, 401);
++  }
++});
++
++test("Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false", async () => {
++  const db = createMockD1();
++  const env = makeEnv(db);
++  const login = await call(env, "POST", "/api/login", {body: {password: TEST_PASSWORD}});
++  assert.equal(login.status, 200);
++  const token = login.json.token;
++
++  const digest = "a".repeat(64);
++  for (const attempt of [
++    ["GET", "/api/approvals?request_sha256=" + digest, null],
++    ["POST", "/api/approvals", {request_sha256: digest, approver_id: "owner-1"}],
++    ["POST", "/api/approvals", {request_sha256: digest, approver_id: "owner-2", enable_live: true, live: true}]
++  ]) {
++    const res = await call(env, attempt[0], attempt[1], {token, body: attempt[2]});
++    assert.equal(res.status, 403);
++    assert.equal(res.json.error, "mobile_approvals_disabled");
++    assert.equal(res.json.approvals_enabled, false);
++    assert.equal(res.json.live_permission, false);
++    assert.equal(res.json.dual_approval_complete, undefined);
++  }
++  const count = db._db.prepare("SELECT COUNT(*) AS n FROM paper_approvals").get().n;
++  assert.equal(count, 0, "paper_approvals must remain empty when disabled");
++});
++
++test("Worker read-only endpoints return expected arrays and live_permission:false", async () => {
++  const db = createMockD1();
++  const env = makeEnv(db);
++  const login = await call(env, "POST", "/api/login", {body: {password: TEST_PASSWORD}});
++  const token = login.json.token;
++
++  const pos = await call(env, "GET", "/api/positions", {token});
++  assert.equal(pos.status, 200);
++  assert.deepEqual(pos.json.positions, []);
++  assert.equal(pos.json.live_permission, false);
++
++  const ord = await call(env, "GET", "/api/orders", {token});
++  assert.equal(ord.status, 200);
++  assert.deepEqual(ord.json.orders, []);
++  assert.equal(ord.json.live_permission, false);
++
++  const alt = await call(env, "GET", "/api/alerts", {token});
++  assert.equal(alt.status, 200);
++  assert.deepEqual(alt.json.alerts, []);
++  assert.equal(alt.json.live_permission, false);
++
++  const rep = await call(env, "GET", "/api/reports", {token});
++  assert.equal(rep.status, 200);
++  assert.deepEqual(rep.json.reports, []);
++  assert.equal(rep.json.live_permission, false);
++
++  const out = await call(env, "POST", "/api/logout", {token});
++  assert.equal(out.status, 200);
++  const after = await call(env, "GET", "/api/positions", {token});
++  assert.equal(after.status, 401);
++});
++
++test("F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets", async () => {
++  const db = createMockD1();
++  const env = makeEnv(db);
++  const server = http.createServer(async (req, res) => {
++    const chunks = [];
++    for await (const c of req) chunks.push(c);
++    const body = chunks.length ? Buffer.concat(chunks) : undefined;
++    const headers = new Headers();
++    for (const [k, v] of Object.entries(req.headers)) {
++      if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
++    }
++    headers.set("CF-Connecting-IP", "203.0.113.20");
++    const wReq = new Request("https://local.workers.dev" + req.url, {method: req.method, headers, body});
++    const wRes = await worker.fetch(wReq, env);
++    const outHeaders = {};
++    wRes.headers.forEach((v, k) => { outHeaders[k] = v; });
++    res.writeHead(wRes.status, outHeaders);
++    res.end(Buffer.from(await wRes.arrayBuffer()));
++  });
++  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
++  try {
++    const port = server.address().port;
++    const {stdout: output} = await execFileAsync("bash", [path.join(ROOT, "scripts", "verify_mobile_backend.sh")], {
++      encoding: "utf8",
++      env: {
++        ...process.env,
++        QIYUN_MOBILE_API_URL: "http://127.0.0.1:" + port,
++        QIYUN_MOBILE_PASSWORD: TEST_PASSWORD,
++        QIYUN_ALLOW_LOCALHOST_TEST: "1"
++      }
++    });
++    assert.ok(output.includes("ALL MOBILE BACKEND VERIFICATION CHECKS PASSED"));
++    assert.equal(output.includes(TEST_PASSWORD), false, "password must never appear in output");
++    assert.equal(/[a-f0-9]{64}/.test(output), false, "session token must never appear in output");
++  } finally {
++    server.closeAllConnections();
++    await new Promise(resolve => server.close(resolve));
++  }
++});
+-- 
+2.47.3
+
