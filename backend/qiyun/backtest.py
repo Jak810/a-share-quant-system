@@ -512,13 +512,13 @@ class EventBacktester:
                             retry_sells.append(order)
                             intent_store.submit_order(
                                 intent_id=order.order_id,
-                                order_id=f"{order.order_id}:{bar.timestamp.date().isoformat()}:halt",
+                                order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:halt",
                                 quantity=intent_store.get_intent(order.order_id).remaining_quantity,
                                 submitted_at=bar.timestamp,
                                 session_date=bar.timestamp.date(), reason="suspended",
                             )
                             intent_store.record_order_outcome(
-                                order_id=f"{order.order_id}:{bar.timestamp.date().isoformat()}:halt",
+                                order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:halt",
                                 status=ORDER_BLOCKED, occurred_at=bar.timestamp, reason="suspended",
                             )
                         else:
@@ -533,12 +533,12 @@ class EventBacktester:
                         retry_sells.append(order)
                         intent_store.submit_order(
                             intent_id=order.order_id,
-                            order_id=f"{order.order_id}:{bar.timestamp.date().isoformat()}:limit",
+                            order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:limit",
                             quantity=order.quantity, submitted_at=bar.timestamp,
                             session_date=bar.timestamp.date(), reason="limit_down_sell_blocked",
                         )
                         intent_store.record_order_outcome(
-                            order_id=f"{order.order_id}:{bar.timestamp.date().isoformat()}:limit",
+                            order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:limit",
                             status=ORDER_BLOCKED, occurred_at=bar.timestamp,
                             reason="limit_down_sell_blocked",
                         )
@@ -578,7 +578,7 @@ class EventBacktester:
                         if sellable_quantity <= 0 or order.quantity > sellable_quantity:
                             reject("t_plus_one")
                             retry_sells.append(order)
-                            attempt_id = f"{order.order_id}:{bar.timestamp.date().isoformat()}:t1"
+                            attempt_id = f"{order.order_id}:{bar.timestamp.isoformat()}:t1"
                             intent_store.submit_order(
                                 intent_id=order.order_id, order_id=attempt_id,
                                 quantity=order.quantity, submitted_at=bar.timestamp,
@@ -646,12 +646,12 @@ class EventBacktester:
                                 continue
                     fee = fee_schedule.calculate(order.side, fill_quantity, fill_price)
                     fill = Fill(order.order_id if fill_quantity == order.quantity
-                                else f"{order.order_id}:{bar.timestamp.date().isoformat()}:{fill_quantity}",
+                                else f"{order.order_id}:{bar.timestamp.isoformat()}:{fill_quantity}",
                                 order.code, order.side, fill_quantity,
                                 fill_price, fee, executed_at, fill_source)
                     attempt_id = None
                     if order.side == Side.SELL:
-                        attempt_id = f"{order.order_id}:{bar.timestamp.date().isoformat()}:try"
+                        attempt_id = f"{order.order_id}:{bar.timestamp.isoformat()}:try"
                         intent_store.submit_order(
                             intent_id=order.order_id, order_id=attempt_id,
                             quantity=order.quantity,

@@ -24,14 +24,49 @@ TOKEN = "d" * 64
 TZ = timezone(timedelta(hours=8))
 ENGINE = PaperEngine(STATE, policy_path=ROOT / "config" / "risk.paper.json")
 MOBILE = ROOT / "mobile"
+TEST_CONTROLS = os.environ.get("QIYUN_TEST_CONTROLS") == "1"
+ENGINE_LOG = os.environ.get("QIYUN_ENGINE_LOG", "")
+PAUSED = TEST_CONTROLS
+LOG_LOCK = threading.Lock()
+
+
+def log_engine(kind: str, payload: dict) -> None:
+    if not ENGINE_LOG:
+        return
+    row = {"ts": datetime.now(TZ).isoformat(), "kind": kind, **payload}
+    with LOG_LOCK:
+        with open(ENGINE_LOG, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def step_and_log() -> dict:
+    snap = ENGINE.step(datetime.now(TZ))
+    quote = (snap.get("quotes") or [{}])[0]
+    order = (snap.get("orders") or [{}])[0]
+    log_engine("step", {
+        "step": snap.get("step"),
+        "freshness": snap.get("freshness"),
+        "session_date": snap.get("session_date"),
+        "quote_code": quote.get("code"),
+        "quote_price": quote.get("price"),
+        "quote_ts": quote.get("exchange_timestamp"),
+        "cash": snap.get("cash"),
+        "equity": snap.get("equity"),
+        "order_id": order.get("order_id"),
+        "order_status": order.get("status"),
+        "live_permission": snap.get("live_permission"),
+    })
+    return snap
 
 
 def loop() -> None:
     while True:
-        try:
-            ENGINE.step(datetime.now(TZ))
-        except Exception as exc:
-            print("engine-step-failed", exc, flush=True)
+        if not PAUSED:
+            try:
+                step_and_log()
+            except Exception as exc:
+                print("engine-step-failed", exc, flush=True)
+                log_engine("step_failed", {"error": str(exc)})
         time.sleep(1.0)
 
 
@@ -49,7 +84,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "content-type,authorization,x-qiyun-request")
         self.end_headers()
-        self.wfile.write(payload)
+        try:
+            self.wfile.write(payload)
+        except BrokenPipeError:
+            return
 
     def do_OPTIONS(self):
         self._send(204, b"")
@@ -62,6 +100,34 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if path == "/api/approvals":
             return self._send(403, {"error": "mobile_approvals_disabled", "live_permission": False})
+        if TEST_CONTROLS and path.startswith("/api/test/"):
+            return self._test_control(path)
+        self._send(404, {"error": "not_found"})
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return {}
+        return json.loads(self.rfile.read(length).decode() or "{}")
+
+    def _test_control(self, path: str):
+        global PAUSED
+        if path == "/api/test/pause":
+            PAUSED = True
+            log_engine("pause", {"step": ENGINE.snapshot().get("step")})
+            return self._send(200, {"paused": True, "live_permission": False})
+        if path == "/api/test/resume":
+            PAUSED = False
+            return self._send(200, {"paused": False, "live_permission": False})
+        if path == "/api/test/step":
+            PAUSED = True
+            snap = step_and_log()
+            return self._send(200, {"step": snap["step"], "live_permission": False, "freshness": snap["freshness"]})
+        if path == "/api/test/feed":
+            body = self._read_json()
+            ENGINE.set_feed(bool(body.get("connected")))
+            log_engine("feed", {"connected": bool(body.get("connected")), "step": ENGINE.snapshot().get("step")})
+            return self._send(200, {"feed": ENGINE.snapshot()["feed"], "live_permission": False})
         self._send(404, {"error": "not_found"})
 
     def do_GET(self):
@@ -73,6 +139,11 @@ class Handler(BaseHTTPRequestHandler):
             if auth != "Bearer " + TOKEN:
                 return self._send(401, {"error": "unauthorized"})
             snap = ENGINE.snapshot()
+            if parsed.path == "/api/engine-log":
+                rows = []
+                if ENGINE_LOG and Path(ENGINE_LOG).exists():
+                    rows = [json.loads(line) for line in Path(ENGINE_LOG).read_text(encoding="utf-8").splitlines() if line.strip()]
+                return self._send(200, {"events": rows[-200:], "live_permission": False, "label": "SIMULATED/PAPER"})
             if parsed.path == "/api/dashboard":
                 return self._send(200, snap)
             if parsed.path == "/api/overview":
@@ -111,7 +182,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    ENGINE.step(datetime.now(TZ))
+    if not TEST_CONTROLS:
+        step_and_log()
+    else:
+        log_engine("ready", {"paused": True, "step": ENGINE.snapshot().get("step")})
     threading.Thread(target=loop, daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"SIMULATED/PAPER engine http://{HOST}:{PORT}/", flush=True)

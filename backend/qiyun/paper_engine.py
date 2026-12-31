@@ -90,7 +90,12 @@ class PaperEngine:
             CREATE TABLE IF NOT EXISTS strategies (
                 family TEXT PRIMARY KEY, capability TEXT, status TEXT, signal TEXT,
                 backtest TEXT, net_return REAL, rank INTEGER, updated_at TEXT);
+            CREATE TABLE IF NOT EXISTS order_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT, stage TEXT,
+                detail TEXT, created_at TEXT);
             """)
+            if con.execute("SELECT value FROM meta WHERE key='session_open_equity'").fetchone() is None and con.execute("SELECT value FROM meta WHERE key='cash'").fetchone() is not None:
+                con.execute("INSERT INTO meta(key, value) VALUES('session_open_equity', '100000')")
             if con.execute("SELECT value FROM meta WHERE key='cash'").fetchone() is None:
                 con.execute("INSERT INTO meta(key, value) VALUES('cash', '100000')")
                 con.execute("INSERT INTO meta(key, value) VALUES('step', '0')")
@@ -100,6 +105,7 @@ class PaperEngine:
                 con.execute("INSERT INTO meta(key, value) VALUES('feed', 'connected')")
                 con.execute("INSERT INTO meta(key, value) VALUES('session_date', '2026-12-31')")
                 con.execute("INSERT INTO meta(key, value) VALUES('session_fills', '[]')")
+                con.execute("INSERT INTO meta(key, value) VALUES('session_open_equity', '100000')")
                 self._seed_history(con)
 
     def _seed_history(self, con) -> None:
@@ -117,6 +123,40 @@ class PaperEngine:
                     )
                 seeded += 1
             day += timedelta(days=1)
+        # Minute bars for the opening session so 1m/5m/15m/1h charts have real engine history.
+        stamp = datetime(2026, 12, 30, 9, 31, tzinfo=TZ)
+        prices = {}
+        for index, item in enumerate(INSTRUMENTS):
+            row = con.execute(
+                "SELECT close FROM bars WHERE code=? ORDER BY ts DESC LIMIT 1", (item["code"],)
+            ).fetchone()
+            prices[item["code"]] = float(row["close"]) if row else (10.0 + index)
+        for minute in range(90):
+            for index, item in enumerate(INSTRUMENTS):
+                prev = prices[item["code"]]
+                close = self._next_price(prev, minute + 1, index)
+                high = round(max(prev, close) + 0.02, 2)
+                low = round(min(prev, close) - 0.02, 2)
+                con.execute(
+                    "INSERT OR REPLACE INTO bars(code, ts, open, high, low, close, volume, prev_close) VALUES(?,?,?,?,?,?,?,?)",
+                    (item["code"], stamp.isoformat(), prev, high, low, close, 80000 + minute * 20, prev),
+                )
+                prices[item["code"]] = close
+            stamp += timedelta(minutes=1)
+
+    def _next_price(self, prev_close: float, step: int, index: int) -> float:
+        """Bounded SIMULATED walk. Quotes move every step and stay inside a readable band."""
+        anchor = 11.2 + index * 0.9
+        # Short directional runs keep strategy signals alive without compounding away from the band.
+        phase = (step + index * 3) % 12
+        shock = 0.0045 if phase < 8 else -0.0035
+        pulled = prev_close + (anchor - prev_close) * 0.04
+        close = round(pulled * (1 + shock), 2)
+        floor, ceiling = round(anchor * 0.92, 2), round(anchor * 1.08, 2)
+        close = min(ceiling, max(floor, close))
+        if close == round(prev_close, 2):
+            close = round(min(ceiling, max(floor, prev_close + (0.01 if shock > 0 else -0.01))), 2)
+        return close
 
     def _meta(self, con, key):
         return con.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()["value"]
@@ -154,6 +194,12 @@ class PaperEngine:
             else:
                 self._alert(con, "SIMULATED/PAPER quote feed reconnected")
 
+    def _event(self, con, order_id: str, stage: str, detail: str, created_at: str) -> None:
+        con.execute(
+            "INSERT INTO order_events(order_id, stage, detail, created_at) VALUES(?,?,?,?)",
+            (order_id, stage, detail, created_at),
+        )
+
     def _alert(self, con, message: str) -> None:
         alert_id = f"alert-{self._meta(con, 'step')}-{abs(hash(message)) % 10_000_000}"
         con.execute(
@@ -187,7 +233,9 @@ class PaperEngine:
             if order["side"] == "buy":
                 cash -= notional + Decimal(str(fee))
                 positions[code] = int(positions.get(code, 0)) + quantity
-                lots.setdefault(code, []).append({"qty": quantity, "bought_on": session})
+                lots.setdefault(code, []).append({
+                    "qty": quantity, "bought_on": session, "price": float(price), "family": order["family"] or "unknown",
+                })
             else:
                 cash += notional - Decimal(str(fee))
                 left = quantity
@@ -197,7 +245,10 @@ class PaperEngine:
                     left -= take
                     remain = int(lot["qty"]) - take
                     if remain:
-                        kept.append({"qty": remain, "bought_on": lot["bought_on"]})
+                        kept.append({
+                            "qty": remain, "bought_on": lot["bought_on"], "price": lot.get("price"),
+                            "family": lot.get("family") or "unknown",
+                        })
                 if left:
                     con.rollback()
                     raise ValueError("卖出数量超过持仓批次")
@@ -232,6 +283,7 @@ class PaperEngine:
             self._set(con, "session_fills", json.dumps(session_fills))
             if late:
                 self._alert(con, f"SIMULATED/PAPER late fill {fill_id}")
+            self._event(con, order_id, "LATE_FILL" if late else status, f"{quantity} @ {price}", now)
             con.commit()
         self._restore_broker()
         return True
@@ -246,6 +298,7 @@ class PaperEngine:
                 (datetime.now(TZ).isoformat(), order_id),
             )
             self._alert(con, f"SIMULATED/PAPER cancel {order_id} {reason}")
+            self._event(con, order_id, "CANCELLED", reason, datetime.now(TZ).isoformat())
 
     def reconcile(self, cash: float, positions: dict) -> dict:
         with self._connect() as con:
@@ -330,10 +383,17 @@ class PaperEngine:
                 )
             except ValueError as exc:
                 self._alert(con, f"SIMULATED/PAPER session persist blocked {exc}")
+        cash = float(self._meta(con, "cash"))
+        equity_now = cash + sum(int(json.loads(self._meta(con, "positions")).get(code, 0)) * price for code, price in marks.items())
+        self._set(con, "session_open_equity", equity_now)
         nxt = self._next_session(current)
         self._set(con, "session_date", nxt.isoformat())
         self._set(con, "session_fills", "[]")
         self._alert(con, f"SIMULATED/PAPER session rolled to {nxt.isoformat()}")
+        # Sellable quantity depends on the session date. Commit, then refresh the
+        # PAPER broker so the next sell is not rejected with stale T+1 availability.
+        con.commit()
+        self._restore_broker()
 
     def _advance_market(self, step: int, now: datetime) -> None:
         with self._connect() as con:
@@ -342,8 +402,7 @@ class PaperEngine:
                     "SELECT close FROM bars WHERE code=? ORDER BY ts DESC LIMIT 1", (item["code"],)
                 ).fetchone()
                 prev_close = float(prev["close"]) if prev else (10.0 + index)
-                drift = 0.04 if step % 6 else -0.03
-                close = round(prev_close * (1 + drift), 2)
+                close = self._next_price(prev_close, step, index)
                 high = round(max(prev_close, close) + 0.02, 2)
                 low = round(min(prev_close, close) - 0.02, 2)
                 con.execute(
@@ -378,6 +437,8 @@ class PaperEngine:
         for item in INSTRUMENTS:
             bars.extend(self._bars(item["code"]))
         rows = []
+        with self._connect() as con:
+            previous = {row["family"]: dict(row) for row in con.execute("SELECT family, backtest, net_return FROM strategies")}
         for family, capability in FAMILIES:
             status = FAMILY_IMPLEMENTATION_STATUS.get(family, "genuine")
             signal = "none"
@@ -404,9 +465,17 @@ class PaperEngine:
                     if step % 5 == 0 and orders:
                         report = EventBacktester(100000.0, self.fees).run(bars, orders)
                         net_return = float(report.net_return)
-                        backtest = f"complete net_return={net_return:.4f} trades={report.trade_count}"
+                        backtest = (
+                            f"complete net_return={net_return:.4f} trades={report.trade_count}"
+                            f" win_rate={report.win_rate:.4f} max_drawdown={report.max_drawdown:.4f}"
+                        )
                     elif orders:
-                        backtest = "running"
+                        prior = previous.get(family) or {}
+                        if str(prior.get("backtest") or "").startswith("complete"):
+                            backtest = prior["backtest"]
+                            net_return = prior.get("net_return")
+                        else:
+                            backtest = "running"
                     else:
                         backtest = "complete no_trades"
                 except Exception as exc:
@@ -491,7 +560,11 @@ class PaperEngine:
         except ValueError:
             return
         order_id = f"ord-{step}-{family}-buy"
-        self._place(order_id, code, "buy", quantity, price, family, now, partial=partial)
+        risk_detail = (
+            f"SIMULATED/PAPER risk sized {quantity} shares={decision.shares} "
+            f"policy={decision.policy_id} multiplier={decision.regime_multiplier} live_permission=false"
+        )
+        self._place(order_id, code, "buy", quantity, price, family, now, partial=partial, risk_detail=risk_detail)
 
     def _submit_sell(self, step, now, family, code, quantity, *, partial: bool) -> None:
         bars = self._bars(code)
@@ -514,7 +587,7 @@ class PaperEngine:
         if intent_id:
             self._record_exit_outcome(intent_id, order_id, result, now)
 
-    def _place(self, order_id, code, side, quantity, price, family, now, *, partial: bool) -> dict:
+    def _place(self, order_id, code, side, quantity, price, family, now, *, partial: bool, risk_detail: str | None = None) -> dict:
         quote = SimulatedQuote(code, Decimal(str(price)), now, "SIMULATED/PAPER")
         self.broker.broker.fault = "partial" if partial and quantity >= 200 and quantity % 200 == 0 else None
         with self._connect() as con:
@@ -522,12 +595,16 @@ class PaperEngine:
                 "INSERT OR REPLACE INTO orders(order_id, code, side, quantity, filled, status, price, family, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
                 (order_id, code, side, quantity, 0, "SUBMITTED", price, family, now.isoformat()),
             )
+            self._event(con, order_id, "CREATED", f"{side} {code} {quantity}", now.isoformat())
+            self._event(con, order_id, "RISK_CHECK", risk_detail or f"SIMULATED/PAPER risk sized {quantity}", now.isoformat())
+            self._event(con, order_id, "SUBMITTED", "PAPER", now.isoformat())
         result = self.broker.submit_simulated(
             order_id=order_id, code=code, side=side, quantity=quantity, quote=quote, submitted_at=now,
         )
         if result["status"] == "REJECTED":
             with self._connect() as con:
                 con.execute("UPDATE orders SET status='REJECTED', updated_at=? WHERE order_id=?", (now.isoformat(), order_id))
+                self._event(con, order_id, "REJECTED", result.get("status", "REJECTED"), now.isoformat())
                 self._alert(con, f"SIMULATED/PAPER reject {order_id}")
             return result
         filled = int(result["filled_quantity"])
@@ -550,7 +627,7 @@ class PaperEngine:
     def _begin_exit(self, code: str, quantity: int, now: datetime, step: int, family: str) -> None:
         if self._active_intent_id(code):
             return
-        intent_id = f"exit-{code}-{step}"
+        intent_id = f"exit-{code}-{step}-{family}-{quantity}"
         self.exits.create_intent(
             intent_id=intent_id, account_id="china-paper", instrument=code,
             strategy_id=family, exit_reason="signal_exit", quantity=quantity,
@@ -684,6 +761,182 @@ class PaperEngine:
             "label": "SIMULATED/PAPER",
         } for row in rows]
 
+    def _aggregate_bars(self, rows: list[dict], minutes: int) -> list[dict]:
+        buckets = []
+        current = None
+        for row in rows:
+            stamp = datetime.fromisoformat(row["ts"])
+            if minutes >= 1440:
+                key = stamp.date().isoformat()
+            else:
+                slot = (stamp.hour * 60 + stamp.minute) // minutes * minutes
+                key = stamp.replace(hour=slot // 60, minute=slot % 60, second=0, microsecond=0).isoformat()
+            if current is None or current["ts"] != key:
+                current = {
+                    "ts": key, "open": row["open"], "high": row["high"], "low": row["low"],
+                    "close": row["close"], "volume": row["volume"],
+                }
+                buckets.append(current)
+            else:
+                current["high"] = max(current["high"], row["high"])
+                current["low"] = min(current["low"], row["low"])
+                current["close"] = row["close"]
+                current["volume"] = float(current["volume"]) + float(row["volume"])
+        return buckets[-80:]
+
+    def _terminal_state(self, cash, positions, quotes, equity, strategies, orders) -> dict:
+        prices = {row["code"]: float(row["price"]) for row in quotes}
+        with self._connect() as con:
+            lots = self._lots(con)
+            session = date.fromisoformat(self._meta(con, "session_date"))
+            events = [dict(row) for row in con.execute(
+                "SELECT order_id, stage, detail, created_at FROM order_events ORDER BY event_id DESC LIMIT 400"
+            )]
+            bars = {}
+            for item in INSTRUMENTS:
+                rows = [dict(row) for row in con.execute("SELECT * FROM bars WHERE code=? ORDER BY ts", (item["code"],))]
+                bars[item["code"]] = {
+                    "1m": self._aggregate_bars(rows, 1),
+                    "5m": self._aggregate_bars(rows, 5),
+                    "15m": self._aggregate_bars(rows, 15),
+                    "1h": self._aggregate_bars(rows, 60),
+                    "1D": self._aggregate_bars(rows, 1440),
+                }
+            fills = [dict(row) for row in con.execute("SELECT * FROM fills ORDER BY created_at")]
+        details = []
+        market_value = 0.0
+        unrealized = 0.0
+        for code, qty in positions.items():
+            held_lots = lots.get(code, [])
+            cost_qty = sum(int(lot["qty"]) for lot in held_lots) or int(qty)
+            cost = sum(int(lot["qty"]) * float(lot.get("price") or 0) for lot in held_lots)
+            avg = cost / cost_qty if cost_qty else 0.0
+            last = prices.get(code, 0.0)
+            value = int(qty) * last
+            pnl = (last - avg) * int(qty) if avg else 0.0
+            item = self._instrument(code)
+            sellable = self._sellable(lots, code, session, item["t_plus"])
+            market_value += value
+            unrealized += pnl
+            details.append({
+                "code": code, "quantity": int(qty), "sellable": sellable, "avg_cost": round(avg, 4),
+                "last": last, "market_value": round(value, 4), "unrealized_pnl": round(pnl, 4),
+                "label": "SIMULATED/PAPER",
+            })
+        equity_now = cash + market_value
+        for row in details:
+            row["weight"] = round(row["market_value"] / equity_now, 4) if equity_now else 0.0
+        realized = self._realized_pnl(fills)
+        try:
+            session_open = float(self._meta_value("session_open_equity"))
+        except Exception:
+            session_open = 100000.0
+        daily = equity_now - session_open
+        timelines = {}
+        for event in reversed(events):
+            timelines.setdefault(event["order_id"], []).append(event)
+        by_strategy = {}
+        for code, held_lots in lots.items():
+            last = prices.get(code, 0.0)
+            for lot in held_lots:
+                family = lot.get("family") or "unknown"
+                value = int(lot["qty"]) * last
+                by_strategy[family] = by_strategy.get(family, 0.0) + value
+        strategy_total = sum(by_strategy.values()) or 1.0
+        contribution = []
+        for family, value in sorted(by_strategy.items(), key=lambda item: -item[1]):
+            contribution.append({
+                "family": family,
+                "market_value": round(value, 4),
+                "weight": round(value / equity_now, 4) if equity_now else 0.0,
+                "share_of_exposure": round(value / strategy_total, 4),
+                "label": "SIMULATED/PAPER",
+            })
+        concentration = max((row["weight"] for row in details), default=0.0)
+        exposure = (market_value / equity_now) if equity_now else 0.0
+        drawdown = equity[-1]["drawdown"] if equity else 0.0
+        daily_loss = max(0.0, -daily / session_open) if session_open else 0.0
+        limits = [
+            {"name": "总暴露", "usage": round(exposure, 4), "limit": 0.5, "label": "SIMULATED/PAPER"},
+            {"name": "单票集中度", "usage": round(concentration, 4), "limit": 0.25, "label": "SIMULATED/PAPER"},
+            {"name": "回撤", "usage": round(drawdown, 4), "limit": 0.15, "label": "SIMULATED/PAPER"},
+            {"name": "当日亏损", "usage": round(daily_loss, 4), "limit": 0.03, "label": "SIMULATED/PAPER"},
+            {"name": "风险预算", "usage": round(exposure / 0.5, 4) if exposure else 0.0, "limit": 1.0, "label": "SIMULATED/PAPER"},
+        ]
+        return {
+            "label": "SIMULATED/PAPER",
+            "live_permission": False,
+            "account": {
+                "net_liquidation": round(equity_now, 4),
+                "cash": cash,
+                "buying_power": cash,
+                "market_value": round(market_value, 4),
+                "realized_pnl": round(realized, 4),
+                "unrealized_pnl": round(unrealized, 4),
+                "daily_pnl": round(daily, 4),
+            },
+            "positions": details,
+            "allocation_by_security": [
+                {"code": row["code"], "weight": row["weight"], "market_value": row["market_value"], "label": "SIMULATED/PAPER"}
+                for row in details
+            ],
+            "allocation_by_strategy": contribution,
+            "strategy_risk_contribution": contribution,
+            "limit_utilisation": limits,
+            "bars": bars,
+            "order_timelines": timelines,
+            "exit_retries": self._exit_retry_rows(),
+            "drawdown_curve": [{"ts": row["ts"], "drawdown": row["drawdown"]} for row in equity[-60:]],
+            "strategies": strategies,
+            "fill_count": len(fills),
+        }
+
+    def _meta_value(self, key: str) -> str:
+        with self._connect() as con:
+            return self._meta(con, key)
+
+    def _realized_pnl(self, fills: list[dict]) -> float:
+        lots: dict[str, list[dict]] = {}
+        realized = 0.0
+        for fill in fills:
+            code = fill["code"]
+            qty = int(fill["quantity"])
+            price = float(fill["price"])
+            fee = float(fill["fees"] or 0)
+            if fill["side"] == "buy":
+                lots.setdefault(code, []).append({"qty": qty, "price": price})
+                realized -= fee
+                continue
+            left = qty
+            for lot in lots.get(code, []):
+                take = min(int(lot["qty"]), left)
+                if take <= 0:
+                    continue
+                realized += (price - float(lot["price"])) * take
+                lot["qty"] = int(lot["qty"]) - take
+                left -= take
+                if left <= 0:
+                    break
+            lots[code] = [lot for lot in lots.get(code, []) if int(lot["qty"]) > 0]
+            realized -= fee
+        return realized
+
+    def _exit_retry_rows(self) -> list[dict]:
+        path = self.root / "exits.sqlite"
+        if not path.exists():
+            return []
+        with sqlite3.connect(path) as con:
+            con.row_factory = sqlite3.Row
+            rows = con.execute(
+                """SELECT order_id, intent_id, quantity, filled_quantity, status, submitted_at, reason
+                   FROM exit_order_attempts ORDER BY submitted_at DESC LIMIT 40"""
+            ).fetchall()
+        return [{
+            "order_id": row["order_id"], "intent_id": row["intent_id"], "quantity": row["quantity"],
+            "filled": row["filled_quantity"], "status": row["status"], "submitted_at": row["submitted_at"],
+            "reason": row["reason"], "label": "SIMULATED/PAPER",
+        } for row in rows]
+
     def snapshot(self) -> dict:
         with self._connect() as con:
             cash = float(self._meta(con, "cash"))
@@ -750,6 +1003,7 @@ class PaperEngine:
             "exits": self._exit_rows(),
             "alerts": alerts,
             "notifications": notes[-50:],
+            "terminal": self._terminal_state(cash, positions, quotes, equity, strategies, orders),
             "reconcile": {
                 "matched": abs(float(self.broker.broker.cash) - cash) <= 0.01
                 and all(int(positions.get(code, 0)) == int(self.broker.broker.positions.get(code, 0))

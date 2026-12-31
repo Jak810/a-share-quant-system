@@ -1,9 +1,10 @@
-✔ UI reflects PAPER engine updates without a manual refresh (4753.091822ms)
-ℹ tests 1
+✔ UI reflects PAPER engine updates without a manual refresh (4482.451619ms)
+✔ terminal interactions read chart, position, risk, strategy and order state from the engine (5714.680764ms)
+ℹ tests 2
 ℹ suites 0
-ℹ pass 1
+ℹ pass 2
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 5082.7223
+ℹ duration_ms 10528.354488

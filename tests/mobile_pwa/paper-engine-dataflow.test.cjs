@@ -1,0 +1,283 @@
+#!/usr/bin/env node
+// Changes PAPER engine state and asserts the mobile UI shows those exact backend values.
+"use strict";
+const assert = require("node:assert/strict");
+const {spawn} = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const {test, before, after} = require("node:test");
+
+function loadPlaywright() {
+  const candidates = [process.env.PLAYWRIGHT_MODULE, "playwright", "/tmp/pwa-tests/node_modules/playwright"].filter(Boolean);
+  for (const candidate of candidates) {
+    try { return require(candidate); } catch (error) {
+      if (error.code !== "MODULE_NOT_FOUND") throw error;
+    }
+  }
+  throw new Error("Playwright is required");
+}
+const {chromium} = loadPlaywright();
+const ROOT = path.resolve(__dirname, "../..");
+const PORT = 8795;
+const STATE = "/tmp/qiyun-engine-dataflow";
+const LOG = path.join(ROOT, "release", "logs", "ui-dataflow.txt");
+const JSON_LOG = path.join(ROOT, "release", "logs", "ui-dataflow.json");
+const evidence = [];
+let server, browser, page;
+
+function record(step, api, ui) {
+  evidence.push({step, api, ui});
+}
+
+async function api(pathname, options = {}) {
+  const login = await fetch("http://127.0.0.1:" + PORT + "/api/login", {
+    method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({password: "local-demo-password"}),
+  }).then((r) => r.json());
+  const response = await fetch("http://127.0.0.1:" + PORT + pathname, {
+    method: options.method || "GET",
+    headers: {Authorization: "Bearer " + login.token, "content-type": "application/json"},
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await response.json();
+  assert.equal(response.ok, true, pathname + " " + JSON.stringify(data));
+  return data;
+}
+
+async function stepEngine() {
+  return api("/api/test/step", {method: "POST", body: {}});
+}
+
+async function dashboard() {
+  return api("/api/dashboard");
+}
+
+before(async () => {
+  fs.rmSync(STATE, {recursive: true, force: true});
+  fs.mkdirSync(path.join(ROOT, "release", "logs"), {recursive: true});
+  server = spawn("python3", [path.join(ROOT, "scripts", "phase1_paper_server.py")], {
+    env: {...process.env, QIYUN_DEMO_PORT: String(PORT), QIYUN_ENGINE_DIR: STATE, QIYUN_TEST_CONTROLS: "1", QIYUN_ENGINE_LOG: path.join(STATE, "engine.jsonl")},
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("paper server did not start")), 10000);
+    server.stdout.on("data", (chunk) => {
+      if (String(chunk).includes("SIMULATED/PAPER engine")) { clearTimeout(timer); resolve(); }
+    });
+    server.stderr.on("data", (chunk) => process.stderr.write(chunk));
+    server.on("exit", (code) => reject(new Error("paper server exited " + code)));
+  });
+  const executablePath = process.env.CHROME_PATH || (process.env.PWA_USE_BUNDLED_BROWSER === "1" ? undefined : (fs.existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : undefined));
+  browser = await chromium.launch({headless: true, executablePath, args: process.getuid && process.getuid() === 0 ? ["--no-sandbox"] : []});
+  page = await browser.newPage({viewport: {width: 393, height: 852}});
+});
+
+after(async () => {
+  const lines = ["PAPER engine to mobile UI data-flow evidence", "label SIMULATED/PAPER", "live_permission false", ""];
+  for (const row of evidence) {
+    lines.push("## " + row.step);
+    lines.push("API " + JSON.stringify(row.api));
+    lines.push("UI " + JSON.stringify(row.ui));
+    lines.push("");
+  }
+  fs.writeFileSync(LOG, lines.join("\n"));
+  fs.writeFileSync(JSON_LOG, JSON.stringify(evidence, null, 2));
+  if (browser) await browser.close();
+  if (server) server.kill("SIGTERM");
+});
+
+test("UI stays on loading until the engine dashboard arrives", async () => {
+  await page.route("**/api/dashboard", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    try { await route.continue(); } catch (_) {}
+  });
+  await page.goto("http://127.0.0.1:" + PORT + "/");
+  await page.fill("#api-url", "http://127.0.0.1:" + PORT);
+  await page.fill("#api-password", "local-demo-password");
+  const pending = page.click("#login");
+  await page.waitForFunction(() => document.getElementById("load-state").innerText.includes("加载中"));
+  const loading = await page.locator("#load-state").innerText();
+  await pending;
+  await page.unroute("**/api/dashboard");
+  record("loading", {load_state: "加载中"}, {load_state: loading});
+  assert.ok(loading.includes("加载中"));
+});
+
+test("new bars, fills, cancellations, exit retries and strategy status come from engine state", async () => {
+  await stepEngine();
+  let snap = await dashboard();
+  await page.goto("http://127.0.0.1:" + PORT + "/");
+  if (!(await page.locator("#logout").isVisible())) {
+    await page.fill("#api-url", "http://127.0.0.1:" + PORT);
+    await page.fill("#api-password", "local-demo-password");
+    await page.click("#login");
+  }
+  await page.waitForFunction((step) => document.getElementById("engine-clock").innerText.includes("引擎步进 " + step), snap.step);
+  const quote = snap.quotes.find((row) => row.code === "600000");
+  await page.click('.tabs button[data-tab="market"]');
+  await page.waitForFunction((price) => document.getElementById("market").innerText.includes(String(price)), quote.price);
+  const marketText = await page.locator("#market").innerText();
+  assert.ok(marketText.includes(String(quote.price)));
+  assert.ok((await page.locator("#engine-clock").innerText()).includes(quote.exchange_timestamp));
+  const barsBefore = snap.terminal.bars["600000"]["1m"].length;
+  const closeBefore = snap.terminal.bars["600000"]["1m"].at(-1).close;
+  record("initial-bar", {step: snap.step, price: quote.price, close: closeBefore, bars: barsBefore, ts: quote.exchange_timestamp}, {
+    market: marketText, clock: await page.locator("#engine-clock").innerText(),
+  });
+
+  await stepEngine();
+  snap = await dashboard();
+  const nextQuote = snap.quotes.find((row) => row.code === "600000");
+  assert.notEqual(nextQuote.price, quote.price);
+  await page.waitForFunction((step) => document.getElementById("engine-clock").innerText.includes("引擎步进 " + step), snap.step, {timeout: 8000});
+  await page.waitForFunction((price) => document.getElementById("market").innerText.includes(String(price)), nextQuote.price);
+  const closeAfter = snap.terminal.bars["600000"]["1m"].at(-1).close;
+  assert.equal(closeAfter, nextQuote.price);
+  record("new-bar", {step: snap.step, price: nextQuote.price, close: closeAfter, ts: nextQuote.exchange_timestamp}, {
+    market: await page.locator("#market").innerText(), clock: await page.locator("#engine-clock").innerText(),
+  });
+
+  for (let i = 0; i < 16; i++) {
+    snap = await dashboard();
+    const statuses = new Set((snap.orders || []).map((row) => row.status));
+    if (statuses.has("FILLED") && statuses.has("CANCELLED") && (snap.terminal.exit_retries || []).length && (snap.exits || []).length) break;
+    await stepEngine();
+  }
+  snap = await dashboard();
+  const filled = snap.orders.find((row) => row.status === "FILLED");
+  const cancelled = snap.orders.find((row) => row.status === "CANCELLED");
+  assert.ok(filled, "engine produced no fill");
+  assert.ok(cancelled, "engine produced no cancellation");
+  assert.ok((snap.exits || []).length, "engine produced no exit intent");
+  assert.ok((snap.terminal.exit_retries || []).length, "engine produced no exit retry");
+  await page.click('.tabs button[data-tab="trading"]');
+  await page.waitForFunction((id) => document.getElementById("orders").innerText.includes(id), filled.order_id);
+  const ordersText = await page.locator("#orders").innerText();
+  assert.ok(ordersText.includes(filled.order_id));
+  assert.ok(ordersText.includes("FILLED"));
+  assert.ok(ordersText.includes(cancelled.order_id));
+  assert.ok(ordersText.includes("CANCELLED"));
+  const fillEvents = snap.terminal.order_timelines[filled.order_id] || [];
+  assert.ok(fillEvents.some((row) => row.stage === "FILLED" || row.stage === "PARTIAL"));
+  let timelineReady = false;
+  for (let attempt = 0; attempt < 8 && !timelineReady; attempt++) {
+    await page.evaluate((orderId) => {
+      const item = [...document.querySelectorAll("#orders .item")].find((node) => (node.textContent || "").includes(orderId));
+      if (item) item.click();
+    }, filled.order_id);
+    timelineReady = await page.waitForFunction((stamp) => document.getElementById("order-timeline").innerText.includes(stamp), fillEvents[0].created_at, {timeout: 1500}).then(() => true).catch(() => false);
+  }
+  assert.equal(timelineReady, true, "filled order timeline missing backend timestamp");
+  const timelineText = await page.locator("#order-timeline").innerText();
+  assert.ok(timelineText.includes(fillEvents[0].stage));
+  const retry = snap.terminal.exit_retries[0];
+  await page.waitForFunction((id) => document.getElementById("exit-retries").innerText.includes(id), retry.order_id);
+  const retryText = await page.locator("#exit-retries").innerText();
+  assert.ok(retryText.includes(retry.order_id));
+  assert.ok(retryText.includes(String(retry.status)));
+  record("fill-cancel-retry", {
+    filled: filled.order_id, cancelled: cancelled.order_id, retry: retry.order_id, retry_status: retry.status,
+    fill_stage: fillEvents.map((row) => row.stage),
+  }, {orders: ordersText, timeline: timelineText, retries: retryText});
+
+  await page.click('.tabs button[data-tab="account"]');
+  const position = (snap.terminal.positions || [])[0];
+  assert.ok(position, "engine has no position");
+  await page.waitForFunction((code) => document.getElementById("positions").innerText.includes(code), position.code);
+  await page.evaluate((code) => {
+    const item = [...document.querySelectorAll("#positions .item")].find((node) => (node.textContent || "").includes(code));
+    if (item) item.click();
+  }, position.code);
+  await page.waitForFunction((qty) => document.getElementById("position-detail").innerText.includes("数量 " + qty), position.quantity);
+  const detail = await page.locator("#position-detail").innerText();
+  assert.ok(detail.includes(String(position.quantity)));
+  assert.ok(detail.includes(String(position.sellable)));
+  assert.ok(detail.includes(String(position.avg_cost)));
+  const summary = await page.locator("#account-summary").innerText();
+  assert.ok(summary.includes("净清算"));
+  record("position", {code: position.code, quantity: position.quantity, sellable: position.sellable, avg_cost: position.avg_cost, cash: snap.cash}, {
+    detail, summary, cash: await page.locator("#cash").innerText(),
+  });
+  assert.ok((await page.locator("#cash").innerText()).includes(String(snap.cash)));
+
+  const beforeStrategy = snap.strategies.find((row) => row.family === "trend_momentum");
+  for (let i = 0; i < 8; i++) {
+    await stepEngine();
+    snap = await dashboard();
+    const current = snap.strategies.find((row) => row.family === "trend_momentum");
+    if (current && beforeStrategy && current.backtest !== beforeStrategy.backtest) break;
+  }
+  const strategy = snap.strategies.find((row) => row.family === "trend_momentum");
+  assert.notEqual(strategy.backtest, beforeStrategy.backtest);
+  await page.click('.tabs button[data-tab="strategies"]');
+  await page.waitForFunction((text) => document.getElementById("strategies").innerText.includes(text), strategy.backtest);
+  const strategyText = await page.locator("#strategies").innerText();
+  assert.ok(strategyText.includes(strategy.family));
+  assert.ok(strategyText.includes(strategy.status));
+  assert.ok(strategyText.includes(strategy.backtest));
+  assert.equal(strategyText.includes("重复订单ID"), false);
+  assert.equal(strategyText.includes("订单标识已存在"), false);
+  record("strategy-status", {family: strategy.family, status: strategy.status, signal: strategy.signal, backtest: strategy.backtest, rank: strategy.rank}, {
+    strategies: strategyText,
+  });
+});
+
+test("stale feed, reconnect, offline, backend 500 and malformed dashboard are shown without invented values", async () => {
+  await page.goto("http://127.0.0.1:" + PORT + "/");
+  if (!(await page.locator("#logout").isVisible())) {
+    await page.fill("#api-url", "http://127.0.0.1:" + PORT);
+    await page.fill("#api-password", "local-demo-password");
+    await page.click("#login");
+  }
+  await api("/api/test/feed", {method: "POST", body: {connected: false}});
+  await stepEngine();
+  const stale = await dashboard();
+  assert.equal(stale.freshness, "stale");
+  await page.waitForFunction(() => document.getElementById("freshness").innerText.includes("stale"));
+  assert.equal(await page.locator("#stale-banner").isVisible(), true);
+  const stalePrice = stale.quotes.find((row) => row.code === "600000").price;
+  await page.click('.tabs button[data-tab="market"]');
+  const staleMarket = await page.locator("#market").innerText();
+  assert.ok(staleMarket.includes(String(stalePrice)));
+  record("stale", {freshness: stale.freshness, step: stale.step, price: stalePrice}, {
+    freshness: await page.locator("#freshness").innerText(), market: staleMarket,
+  });
+
+  await api("/api/test/feed", {method: "POST", body: {connected: true}});
+  await stepEngine();
+  const fresh = await dashboard();
+  assert.equal(fresh.freshness, "fresh");
+  assert.ok(fresh.step > stale.step);
+  await page.waitForFunction((step) => document.getElementById("engine-clock").innerText.includes("引擎步进 " + step), fresh.step);
+  assert.equal(await page.locator("#stale-banner").isVisible(), false);
+  record("reconnect-feed", {freshness: fresh.freshness, step: fresh.step}, {clock: await page.locator("#engine-clock").innerText()});
+
+  await page.context().setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.waitForFunction(() => !document.getElementById("offline-banner").hidden);
+  const offlineText = await page.locator("#offline-banner").innerText();
+  assert.ok(offlineText.includes("离线"));
+  record("offline", {navigator: "offline"}, {banner: offlineText, freshness: await page.locator("#freshness").innerText()});
+  await page.context().setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(() => document.getElementById("reconnect-banner").hidden && document.getElementById("freshness").innerText.includes("fresh"));
+  record("browser-reconnect", {freshness: "fresh"}, {freshness: await page.locator("#freshness").innerText()});
+
+  await page.route("**/api/orders", (route) => route.fulfill({status: 500, contentType: "application/json", body: JSON.stringify({error: "orders_unavailable"})}));
+  await page.click('.tabs button[data-tab="trading"]');
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(() => document.getElementById("orders").innerText.includes("orders_unavailable"));
+  const orderError = await page.locator("#orders").innerText();
+  assert.ok(orderError.includes("面板暂不可用"));
+  record("backend-500", {orders: "orders_unavailable"}, {orders: orderError});
+  await page.unroute("**/api/orders");
+
+  await page.route("**/api/dashboard", (route) => route.fulfill({status: 200, contentType: "application/json", body: "{"}));
+  const beforeBad = await page.locator("#market").innerText();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(() => !document.getElementById("data-error").hidden);
+  const badMarket = await page.locator("#market").innerText();
+  assert.equal(badMarket.includes("999999"), false);
+  assert.ok((await page.locator("#data-error").innerText()).includes("数据错误"));
+  record("malformed-dashboard", {body: "{"}, {error: await page.locator("#data-error").innerText(), market: badMarket, previous: beforeBad});
+  await page.unroute("**/api/dashboard");
+});

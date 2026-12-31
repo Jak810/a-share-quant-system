@@ -12,7 +12,7 @@ permissions:
 jobs:
   record-demo:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -36,7 +36,8 @@ jobs:
           "$RUNNER_TEMP/pwa-tests/node_modules/.bin/playwright" install --with-deps chromium
       - name: Start PAPER engine
         run: |
-          python3 scripts/phase1_paper_server.py > /tmp/paper-engine.log 2>&1 &
+          mkdir -p "$RUNNER_TEMP/demo"
+          QIYUN_ENGINE_LOG="$RUNNER_TEMP/demo/phase1-engine-events.jsonl" python3 scripts/phase1_paper_server.py > /tmp/paper-engine.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -sf "http://127.0.0.1:8788/" >/dev/null; then exit 0; fi
             sleep 1
@@ -49,13 +50,22 @@ jobs:
           QIYUN_DEMO_PORT: "8788"
           QIYUN_DEMO_OUT: ${{ runner.temp }}/demo
         run: |
-          node scripts/record_phase1_engine_demo.mjs
+          QIYUN_SCREENSHOT_OUT="$QIYUN_DEMO_OUT/screenshots" node scripts/record_phase1_engine_demo.mjs
           ffmpeg -y -i "$QIYUN_DEMO_OUT/phase1-engine-demo.webm" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$QIYUN_DEMO_OUT/phase1-engine-demo.mp4"
           ffprobe -v error -show_entries format=duration -of default=nw=1 "$QIYUN_DEMO_OUT/phase1-engine-demo.mp4"
-          sha256sum "$QIYUN_DEMO_OUT/phase1-engine-demo.mp4" "$QIYUN_DEMO_OUT/phase1-engine-demo.webm"
+          sha256sum "$QIYUN_DEMO_OUT/phase1-engine-demo.mp4" "$QIYUN_DEMO_OUT/phase1-engine-demo.webm" "$QIYUN_DEMO_OUT/phase1-engine-events.json" "$QIYUN_DEMO_OUT/phase1-engine-events.jsonl" "$QIYUN_DEMO_OUT"/screenshots/*.png
       - name: Upload demo video
         uses: actions/upload-artifact@v4
         with:
           name: phase1-engine-demo
-          path: ${{ runner.temp }}/demo/phase1-engine-demo.*
+          path: |
+            ${{ runner.temp }}/demo/phase1-engine-demo.*
+            ${{ runner.temp }}/demo/phase1-engine-events.json
+            ${{ runner.temp }}/demo/phase1-engine-events.jsonl
+          if-no-files-found: error
+      - name: Upload terminal screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-terminal-screenshots
+          path: ${{ runner.temp }}/demo/screenshots/*.png
           if-no-files-found: error

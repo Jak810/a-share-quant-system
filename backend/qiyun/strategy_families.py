@@ -187,7 +187,7 @@ def _order(code: str, side: Side, stamp, family: str, quantity: int) -> Backtest
     if quantity <= 0 or quantity % 100:
         raise ValueError("订单数量必须为正数且为100股整数倍")
     return BacktestOrder(
-        order_id=f"{family}-{code}-{stamp.date().isoformat()}-{side.value}",
+        order_id=f"{family}-{code}-{stamp.strftime('%Y%m%dT%H%M%S%f')}-{side.value}",
         code=code, side=side, quantity=quantity, signal_at=stamp, source=family,
     )
 

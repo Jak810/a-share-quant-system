@@ -11,8 +11,9 @@ on:
       - "scripts/check_mobile_paper_safety.py"
       - "scripts/verify_mobile_backend.sh"
       - "tests/mobile_pwa/**"
-      - "backend/qiyun/paper_engine.py"
       - "scripts/phase1_paper_server.py"
+      - "backend/qiyun/paper_engine.py"
+      - "backend/qiyun/strategy_families.py"
       - ".github/workflows/mobile-pwa-cache-tests.yml"
   push:
     branches: [main]
@@ -23,8 +24,9 @@ on:
       - "scripts/check_mobile_paper_safety.py"
       - "scripts/verify_mobile_backend.sh"
       - "tests/mobile_pwa/**"
-      - "backend/qiyun/paper_engine.py"
       - "scripts/phase1_paper_server.py"
+      - "backend/qiyun/paper_engine.py"
+      - "backend/qiyun/strategy_families.py"
       - ".github/workflows/mobile-pwa-cache-tests.yml"
   workflow_dispatch:
   workflow_call:
@@ -71,3 +73,4 @@ jobs:
           node --test tests/mobile_pwa/mobile-ui.test.cjs
           node --test tests/mobile_pwa/service-worker.test.cjs
           node --test tests/mobile_pwa/paper-engine-ui.test.cjs
+          node --test tests/mobile_pwa/paper-engine-dataflow.test.cjs

@@ -73,3 +73,19 @@ class PaperEngineTests(unittest.TestCase):
         self.assertTrue(snap["exits"])
         self.assertEqual(len(snap["strategies"]), 8)
         self.assertTrue(any(row["family"] == "market_microstructure" and "blocked" in row["status"] for row in snap["strategies"]))
+        later = None
+        for index in range(12, 20):
+            later = self.engine.step(now + timedelta(minutes=index))
+        self.assertTrue(any(row["side"] == "sell" and row["status"] in {"FILLED", "PARTIAL", "CANCELLED"} for row in later["orders"]) or later["cash"] > snap["cash"])
+        terminal = snap["terminal"]
+        self.assertEqual(terminal["live_permission"], False)
+        self.assertGreater(len(terminal["bars"]["600000"]["1m"]), 5)
+        self.assertGreater(len(terminal["bars"]["600000"]["5m"]), 1)
+        self.assertGreater(len(terminal["bars"]["600000"]["1D"]), 5)
+        self.assertIn("net_liquidation", terminal["account"])
+        self.assertIn("daily_pnl", terminal["account"])
+        self.assertTrue(terminal["limit_utilisation"])
+        self.assertTrue(any(row["stage"] == "RISK_CHECK" for events in terminal["order_timelines"].values() for row in events))
+        if terminal["positions"]:
+            self.assertIn("sellable", terminal["positions"][0])
+            self.assertIn("avg_cost", terminal["positions"][0])

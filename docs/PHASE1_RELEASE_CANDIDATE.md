@@ -220,3 +220,38 @@ CI 录像 artifact：https://github.com/Jak810/a-share-quant-system/actions/runs
 ## 提交
 
 `1a691e6a6a0236a4d42d18d34288f5c668b3c25c` 是功能与 CI 修复提交。随后的报告提交号在推送后写入交付说明。
+
+## 手机终端升级
+
+本轮把手机看板升级为 iPhone 视口下的 PAPER 交易终端。`live_permission=false`。不连接券商，不发送真实订单。手机审批保持 403 `mobile_approvals_disabled`。未合并，未部署。录像在 Chromium 的 393×852 视口完成，不是真实 iPhone。
+
+界面使用深色行情终端布局、底部模块栏、安全区和 44 像素触控目标。A 股约定为红涨绿跌。价格使用等宽数字。`prefers-reduced-motion` 时关闭闪烁和过渡。K 线由引擎分钟线聚合为 1m、5m、15m、1h、1D，支持缩放、拖动和十字光标 OHLC 读数，并叠加均线与成交量。图表为页面内 canvas，没有引入第三方图表库。
+
+### 数据流
+
+| 模块 | 持久化 | API | 界面 |
+|---|---|---|---|
+| 行情与K线 | `engine.sqlite` 的 `bars` | `/api/dashboard` 的 `quotes` 与 `terminal.bars`，`/api/market` | `#market`、`#kline`、`#chart-readout`、`#engine-clock` |
+| 账户与持仓 | `meta` 现金与批次、`fills` | `/api/dashboard` 的 `terminal.account` 与 `terminal.positions`，`/api/cash`，`/api/positions` | `#account-summary`、`#positions`、`#position-detail`、`#allocation` |
+| 风险 | `equity` 回撤、风险政策上限 | `/api/dashboard` 的 `terminal.limit_utilisation` 与 `drawdown_curve`，`/api/risk` | `#risk-gauges`、`#drawdown-curve`、`#risk` |
+| 策略 | `strategies` | `/api/strategies`，`/api/dashboard` 的 `strategies` | `#strategies`、`#strategy-detail` |
+| 交易 | `orders`、`order_events`、`fills`、`exits.sqlite` | `/api/orders`，`/api/dashboard` 的 `terminal.order_timelines` 与 `terminal.exit_retries` | `#orders`、`#order-timeline`、`#exits`、`#exit-retries` |
+
+自动测试 `tests/mobile_pwa/paper-engine-dataflow.test.cjs` 会暂停引擎、单步推进，并核对界面上的价格、步进、成交、撤单、退出重试、持仓和策略回测与当时的 API 响应一致。证据写在 `release/logs/ui-dataflow.txt` 与 `release/logs/ui-dataflow.json`。同一测试覆盖加载中、陈旧行情、断线重连、离线、后台 500 和损坏的 dashboard 响应。
+
+### 重复订单缺陷
+
+`4cdbe5c` 的演示录像约 00:25，策略模块显示 `ValueError: 重复订单ID，拒绝回测`。原因是 `strategy_families._order` 只用日历日期生成订单号。同一交易日的多根盘中 K 线会得到相同订单号，`EventBacktester` 拒绝回测。修复后订单号包含到微秒的时间戳。回归测试：`test_same_day_intraday_signals_keep_unique_order_ids`。
+
+订单号唯一之后，回测会继续处理同一天的多根盘中 K 线。退出重试编号原先也只含日期，第二次重试会触发 `订单标识已存在，拒绝重复订单`。`backtest.py` 的 halt、limit、t1、try 和部分成交编号改为完整时间戳。回归测试：`test_intraday_exit_retries_do_not_reuse_attempt_ids`。真实错误仍显示在策略面板，没有吞掉。
+
+### 本轮本地测试
+
+- 后端 1318 tests OK
+- Worker 5/5
+- 手机 UI 6/6
+- Service Worker 11/11
+- PAPER 引擎 UI 2/2
+- 数据流与故障状态 3/3
+
+本地预录：`/opt/cursor/artifacts/phase1_terminal_live_demo.mp4`，时长 126.76 秒，Chromium 393×852 视口，编码帧 392×852。引擎步进与行情时间戳记录在 `/opt/cursor/artifacts/phase1_engine_events.json`。CI 录像与截图以最终提交上的 Phase 1 PAPER demo video 工作流为准。该提交之后不再追加提交。
