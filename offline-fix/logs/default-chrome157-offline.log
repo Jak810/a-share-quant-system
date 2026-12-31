@@ -1,0 +1,32 @@
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✖ offline: serves the last online shell and assets, then recovers online (373.934421ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 700.281688
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (373.934421ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'mobile-pr34-v2'
+  - 'mobile-pr34-v3'
+                  ^
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/experiment/variants/default/tests/mobile_pwa/service-worker.test.cjs:354:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'mobile-pr34-v2',
+    expected: 'mobile-pr34-v3',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

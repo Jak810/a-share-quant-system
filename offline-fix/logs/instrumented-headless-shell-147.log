@@ -1,0 +1,54 @@
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/manifest.webmanifest
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/manifest.webmanifest 200 basic
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/icon.svg 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/icon.svg 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/index.html
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:42491/a-share-quant-system/index.html TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:42491/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:42491/a-share-quant-system/icon.svg 200 basic
+DIAG icon {"status":200,"cache":null,"textLen":362}
+DIAG requests during offline icon ["GET /a-share-quant-system/icon.svg cache= pragma="]
+DIAG all requests ["GET /a-share-quant-system/ cache= pragma=","GET /a-share-quant-system/sw.js cache=max-age=0 pragma=","GET /a-share-quant-system/index.html cache= pragma=","GET /a-share-quant-system/manifest.webmanifest cache= pragma=","GET /a-share-quant-system/icon.svg cache= pragma=","GET /a-share-quant-system/sw.js cache=max-age=0 pragma=","GET /a-share-quant-system/index.html cache= pragma=","GET /a-share-quant-system/index.html cache= pragma=","GET /a-share-quant-system/sw.js cache=max-age=0 pragma=","GET /a-share-quant-system/index.html cache= pragma=","GET /a-share-quant-system/icon.svg cache= pragma=","GET /a-share-quant-system/index.html cache= pragma=","GET /a-share-quant-system/index.html cache= pragma=","GET /a-share-quant-system/icon.svg cache= pragma="]
+✖ offline: serves the last online shell and assets, then recovers online (375.30173ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 680.856114
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:352:1
+✖ offline: serves the last online shell and assets, then recovers online (375.30173ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/experiment/tests/mobile_pwa/service-worker.test.cjs:372:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

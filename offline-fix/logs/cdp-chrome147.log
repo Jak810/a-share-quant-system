@@ -1,0 +1,51 @@
+   232 mode chrome147 version 147.0.7727.15
+   358 BEGIN goto
+   361 Network.enable failed page cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+   378 Network.enable failed service_worker cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+   499 END goto {"_type":"Response","_guid":"response@ccde0f309cc656d35002098fdafec677"}
+   499 BEGIN ready
+ 15500 ERR ready timeout ready
+ 15501 BEGIN controller
+ 30502 ERR controller timeout controller
+ 30502 BEGIN reload
+ 30520 END reload {"_type":"Response","_guid":"response@e8ec0f4f371add8e2b5875085e34da6e"}
+ 30520 BEGIN online icon
+ 30524 Network.enable failed service_worker cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+ 30528 END online icon {"status":200,"marker":null,"len":339}
+ 30528 BEGIN online onLine
+ 30535 END online onLine true
+ 30535 BEGIN setOffline true
+ 30536 END setOffline true 
+ 30536 BEGIN after offline onLine
+ 30537 END after offline onLine false
+ 30538 BEGIN offline nav /
+ 30549 END offline nav / 200
+ 30549 BEGIN offline nav index.html
+ 30552 Network.enable failed service_worker cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+ 30556 ERR offline nav index.html page.goto: net::ERR_INTERNET_DISCONNECTED at http://127.0.0.1:46329/a-share-quant-system/index.html
+Call log:
+  - navigating to "http://127.0.0.1:46329/a-share-quant-system/index.html", waiting until "load"
+
+ 30556 BEGIN offline icon
+ 30560 ERR offline icon page.evaluate: Execution context was destroyed, most likely because of a navigation
+ 30560 BEGIN offline icon again
+ 30634 ERR offline icon again page.evaluate: TypeError: Failed to fetch
+    at eval (eval at evaluate (:302:30), <anonymous>:2:21)
+    at UtilityScript.evaluate (<anonymous>:304:16)
+    at UtilityScript.<anonymous> (<anonymous>:1:44)
+ 30634 BEGIN page fetch no-store icon
+ 30636 END page fetch no-store icon {"error":"TypeError: Failed to fetch"}
+ 30636 server hits after offline:
+ 30636   HIT {"ms":30550,"line":"GET /a-share-quant-system/sw.js","cache":"max-age=0","pragma":"","inm":"\"sw.js-v1\""}
+ 30636   HIT {"ms":30557,"line":"GET /a-share-quant-system/index.html","cache":"","pragma":"","inm":""}
+ 30636 all server hits:
+ 30636   HIT {"ms":364,"line":"GET /a-share-quant-system/","cache":"","pragma":"","inm":""}
+ 30636   HIT {"ms":378,"line":"GET /a-share-quant-system/sw.js","cache":"max-age=0","pragma":"","inm":""}
+ 30636   HIT {"ms":501,"line":"GET /a-share-quant-system/icon.svg","cache":"","pragma":"","inm":""}
+ 30636   HIT {"ms":30507,"line":"GET /a-share-quant-system/","cache":"max-age=0","pragma":"","inm":"\"index.html-v1\""}
+ 30636   HIT {"ms":30521,"line":"GET /a-share-quant-system/sw.js","cache":"max-age=0","pragma":"","inm":"\"sw.js-v1\""}
+ 30636   HIT {"ms":30550,"line":"GET /a-share-quant-system/sw.js","cache":"max-age=0","pragma":"","inm":"\"sw.js-v1\""}
+ 30636   HIT {"ms":30557,"line":"GET /a-share-quant-system/index.html","cache":"","pragma":"","inm":""}
+ 30636 SW logs:
+ 30636 CDP events:
+ 30636 targets ["page about:blank","service_worker http://127.0.0.1:46329/a-share-quant-system/sw.js","service_worker http://127.0.0.1:46329/a-share-quant-system/sw.js","service_worker http://127.0.0.1:46329/a-share-quant-system/sw.js"]

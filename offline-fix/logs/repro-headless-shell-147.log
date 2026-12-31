@@ -1,0 +1,761 @@
+===== run 1 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (2019.224715ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2773.470088ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (327.412609ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1841.980267ms)
+✖ offline: serves the last online shell and assets, then recovers online (206.983326ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4135.375328ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1678.627959ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (435.714703ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (433.906935ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14156.920769
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (206.983326ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 2 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (344.814763ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2746.698102ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (271.135989ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1809.942055ms)
+✖ offline: serves the last online shell and assets, then recovers online (175.240012ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4133.638517ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1665.19037ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (439.318034ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (424.185127ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12317.593817
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (175.240012ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 3 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (343.370342ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2723.537658ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (276.438843ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1773.915793ms)
+✖ offline: serves the last online shell and assets, then recovers online (173.60182ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4127.88095ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1621.450013ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (431.598027ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (420.184512ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12192.208226
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (173.60182ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 4 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (324.049471ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2724.432019ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (265.592563ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1806.449475ms)
+✖ offline: serves the last online shell and assets, then recovers online (174.046216ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4136.778949ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1604.448257ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (428.300945ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (426.737037ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12196.137945
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (174.046216ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 5 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (322.273092ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2725.888111ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (253.668567ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1802.19963ms)
+✖ offline: serves the last online shell and assets, then recovers online (168.867661ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4127.454633ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1603.982298ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (432.798639ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (423.80533ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12165.22267
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (168.867661ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 6 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (354.603222ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2722.561059ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (253.245618ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1804.619521ms)
+✖ offline: serves the last online shell and assets, then recovers online (164.762308ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4128.05754ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1592.363185ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (424.450013ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (421.79978ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12163.333707
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (164.762308ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 7 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (323.514954ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2721.216345ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (261.180357ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1808.207864ms)
+✖ offline: serves the last online shell and assets, then recovers online (189.649987ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4134.017938ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1626.962111ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (430.855944ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (423.810518ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12222.17965
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (189.649987ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 8 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (343.807954ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2740.617445ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (284.728788ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1796.768268ms)
+✖ offline: serves the last online shell and assets, then recovers online (174.877401ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4127.059865ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1651.456665ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (432.552835ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (425.744718ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12278.487959
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (174.877401ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 9 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (331.087411ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2739.596723ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (271.91485ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1801.997901ms)
+✖ offline: serves the last online shell and assets, then recovers online (172.944654ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4137.82409ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1643.99637ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (433.68095ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (423.073495ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12259.733399
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (172.944654ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 10 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (342.877726ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2743.262016ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (273.72331ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1805.862533ms)
+✖ offline: serves the last online shell and assets, then recovers online (186.272278ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4134.384053ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1667.889904ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (436.461957ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (426.479392ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12320.669838
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (186.272278ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 11 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (358.450583ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2730.164071ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (269.249355ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1796.864733ms)
+✖ offline: serves the last online shell and assets, then recovers online (177.847735ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4132.35511ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1610.603758ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (445.037308ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (422.300565ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12232.13569
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (177.847735ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 12 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (361.727901ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2731.191725ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (261.710276ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1808.66829ms)
+✖ offline: serves the last online shell and assets, then recovers online (173.704465ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4126.752193ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1621.217438ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (434.411443ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (433.602985ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12303.07668
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (173.704465ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 13 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (328.530787ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2738.385384ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (264.859236ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1801.014173ms)
+✖ offline: serves the last online shell and assets, then recovers online (177.791297ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4129.873984ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1630.565653ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (435.958931ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (429.832113ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12249.336833
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (177.791297ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 14 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (345.409377ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2727.179858ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (263.161587ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1809.917661ms)
+✖ offline: serves the last online shell and assets, then recovers online (183.179189ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4130.840392ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1662.168908ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (427.351398ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (431.88779ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12295.197496
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (183.179189ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 15 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (355.343172ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2734.849579ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (264.044235ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1794.989454ms)
+✖ offline: serves the last online shell and assets, then recovers online (183.196425ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4131.139186ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1640.611684ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (431.815939ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (421.134839ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12268.796387
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (183.196425ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 16 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (353.743197ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2726.667943ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (258.393706ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1805.748251ms)
+✖ offline: serves the last online shell and assets, then recovers online (184.000068ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4137.073115ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1616.340691ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (428.23431ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (421.532608ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12233.665166
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (184.000068ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 17 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (384.606604ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2740.786511ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (263.427667ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1807.075131ms)
+✖ offline: serves the last online shell and assets, then recovers online (183.707583ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4131.897976ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1604.834102ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (436.893966ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (424.616219ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12275.880256
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (183.707583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 18 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (360.222026ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2720.769616ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (262.526283ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1806.274279ms)
+✖ offline: serves the last online shell and assets, then recovers online (176.881459ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4128.510085ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1594.936184ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (427.626712ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (427.50478ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12202.829353
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (176.881459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 19 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (328.777097ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2726.908069ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (261.878001ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1805.237533ms)
+✖ offline: serves the last online shell and assets, then recovers online (189.532251ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4130.451821ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1616.851895ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (437.119733ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (432.077869ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12218.148356
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (189.532251ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+===== run 20 exit=1
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (371.6414ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2728.657658ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (260.563624ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1796.557876ms)
+✖ offline: serves the last online shell and assets, then recovers online (173.099358ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4126.154731ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1601.887601ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (422.580984ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (422.025968ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12212.341026
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (173.099358ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/repo/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+HEADLESS SHELL SUMMARY pass=0 fail=20

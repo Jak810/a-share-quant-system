@@ -206,3 +206,77 @@ Replace `review/pr34-rc-f1-f8` with the commit SHA to pin any URL below.
 
 - blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/worker-tests.log
 - raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/worker-tests.log
+
+## Chromium 147 offline-test fix (proposed, test-only)
+
+This section publishes a proposed test-only fix for the Chromium 147 offline service-worker assertion. It is evidence for review. It is not applied to PR #34 by this branch.
+
+- Base PR #34 head: `83e4e755a3657b7435f4e546478defa1611b3b39`
+- Patch SHA-256: `955a51818ed667b25362ef89f85eab76f209b4ed5df5983f02be8bca05a775e9`
+- Changes only `tests/mobile_pwa/service-worker.test.cjs`
+- `mobile/sw.js` unchanged
+- Results are **LOCAL runs**
+- GitHub Actions on this fix: **not yet run**
+- iPhone Safari: **NOT VERIFIED**
+
+Verify the package hashes:
+
+```bash
+cd offline-fix && sha256sum -c SHA256SUMS
+```
+
+### Report and patch
+
+- report blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/REPORT.md
+- report raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/offline-fix/REPORT.md
+- patch blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/offline-test.patch
+- patch raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/offline-fix/offline-test.patch
+- patch.sha256 blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/offline-test.patch.sha256
+- SHA256SUMS blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/SHA256SUMS
+- proposed patch blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/proposed/offline-test.patch
+- logs tree: https://github.com/Jak810/a-share-quant-system/tree/review/pr34-rc-f1-f8/offline-fix/logs
+
+### Logs
+
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cache-mode-variants.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp-chrome147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp-chrome157.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp-shell147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp2-chrome147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp2-chrome157.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp2-shell147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp3-chrome147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp3-chrome157.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/cdp3-shell147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/default-chrome157-offline.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/forcecache-chrome157-offline.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/header-modes.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/instrumented-chrome-157.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/instrumented-full-chromium-147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/instrumented-headless-shell-147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/nocache-shell147-offline.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/offline-nav-effect.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/offline-order.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-chrome147-sw-clean.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-chrome147-sw.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-chrome147-ui.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-chrome157-sw.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-chrome157-ui.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-chrome157-worker.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-safety.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-shell147-sw.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-shell147-ui.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/proposed-shell147-worker.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/repro-chrome-157.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/repro-full-chromium-147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/repro-headless-shell-147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/route-offline-chrome147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/route-offline-chrome157.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/route-offline-full-chrome147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/route-offline-full-chrome157.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/route-offline-full-shell147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/route-offline-shell147.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/server-down.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/sw-lifecycle.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/ui-chrome147-baseline-repeat.log
+- https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/offline-fix/logs/ui-chrome147-proposed-repeat.log

@@ -1,0 +1,24 @@
+shell147 147.0.7727.15
+{"onLine":true,"controller":true,"icon":{"status":200,"marker":null},"api":{"status":200},"bypass":{"status":404},"label":"online","hits":[]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":"offline"},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline before navigation","hits":[]}
+{"label":"navigation","status":200,"hits":[]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":null},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline after navigation","hits":["/a-share-quant-system/icon.svg"]}
+{"label":"reload","status":200,"hits":["/a-share-quant-system/icon.svg","/a-share-quant-system/index.html"]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":null},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline after reload","hits":["/a-share-quant-system/icon.svg"]}
+{"onLine":true,"controller":true,"icon":{"status":200,"marker":null},"api":{"status":200},"bypass":{"status":404},"label":"back online","hits":[]}
+chrome147 147.0.7727.15
+{"onLine":true,"controller":true,"icon":{"status":200,"marker":null},"api":{"status":200},"bypass":{"status":404},"label":"online","hits":[]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":"offline"},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline before navigation","hits":[]}
+{"label":"navigation","status":200,"hits":[]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":null},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline after navigation","hits":["/a-share-quant-system/icon.svg","/a-share-quant-system/icon.svg"]}
+{"label":"reload","status":200,"hits":["/a-share-quant-system/icon.svg","/a-share-quant-system/icon.svg","/a-share-quant-system/index.html"]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":null},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline after reload","hits":["/a-share-quant-system/icon.svg","/a-share-quant-system/icon.svg"]}
+{"onLine":true,"controller":true,"icon":{"status":200,"marker":null},"api":{"status":200},"bypass":{"status":404},"label":"back online","hits":[]}
+chrome157 157.0.8103.78
+{"onLine":true,"controller":true,"icon":{"status":200,"marker":null},"api":{"status":200},"bypass":{"status":404},"label":"online","hits":[]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":"offline"},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline before navigation","hits":[]}
+{"label":"navigation","status":200,"hits":[]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":"offline"},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline after navigation","hits":[]}
+{"label":"reload","status":200,"hits":[]}
+{"onLine":false,"controller":true,"icon":{"status":200,"marker":"offline"},"api":{"error":"TypeError: Failed to fetch"},"bypass":{"error":"TypeError: Failed to fetch"},"label":"offline after reload","hits":[]}
+{"onLine":true,"controller":true,"icon":{"status":200,"marker":null},"api":{"status":200},"bypass":{"status":404},"label":"back online","hits":[]}

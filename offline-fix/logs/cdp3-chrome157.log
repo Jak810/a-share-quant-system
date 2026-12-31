@@ -1,0 +1,96 @@
+   181 mode chrome157 version 157.0.8103.78
+   276 BEGIN goto
+   307 serviceworker event http://127.0.0.1:46651/a-share-quant-system/sw.js
+   343 END goto {"_type":"Response","_guid":"response@347e91ad7a591ea8999f10d1e5be23b2"}
+   343 BEGIN ready
+   356 END ready true
+   356 SW CDP attach failed page: expected Page or Frame
+   356 BEGIN controller
+   358 END controller true
+   358 BEGIN controller2
+   359 END controller2 true
+   359 BEGIN reload
+   375 END reload {"_type":"Response","_guid":"response@ef0ffb35b598dd6bcc26eb22e2108c8e"}
+   375 BEGIN online icon
+   385 END online icon {"status":200,"marker":null,"len":339}
+   385 BEGIN onLine
+   386 END onLine true
+   386 BEGIN setOffline true
+   387 END setOffline true 
+   387 BEGIN offline onLine
+   390 END offline onLine false
+   390 BEGIN offline nav ""
+   402 END offline nav "" {"status":200,"ver":"mobile-pr34-v2"}
+   403 BEGIN offline nav "index.html"
+   419 END offline nav "index.html" {"status":200,"ver":"mobile-pr34-v2"}
+   419 BEGIN offline nav "index.html?source=home"
+   436 END offline nav "index.html?source=home" {"status":200,"ver":"mobile-pr34-v2"}
+   436 BEGIN offline icon
+   442 END offline icon {"status":200,"marker":"offline","len":339}
+   443 BEGIN offline icon again
+   446 END offline icon again {"status":200,"marker":"offline","len":339}
+   446 BEGIN offline manifest
+   449 END offline manifest {"status":200,"marker":"offline"}
+   449 server hits after offline:
+   449 SW logs:
+   449   SW 317 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/index.html
+   449   SW 318 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/manifest.webmanifest
+   449   SW 319 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 319 [SW] fetchPublic done http://127.0.0.1:46651/a-share-quant-system/index.html 200 basic
+   449   SW 320 [SW] fetchPublic done http://127.0.0.1:46651/a-share-quant-system/manifest.webmanifest 200 basic
+   449   SW 321 [SW] fetchPublic done http://127.0.0.1:46651/a-share-quant-system/icon.svg 200 basic
+   449   SW 354 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 354 [SW] fetchPublic done http://127.0.0.1:46651/a-share-quant-system/icon.svg 200 basic
+   449   SW 362 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/index.html
+   449   SW 363 [SW] fetchPublic done http://127.0.0.1:46651/a-share-quant-system/index.html 200 basic
+   449   SW 380 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 381 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 382 [SW] fetchPublic done http://127.0.0.1:46651/a-share-quant-system/icon.svg 200 basic
+   449   SW 382 [SW] fetchPublic done http://127.0.0.1:46651/a-share-quant-system/icon.svg 200 basic
+   449   SW 392 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/index.html
+   449   SW 393 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/index.html TypeError: Failed to fetch
+   449   SW 402 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 403 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/icon.svg TypeError: Failed to fetch
+   449   SW 408 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/index.html
+   449   SW 408 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/index.html TypeError: Failed to fetch
+   449   SW 418 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 419 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/icon.svg TypeError: Failed to fetch
+   449   SW 422 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/index.html
+   449   SW 425 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/index.html TypeError: Failed to fetch
+   449   SW 436 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 436 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/icon.svg TypeError: Failed to fetch
+   449   SW 441 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 441 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/icon.svg TypeError: Failed to fetch
+   449   SW 444 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/icon.svg
+   449   SW 444 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/icon.svg TypeError: Failed to fetch
+   449   SW 447 [SW] fetchPublic start http://127.0.0.1:46651/a-share-quant-system/manifest.webmanifest
+   449   SW 447 [SW] networkFirst catch http://127.0.0.1:46651/a-share-quant-system/manifest.webmanifest TypeError: Failed to fetch
+   449 CDP events after offline:
+   449   CDP {"ms":392,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/","type":"Document","id":"BBAD6FCA7F6EC10ED5B796476622ECE9","cache":"","pragma":""}
+   449   CDP {"ms":394,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"BBAD6FCA7F6EC10ED5B796476622ECE9","swMarker":"offline"}
+   449   CDP {"ms":402,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Other","id":"302049.16","cache":"","pragma":""}
+   449   CDP {"ms":404,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/index.html","type":"Document","id":"A69029AB04D1D023FD9AB03E6787C041","cache":"","pragma":""}
+   449   CDP {"ms":408,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.16","swMarker":"offline"}
+   449   CDP {"ms":409,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/index.html","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"A69029AB04D1D023FD9AB03E6787C041","swMarker":"offline"}
+   449   CDP {"ms":418,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Other","id":"302049.20","cache":"","pragma":""}
+   449   CDP {"ms":421,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/index.html?source=home","type":"Document","id":"E87BA994CB745E9782941DE92E721B24","cache":"","pragma":""}
+   449   CDP {"ms":421,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.20","swMarker":"offline"}
+   449   CDP {"ms":424,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/index.html?source=home","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"E87BA994CB745E9782941DE92E721B24","swMarker":"offline"}
+   449   CDP {"ms":435,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Other","id":"302049.24","cache":"","pragma":""}
+   449   CDP {"ms":440,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.24","swMarker":"offline"}
+   449   CDP {"ms":441,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Fetch","id":"302049.26","cache":"","pragma":""}
+   449   CDP {"ms":442,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.26","swMarker":"offline"}
+   449   CDP {"ms":444,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Fetch","id":"302049.28","cache":"","pragma":""}
+   449   CDP {"ms":445,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.28","swMarker":"offline"}
+   449   CDP {"ms":447,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/manifest.webmanifest","type":"Fetch","id":"302049.30","cache":"","pragma":""}
+   449 CDP events before offline count 10
+   449   PRE {"ms":284,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/","type":"Document","id":"3F46E8739BFD399F9411BFFA7773199D","cache":"","pragma":""}
+   449   PRE {"ms":285,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/","status":200,"fromDiskCache":false,"fromServiceWorker":false,"id":"3F46E8739BFD399F9411BFFA7773199D","swMarker":""}
+   449   PRE {"ms":350,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Other","id":"302049.6","cache":"","pragma":""}
+   449   PRE {"ms":357,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.6","swMarker":""}
+   449   PRE {"ms":361,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/","type":"Document","id":"970D9D3205C9853F7CEBCD34D27E3391","cache":"","pragma":""}
+   449   PRE {"ms":365,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"970D9D3205C9853F7CEBCD34D27E3391","swMarker":""}
+   449   PRE {"ms":379,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Other","id":"302049.10","cache":"","pragma":""}
+   449   PRE {"ms":381,"target":"page","t":"willBeSent","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","type":"Fetch","id":"302049.12","cache":"","pragma":""}
+   449   PRE {"ms":384,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.10","swMarker":""}
+   449   PRE {"ms":384,"target":"page","t":"response","url":"http://127.0.0.1:46651/a-share-quant-system/icon.svg","status":200,"fromDiskCache":false,"fromServiceWorker":true,"id":"302049.12","swMarker":""}

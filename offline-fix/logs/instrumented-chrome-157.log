@@ -1,0 +1,49 @@
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/manifest.webmanifest
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/manifest.webmanifest 200 basic
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/icon.svg 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/icon.svg 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/icon.svg 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/icon.svg 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/index.html
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/index.html TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/icon.svg TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/index.html
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/index.html TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/icon.svg TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/index.html
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/index.html TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/icon.svg TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/icon.svg TypeError: Failed to fetch
+DIAG icon {"status":200,"cache":"offline","textLen":362}
+DIAG requests during offline icon []
+DIAG all requests ["GET /a-share-quant-system/ cache= pragma=","GET /a-share-quant-system/sw.js cache=max-age=0 pragma=","GET /a-share-quant-system/index.html cache=no-cache pragma=no-cache","GET /a-share-quant-system/manifest.webmanifest cache=no-cache pragma=no-cache","GET /a-share-quant-system/icon.svg cache=no-cache pragma=no-cache","GET /a-share-quant-system/icon.svg cache=no-cache pragma=no-cache","GET /a-share-quant-system/index.html cache=no-cache pragma=no-cache","GET /a-share-quant-system/icon.svg cache=no-cache pragma=no-cache","GET /a-share-quant-system/icon.svg cache=no-cache pragma=no-cache"]
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/manifest.webmanifest
+SWCONSOLE [SW] networkFirst catch http://127.0.0.1:44145/a-share-quant-system/manifest.webmanifest TypeError: Failed to fetch
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/index.html
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/index.html 200 basic
+SWCONSOLE [SW] fetchPublic start http://127.0.0.1:44145/a-share-quant-system/icon.svg
+SWCONSOLE [SW] fetchPublic done http://127.0.0.1:44145/a-share-quant-system/icon.svg 200 basic
+✔ offline: serves the last online shell and assets, then recovers online (489.380415ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 822.486138

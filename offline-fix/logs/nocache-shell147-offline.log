@@ -1,0 +1,29 @@
+# Browser: chromium 147.0.7727.15 (not iPhone Safari)
+✖ offline: serves the last online shell and assets, then recovers online (362.722412ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 638.036456
+
+✖ failing tests:
+
+test at tests/mobile_pwa/service-worker.test.cjs:349:1
+✖ offline: serves the last online shell and assets, then recovers online (362.722412ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== 'offline'
+  
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/experiment/variants/no-cache/tests/mobile_pwa/service-worker.test.cjs:365:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'offline',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

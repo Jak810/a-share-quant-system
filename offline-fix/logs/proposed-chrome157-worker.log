@@ -1,0 +1,280 @@
+===== chrome157-worker run 1 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.237853ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.68429ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.168309ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.416994ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (443.849885ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 544.047135
+===== chrome157-worker run 2 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (26.527865ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.562995ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (8.947195ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.578945ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (442.206671ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 550.18497
+===== chrome157-worker run 3 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.261621ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.750383ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (8.991107ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (7.630953ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (445.851205ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 551.38004
+===== chrome157-worker run 4 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (24.915075ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.799787ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.370724ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.988086ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (451.634766ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 555.379541
+===== chrome157-worker run 5 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.828408ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.879152ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (8.928359ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.299033ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (450.014056ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 553.784219
+===== chrome157-worker run 6 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.099883ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.682527ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.342474ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.426862ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (455.270239ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 554.910767
+===== chrome157-worker run 7 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (24.476191ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.765964ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.129886ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.677962ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (472.325933ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 581.821033
+===== chrome157-worker run 8 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.663082ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.822237ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.221859ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.228687ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (457.098729ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 559.30753
+===== chrome157-worker run 9 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.216651ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.871699ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.318953ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.318482ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (466.307479ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 574.755892
+===== chrome157-worker run 10 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (25.566131ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (4.132919ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (10.98025ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.76242ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (461.002298ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 572.541154
+===== chrome157-worker run 11 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.55113ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.726773ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.146303ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.32218ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (455.8617ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 562.676354
+===== chrome157-worker run 12 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.60992ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.571943ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.077463ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (6.654462ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (457.58295ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 561.265964
+===== chrome157-worker run 13 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (24.541977ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.825361ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.445702ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (5.452711ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (465.977292ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 579.139679
+===== chrome157-worker run 14 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.875049ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.770093ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.328067ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.382134ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (454.737554ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 563.634622
+===== chrome157-worker run 15 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.34333ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.670425ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (8.959026ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.255249ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (455.032893ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 556.607201
+===== chrome157-worker run 16 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.773506ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.699016ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.058741ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.22911ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (451.594291ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 553.894122
+===== chrome157-worker run 17 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.643618ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (4.196701ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (10.557198ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (5.69612ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (456.132689ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 561.278743
+===== chrome157-worker run 18 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (24.174384ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.783996ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.253351ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.546517ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (454.583997ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 570.150316
+===== chrome157-worker run 19 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (26.156765ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.650102ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (8.514837ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.133227ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (425.627592ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 529.949939
+===== chrome157-worker run 20 =====
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (25.012399ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.536946ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (8.565686ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (4.26446ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (426.084025ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 528.000413

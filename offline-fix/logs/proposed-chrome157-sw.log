@@ -1,0 +1,400 @@
+===== chrome157-sw run 1 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (437.296062ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3190.889443ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (301.62358ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1869.93545ms)
+✔ offline: serves the last online shell and assets, then recovers online (248.093572ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (234.377611ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4143.48255ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1749.914399ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (446.694659ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (439.741769ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13391.419162
+===== chrome157-sw run 2 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (439.493088ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3188.546342ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (287.361791ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1842.516167ms)
+✔ offline: serves the last online shell and assets, then recovers online (250.69504ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (230.169904ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4146.081031ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1710.284173ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (440.725536ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (440.713172ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13298.802302
+===== chrome157-sw run 3 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (423.302916ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3185.858719ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (275.228516ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1837.094662ms)
+✔ offline: serves the last online shell and assets, then recovers online (233.071621ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (245.038428ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4147.785053ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1713.13393ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (446.254603ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (448.221592ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13279.574722
+===== chrome157-sw run 4 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (434.062373ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3186.5102ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (306.486281ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1842.76178ms)
+✔ offline: serves the last online shell and assets, then recovers online (243.687115ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (240.149291ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4144.465684ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1759.827235ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (456.612393ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (456.254051ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13426.194117
+===== chrome157-sw run 5 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (441.944659ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3203.483323ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (291.99726ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1851.55306ms)
+✔ offline: serves the last online shell and assets, then recovers online (259.647246ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (254.968995ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4148.510028ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1727.085938ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (444.446727ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (447.810294ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13417.29583
+===== chrome157-sw run 6 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (424.534853ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3177.830561ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (264.464024ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1830.749077ms)
+✔ offline: serves the last online shell and assets, then recovers online (225.849137ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (227.821861ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4138.742892ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1680.457605ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (453.151629ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (438.002336ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13183.391599
+===== chrome157-sw run 7 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (409.214399ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3173.849558ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (285.462633ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1841.537215ms)
+✔ offline: serves the last online shell and assets, then recovers online (229.323145ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (237.720965ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4141.293086ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1698.153742ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (438.428495ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (438.536437ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13213.139413
+===== chrome157-sw run 8 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (419.913416ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3188.025712ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (272.985987ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1818.681619ms)
+✔ offline: serves the last online shell and assets, then recovers online (230.319205ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (245.974947ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4135.239567ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1742.703807ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (451.73916ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (440.540327ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13264.280416
+===== chrome157-sw run 9 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (428.138993ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3181.639185ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (272.826825ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1839.321021ms)
+✔ offline: serves the last online shell and assets, then recovers online (239.064945ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (248.947292ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4138.085295ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1752.276375ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (452.669274ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (445.650984ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13322.741769
+===== chrome157-sw run 10 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (423.47425ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3196.199776ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (273.227132ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1834.901706ms)
+✔ offline: serves the last online shell and assets, then recovers online (238.114407ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (240.560738ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4148.220905ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1730.199134ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (451.521856ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (456.932423ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13335.907003
+===== chrome157-sw run 11 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (425.435565ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3188.205277ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (286.472761ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1844.354191ms)
+✔ offline: serves the last online shell and assets, then recovers online (246.648875ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (234.838632ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4145.856653ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1732.476248ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (444.974923ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (453.867853ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13339.468188
+===== chrome157-sw run 12 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (459.019513ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3172.48574ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (288.577074ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1858.102855ms)
+✔ offline: serves the last online shell and assets, then recovers online (228.425784ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (239.934736ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4136.740618ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1694.87303ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (459.206871ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (450.215631ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13321.480142
+===== chrome157-sw run 13 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (418.523238ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3181.265764ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (273.959322ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1843.089975ms)
+✔ offline: serves the last online shell and assets, then recovers online (245.33497ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (237.626388ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4147.337552ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1714.169574ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (447.877134ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (452.921263ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13390.55778
+===== chrome157-sw run 14 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (437.107174ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3182.180528ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (270.955754ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1838.842668ms)
+✔ offline: serves the last online shell and assets, then recovers online (238.374166ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (236.349441ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4139.375114ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1723.342931ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (444.847465ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (449.680192ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13284.783466
+===== chrome157-sw run 15 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (421.712265ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3173.134124ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (264.972846ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1808.214898ms)
+✔ offline: serves the last online shell and assets, then recovers online (220.147301ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (334.154528ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4144.927026ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1698.453873ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (442.710641ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (453.67982ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13296.371822
+===== chrome157-sw run 16 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (423.756332ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3175.34114ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (289.659084ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1851.565986ms)
+✔ offline: serves the last online shell and assets, then recovers online (245.41366ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (255.228309ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4149.486487ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1699.208166ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (446.63356ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (448.909793ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13296.717976
+===== chrome157-sw run 17 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (438.970324ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3164.009006ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (291.281165ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1826.814283ms)
+✔ offline: serves the last online shell and assets, then recovers online (237.702342ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (239.42184ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4152.353685ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1730.920703ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (448.997923ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (450.231044ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13319.863248
+===== chrome157-sw run 18 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (436.460043ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3188.234992ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (298.224607ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1851.887125ms)
+✔ offline: serves the last online shell and assets, then recovers online (256.8322ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (242.588253ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4147.594382ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1762.933132ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (450.034278ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (455.667906ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13418.352261
+===== chrome157-sw run 19 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (426.44513ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3180.079845ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (296.360917ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1849.077357ms)
+✔ offline: serves the last online shell and assets, then recovers online (237.441808ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (244.149998ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4146.365571ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1726.567088ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (445.56314ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (450.658353ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13332.800014
+===== chrome157-sw run 20 =====
+# Browser: chromium 157.0.8103.78 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (422.146858ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3181.781359ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (303.290058ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1864.172681ms)
+✔ offline: serves the last online shell and assets, then recovers online (241.243688ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (243.992032ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4152.813447ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1730.916151ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (442.017855ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (449.030239ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13403.029145

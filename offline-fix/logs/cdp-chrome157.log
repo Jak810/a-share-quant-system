@@ -1,0 +1,50 @@
+   180 mode chrome157 version 157.0.8103.78
+   280 BEGIN goto
+   283 Network.enable failed browser_ui cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+   284 Network.enable failed page cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+   300 Network.enable failed service_worker cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+   345 END goto {"_type":"Response","_guid":"response@029efdd73b5da71864cea55e71b2d61a"}
+   346 BEGIN ready
+ 15347 ERR ready timeout ready
+ 15347 BEGIN controller
+ 30348 ERR controller timeout controller
+ 30349 BEGIN reload
+ 30366 END reload {"_type":"Response","_guid":"response@fd878df4d691a5f1b79211d61eddf622"}
+ 30366 BEGIN online icon
+ 30368 Network.enable failed service_worker cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+ 30371 END online icon {"status":200,"marker":null,"len":339}
+ 30371 BEGIN online onLine
+ 30376 END online onLine true
+ 30376 BEGIN setOffline true
+ 30377 END setOffline true 
+ 30377 BEGIN after offline onLine
+ 30378 END after offline onLine false
+ 30379 BEGIN offline nav /
+ 30390 Network.enable failed service_worker cdpSession.send: Protocol error (Network.enable): 'Network.enable' wasn't found
+ 30391 END offline nav / 200
+ 30391 BEGIN offline nav index.html
+ 30398 ERR offline nav index.html page.goto: net::ERR_INTERNET_DISCONNECTED at http://127.0.0.1:39207/a-share-quant-system/index.html
+Call log:
+  - navigating to "http://127.0.0.1:39207/a-share-quant-system/index.html", waiting until "load"
+
+ 30398 BEGIN offline icon
+ 30402 ERR offline icon page.evaluate: Execution context was destroyed, most likely because of a navigation
+ 30402 BEGIN offline icon again
+ 30480 ERR offline icon again page.evaluate: TypeError: Failed to fetch
+    at eval (eval at evaluate (:302:30), <anonymous>:2:21)
+    at UtilityScript.evaluate (<anonymous>:304:16)
+    at UtilityScript.<anonymous> (<anonymous>:1:44)
+ 30480 BEGIN page fetch no-store icon
+ 30482 END page fetch no-store icon {"error":"TypeError: Failed to fetch"}
+ 30482 server hits after offline:
+ 30482   HIT {"ms":30400,"line":"GET /a-share-quant-system/index.html","cache":"no-cache","pragma":"no-cache","inm":""}
+ 30482 all server hits:
+ 30482   HIT {"ms":286,"line":"GET /a-share-quant-system/","cache":"","pragma":"","inm":""}
+ 30482   HIT {"ms":300,"line":"GET /a-share-quant-system/sw.js","cache":"max-age=0","pragma":"","inm":""}
+ 30482   HIT {"ms":348,"line":"GET /a-share-quant-system/icon.svg","cache":"","pragma":"","inm":""}
+ 30482   HIT {"ms":30354,"line":"GET /a-share-quant-system/","cache":"max-age=0","pragma":"","inm":"\"index.html-v1\""}
+ 30482   HIT {"ms":30365,"line":"GET /a-share-quant-system/sw.js","cache":"max-age=0","pragma":"","inm":"\"sw.js-v1\""}
+ 30482   HIT {"ms":30400,"line":"GET /a-share-quant-system/index.html","cache":"no-cache","pragma":"no-cache","inm":""}
+ 30482 SW logs:
+ 30482 CDP events:
+ 30482 targets ["browser_ui chrome://omnibox-popup.top-chrome/","page about:blank","service_worker http://127.0.0.1:39207/a-share-quant-system/sw.js","service_worker http://127.0.0.1:39207/a-share-quant-system/sw.js","service_worker http://127.0.0.1:39207/a-share-quant-system/sw.js"]

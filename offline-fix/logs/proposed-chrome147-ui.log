@@ -1,0 +1,276 @@
+===== chrome147-ui run 1 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (522.007236ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (301.596019ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (256.69217ms)
+✖ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (229.125197ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1647.317761
+
+✖ failing tests:
+
+test at tests/mobile_pwa/mobile-ui.test.cjs:160:1
+✖ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (229.125197ms)
+  AssertionError [ERR_ASSERTION]: anchor payload should render literally as text
+      at TestContext.<anonymous> (/workspace/qiyun-release/offline-fix/experiment/variants/proposed/tests/mobile_pwa/mobile-ui.test.cjs:195:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+===== chrome147-ui run 2 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (500.764105ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (292.607299ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (271.826047ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (250.335079ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1675.265771
+===== chrome147-ui run 3 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (538.201771ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (303.239894ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (261.005001ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (244.645981ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1681.76478
+===== chrome147-ui run 4 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (536.323714ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (294.991359ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (261.146698ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (243.484968ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1673.683273
+===== chrome147-ui run 5 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (511.783257ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (300.30337ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (262.02006ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (246.506ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1683.613606
+===== chrome147-ui run 6 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (540.077365ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (333.735038ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (258.6009ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (246.113664ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1706.749583
+===== chrome147-ui run 7 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (515.25714ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (304.777401ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (256.322433ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (247.164746ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1647.997864
+===== chrome147-ui run 8 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (523.442837ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (297.065127ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (258.974862ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (245.751945ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1661.5558
+===== chrome147-ui run 9 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (579.130577ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (296.642016ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (257.207414ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (246.202775ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1718.140221
+===== chrome147-ui run 10 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (528.104478ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (303.626314ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (268.207314ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (252.261549ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1731.981355
+===== chrome147-ui run 11 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (542.164388ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (308.984387ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (259.035037ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (246.226772ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1752.977043
+===== chrome147-ui run 12 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (550.909274ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (295.992124ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (255.950711ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (248.018376ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1691.856355
+===== chrome147-ui run 13 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (505.690524ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (293.126349ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (255.096943ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (230.121008ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1618.523876
+===== chrome147-ui run 14 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (551.621932ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (290.926668ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (260.354076ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (244.175932ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1688.370532
+===== chrome147-ui run 15 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (527.936487ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (292.960421ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (262.878355ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (242.100512ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1657.401575
+===== chrome147-ui run 16 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (571.287016ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (292.597345ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (274.677594ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (228.945371ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1697.227848
+===== chrome147-ui run 17 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (503.298586ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (298.098462ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (259.40567ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (244.21104ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1643.933929
+===== chrome147-ui run 18 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (531.829712ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (293.965792ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (257.685018ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (247.115755ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1674.782428
+===== chrome147-ui run 19 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (517.069968ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (307.198934ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (262.195962ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (241.760481ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1665.283344
+===== chrome147-ui run 20 =====
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (509.039769ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (295.36615ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (258.077807ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (229.491334ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1623.028063
