@@ -207,7 +207,8 @@ test("terminal interactions read chart, position, risk, strategy and order state
   const events = (latest.terminal.order_timelines || {})[clicked.order_id] || [];
   assert.ok(events.length > 0, "backend timeline missing for " + clicked.order_id);
   assert.ok(timeline.includes(events[0].stage));
-  assert.ok(timeline.includes(events[0].created_at));
+  const eventClock = String(events[0].created_at || "").match(/T(\d{2}:\d{2}:\d{2})/);
+  assert.ok(timeline.includes(eventClock ? eventClock[1] : events[0].created_at));
   await page.click('.tabs button[data-tab="market"]');
   await page.fill("#market-filter", "510300");
   assert.ok((await page.locator("#market").innerText()).includes("510300"));

@@ -1,6 +1,6 @@
-✔ UI stays on loading until the engine dashboard arrives (638.944592ms)
-✔ new bars, fills, cancellations, exit retries and strategy status come from engine state (21813.439865ms)
-✔ stale feed, reconnect, offline, backend 500 and malformed dashboard are shown without invented values (2853.583402ms)
+✔ UI stays on loading until the engine dashboard arrives (549.962794ms)
+✔ new bars, fills, cancellations, exit retries and strategy status come from engine state (23772.149271ms)
+✔ stale feed, reconnect, offline, backend 500 and malformed dashboard are shown without invented values (3319.128924ms)
 ℹ tests 3
 ℹ suites 0
 ℹ pass 3
@@ -8,4 +8,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 25662.548274
+ℹ duration_ms 28024.171696

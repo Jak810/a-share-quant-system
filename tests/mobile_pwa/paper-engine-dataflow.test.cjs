@@ -94,8 +94,8 @@ test("UI stays on loading until the engine dashboard arrives", async () => {
   await page.fill("#api-url", "http://127.0.0.1:" + PORT);
   await page.fill("#api-password", "local-demo-password");
   const pending = page.click("#login");
-  await page.waitForFunction(() => document.getElementById("load-state").innerText.includes("加载中"));
-  const loading = await page.locator("#load-state").innerText();
+  await page.waitForFunction(() => document.getElementById("load-state").textContent.includes("加载中"));
+  const loading = await page.locator("#load-state").textContent();
   await pending;
   await page.unroute("**/api/dashboard");
   record("loading", {load_state: "加载中"}, {load_state: loading});
@@ -111,29 +111,30 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
     await page.fill("#api-password", "local-demo-password");
     await page.click("#login");
   }
-  await page.waitForFunction((step) => document.getElementById("engine-clock").innerText.includes("引擎步进 " + step), snap.step);
+  await page.waitForFunction((step) => document.getElementById("engine-clock").textContent.includes("引擎步进 " + step), snap.step);
   const quote = snap.quotes.find((row) => row.code === "600000");
+  const shownPrice = (value) => Number(value).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 3});
   await page.click('.tabs button[data-tab="market"]');
-  await page.waitForFunction((price) => document.getElementById("market").innerText.includes(String(price)), quote.price);
+  await page.waitForFunction((price) => document.getElementById("market").innerText.includes(price), shownPrice(quote.price));
   const marketText = await page.locator("#market").innerText();
-  assert.ok(marketText.includes(String(quote.price)));
-  assert.ok((await page.locator("#engine-clock").innerText()).includes(quote.exchange_timestamp));
+  assert.ok(marketText.includes(shownPrice(quote.price)));
+  assert.ok((await page.locator("#engine-clock").textContent()).includes(quote.exchange_timestamp));
   const barsBefore = snap.terminal.bars["600000"]["1m"].length;
   const closeBefore = snap.terminal.bars["600000"]["1m"].at(-1).close;
   record("initial-bar", {step: snap.step, price: quote.price, close: closeBefore, bars: barsBefore, ts: quote.exchange_timestamp}, {
-    market: marketText, clock: await page.locator("#engine-clock").innerText(),
+    market: marketText, clock: await page.locator("#engine-clock").textContent(),
   });
 
   await stepEngine();
   snap = await dashboard();
   const nextQuote = snap.quotes.find((row) => row.code === "600000");
   assert.notEqual(nextQuote.price, quote.price);
-  await page.waitForFunction((step) => document.getElementById("engine-clock").innerText.includes("引擎步进 " + step), snap.step, {timeout: 8000});
-  await page.waitForFunction((price) => document.getElementById("market").innerText.includes(String(price)), nextQuote.price);
+  await page.waitForFunction((step) => document.getElementById("engine-clock").textContent.includes("引擎步进 " + step), snap.step, {timeout: 8000});
+  await page.waitForFunction((price) => document.getElementById("market").innerText.includes(price), shownPrice(nextQuote.price));
   const closeAfter = snap.terminal.bars["600000"]["1m"].at(-1).close;
   assert.equal(closeAfter, nextQuote.price);
   record("new-bar", {step: snap.step, price: nextQuote.price, close: closeAfter, ts: nextQuote.exchange_timestamp}, {
-    market: await page.locator("#market").innerText(), clock: await page.locator("#engine-clock").innerText(),
+    market: await page.locator("#market").innerText(), clock: await page.locator("#engine-clock").textContent(),
   });
 
   for (let i = 0; i < 16; i++) {
@@ -164,7 +165,8 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
       const item = [...document.querySelectorAll("#orders .item")].find((node) => (node.textContent || "").includes(orderId));
       if (item) item.click();
     }, filled.order_id);
-    timelineReady = await page.waitForFunction((stamp) => document.getElementById("order-timeline").innerText.includes(stamp), fillEvents[0].created_at, {timeout: 1500}).then(() => true).catch(() => false);
+    const stamp = String(fillEvents[0].created_at || "").match(/T(\d{2}:\d{2}:\d{2})/);
+    timelineReady = await page.waitForFunction((value) => document.getElementById("order-timeline").innerText.includes(value), stamp ? stamp[1] : fillEvents[0].created_at, {timeout: 1500}).then(() => true).catch(() => false);
   }
   assert.equal(timelineReady, true, "filled order timeline missing backend timestamp");
   const timelineText = await page.locator("#order-timeline").innerText();
@@ -198,7 +200,8 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   const detail = await page.locator("#position-detail").innerText();
   assert.ok(detail.includes(String(position.quantity)));
   assert.ok(detail.includes(String(position.sellable)));
-  assert.ok(detail.includes(String(position.avg_cost)));
+  const shownCost = Number(position.avg_cost).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 3});
+  assert.ok(detail.includes(shownCost), detail + " missing cost " + shownCost);
   const summary = await page.locator("#account-summary").innerText();
   assert.ok(summary.includes("净清算"));
   record("position", {code: position.code, quantity: position.quantity, sellable: position.sellable, avg_cost: position.avg_cost, cash: snap.cash}, {
@@ -217,11 +220,13 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   const strategy = snap.strategies.find((row) => row.family === "trend_momentum");
   assert.notEqual(strategy.backtest, beforeStrategy.backtest);
   await page.click('.tabs button[data-tab="strategies"]');
-  await page.waitForFunction((text) => document.getElementById("strategies").innerText.includes(text), strategy.backtest);
+  const shownReturn = strategy.net_return == null ? "回测" : (Number(strategy.net_return) * 100).toFixed(2) + "%";
+  await page.waitForFunction((text) => document.getElementById("strategies").innerText.includes(text), shownReturn);
   const strategyText = await page.locator("#strategies").innerText();
   assert.ok(strategyText.includes(strategy.family));
   assert.ok(strategyText.includes(strategy.status));
-  assert.ok(strategyText.includes(strategy.backtest));
+  assert.ok(strategyText.includes(shownReturn));
+  assert.equal(strategyText.includes("net_return="), false);
   assert.equal(strategyText.includes("重复订单ID"), false);
   assert.equal(strategyText.includes("订单标识已存在"), false);
   record("strategy-status", {family: strategy.family, status: strategy.status, signal: strategy.signal, backtest: strategy.backtest, rank: strategy.rank}, {
@@ -255,9 +260,9 @@ test("stale feed, reconnect, offline, backend 500 and malformed dashboard are sh
   const fresh = await dashboard();
   assert.equal(fresh.freshness, "fresh");
   assert.ok(fresh.step > stale.step);
-  await page.waitForFunction((step) => document.getElementById("engine-clock").innerText.includes("引擎步进 " + step), fresh.step);
+  await page.waitForFunction((step) => document.getElementById("engine-clock").textContent.includes("引擎步进 " + step), fresh.step);
   assert.equal(await page.locator("#stale-banner").isVisible(), false);
-  record("reconnect-feed", {freshness: fresh.freshness, step: fresh.step}, {clock: await page.locator("#engine-clock").innerText()});
+  record("reconnect-feed", {freshness: fresh.freshness, step: fresh.step}, {clock: await page.locator("#engine-clock").textContent()});
 
   await page.context().setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));

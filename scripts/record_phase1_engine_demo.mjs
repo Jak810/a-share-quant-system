@@ -55,7 +55,8 @@ async function shot(name) {
   if (name === "position_detail") await page.locator("#position-detail").scrollIntoViewIfNeeded();
   if (name === "risk_view") await page.locator("#risk-gauges").scrollIntoViewIfNeeded();
   if (name === "order_timeline") await page.locator("#order-timeline").scrollIntoViewIfNeeded();
-  if (name === "chart_crosshair" || name === "chart_zoom" || name === "market_quotes") {
+  if (name === "market_quotes") await page.evaluate(() => window.scrollTo(0, 0));
+  if (name === "chart_crosshair" || name === "chart_zoom") {
     await page.locator("#kline").evaluate((node) => node.scrollIntoView({block: "center"}));
   }
   await page.screenshot({path: `${shotDir}/${name}.png`});
@@ -90,12 +91,15 @@ await page.fill("#api-url", `http://127.0.0.1:${port}`);
 await page.fill("#api-password", "local-demo-password");
 await page.click("#login");
 await page.waitForFunction(() => document.getElementById("market").innerText.includes("600000") && document.getElementById("chart-scale").innerText.includes("自"));
+await page.click("#open-settings");
+await hold("设置与诊断", 3500);
+await page.click("#close-settings");
 await page.locator("#module-market").scrollIntoViewIfNeeded();
 await sample("market");
 await hold("行情与K线", 4000);
 await shot("market_quotes");
-const first = await page.locator("#engine-clock").innerText();
-await page.waitForFunction((previous) => document.getElementById("engine-clock").innerText !== previous, first, {timeout: 30000});
+const first = await page.locator("#engine-clock").textContent();
+await page.waitForFunction((previous) => document.getElementById("engine-clock").textContent !== previous, first, {timeout: 30000});
 await sample("quote-update");
 await hold("行情已自动更新", 4000);
 await page.click('[data-timeframe="5m"]');

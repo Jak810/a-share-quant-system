@@ -1,9 +1,9 @@
-✔ F4: mobile approvals form and submission handler are disabled and absent in UI (306.217385ms)
-✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (962.727891ms)
-✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (585.835058ms)
-✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (347.536259ms)
-✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (498.924291ms)
-✔ unconnected dashboard stays labelled and does not invent account values (281.977818ms)
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (291.508669ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (940.483763ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (564.370281ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (299.086305ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (483.302847ms)
+✔ unconnected dashboard stays labelled and does not invent account values (281.210495ms)
 ℹ tests 6
 ℹ suites 0
 ℹ pass 6
@@ -11,4 +11,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 3302.878241
+ℹ duration_ms 3156.783471

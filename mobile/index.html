@@ -3,126 +3,158 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#070b12">
+  <meta name="theme-color" content="#0a0f17">
   <meta name="description" content="启运 A 股量化系统手机管理面板（免费 PWA）">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>启运量化 · 手机端</title>
   <style>
-    :root{color-scheme:dark;--bg:#070b12;--panel:#121a27;--panel-2:#182233;--line:#2a384c;--muted:#93a0b3;--text:#eef3f8;--blue:#7eb0ff;--amber:#e0b15a;--up:#f04444;--down:#1fbf75;--ok:#3dcc8a;--warn:#e0b15a;--bad:#f04444}
+    :root{color-scheme:dark;--bg:#0a0f17;--panel:#111a24;--panel-2:#16202c;--line:#243140;--muted:#8b97a8;--text:#eef3f8;--blue:#6ea8ff;--amber:#e0b15a;--up:#f04444;--down:#1fbf75;--ok:#3dcc8a;--warn:#e0b15a;--bad:#f04444;--ma5:#6ea8ff;--ma10:#e0b15a}
+    body.green-up{--up:#1fbf75;--down:#f04444}
     *{box-sizing:border-box}
     html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","SF Pro Text","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
-    body{padding:calc(8px + env(safe-area-inset-top)) 12px calc(84px + env(safe-area-inset-bottom))}
+    body{padding:calc(10px + env(safe-area-inset-top)) 14px calc(92px + env(safe-area-inset-bottom))}
     .up{color:var(--up)}.down{color:var(--down)}.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
     .flash-up{animation:flashUp .7s ease}.flash-down{animation:flashDown .7s ease}
-    @keyframes flashUp{from{background:#f0444440}to{background:transparent}}
-    @keyframes flashDown{from{background:#1fbf7540}to{background:transparent}}
-    @keyframes rise{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}
+    @keyframes flashUp{from{background:color-mix(in srgb,var(--up) 28%,transparent)}to{background:transparent}}
+    @keyframes flashDown{from{background:color-mix(in srgb,var(--down) 28%,transparent)}to{background:transparent}}
+    @keyframes tabIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
     @keyframes sheetIn{from{transform:translateY(16px);opacity:.4}to{transform:none;opacity:1}}
+    @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
     @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
     main{max-width:760px;margin:auto}
-    .statusbar{position:sticky;top:0;z-index:15;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 2px;background:#070b12f2;backdrop-filter:blur(10px)}
-    .brand-block{flex:1;min-width:140px}
-    #engine-clock,#freshness{line-height:1.25;font-size:10px}
-    #logout,#open-settings{white-space:nowrap;padding:8px 10px;min-height:36px}
-    .brand{font-size:15px;font-weight:750;letter-spacing:.2px}
-    .paper-badge{font-size:11px;font-weight:750;color:#1a1204;background:var(--amber);border-radius:999px;padding:3px 8px;letter-spacing:.3px}
-    .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
-    .dot.stale,.dot.offline{background:var(--bad)}
-    .status-meta{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}
-    .icon-btn{min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:12px}
-    .paper-banner{margin:8px 0;padding:8px 10px;border-radius:12px;background:#2a2112;border:1px solid #735b30;color:#f3d7a1;font-size:12px;font-weight:650}
-    .connect{padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:8px 0;box-shadow:0 8px 24px #0006}
+    .statusbar{position:sticky;top:0;z-index:15;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0 8px;background:#0a0f17f2;backdrop-filter:blur(12px)}
+    .brand-block{flex:1 0 168px;min-width:168px}
+    .brand{font-size:12px;font-weight:760;letter-spacing:.04em;white-space:nowrap}
+    .brand span{color:var(--muted);font-weight:650;letter-spacing:.12em;margin-left:6px}
+    .paper-badge{font-size:10px;font-weight:760;color:#8ee0b4;background:#143024;border:1px solid #245c40;border-radius:999px;padding:4px 9px;letter-spacing:.06em}
+    .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;animation:pulse 1.6s ease-in-out infinite}
+    .dot.stale,.dot.offline{background:var(--bad);animation:none}
+    .icon-btn,.btn,button{min-height:44px;min-width:44px}
+    #logout,#open-settings{white-space:nowrap;padding:6px 8px;min-height:34px;min-width:34px;font-size:12px}
+    .page-kicker{margin:10px 0 2px;font-size:22px;font-weight:760;letter-spacing:.04em}
+    .page-sub,.hint,.note,.readout{color:var(--muted);font-size:12px}
+    .page-sub{margin:0 0 12px}
+    .paper-banner{margin:6px 0;padding:7px 10px;border-radius:12px;background:#2a2112;border:1px solid #735b30;color:#f3d7a1;font-size:11px;font-weight:650}
+    .connect{padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:8px 0}
     .connect label{display:block;font-size:11px;color:var(--muted);margin:8px 0 4px}
-    .connect input,#market-filter{width:100%;min-height:44px;padding:10px 12px;border:1px solid #40516b;border-radius:12px;background:#0b1423;color:var(--text);font-size:15px}
+    .connect input,#market-filter{width:100%;min-height:44px;padding:10px 12px;border:1px solid #314255;border-radius:12px;background:#0d1520;color:var(--text);font-size:15px}
     .actions,.chart-tools,.filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-    .btn,button{min-height:44px;min-width:44px}
-    .btn{border:1px solid #49658b;background:#213957;color:#f4f8ff;border-radius:12px;padding:10px 12px;font-weight:650;font-size:13px}
-    .btn.secondary{background:#172337;border-color:var(--line);color:#c9d5e5}
-    .btn[aria-pressed="true"],.chart-tools button[aria-pressed="true"],.filters button[aria-pressed="true"]{background:#2d4d73;color:#fff}
+    .btn{border:1px solid #314860;background:#1a2a3c;color:#f4f8ff;border-radius:12px;padding:10px 12px;font-weight:650;font-size:13px}
+    .btn.secondary{background:#141d28;border-color:var(--line);color:#c9d5e5}
+    .btn[aria-pressed="true"],.chart-tools button[aria-pressed="true"],.filters button[aria-pressed="true"]{background:#24384e;color:#fff;border-color:#3d5a78}
     .connect-status{font-size:12px;color:var(--amber);margin-top:8px}
     .account-values{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
     .module[hidden]{display:none}
-    .module{animation:rise .22s ease}
-    .section{margin:16px 0 8px;font-size:13px;color:#c6d2e3;font-weight:700;letter-spacing:.2px}
-    .hint,.note,.readout{color:var(--muted);font-size:11px}
-    .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 10px 28px #0005}
-    .hero{display:grid;gap:4px}
-    .hero .k{font-size:11px;color:var(--muted)}
-    .hero .nav{font-size:28px;font-weight:760;letter-spacing:-.4px}
-    .hero-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
-    .hero-row .v{font-size:15px;font-weight:700}
-    .quote-head{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin-bottom:8px}
-    .quote-head .last{font-size:28px;font-weight:760}
-    .quote-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+    .module.enter{animation:tabIn .24s ease-out}
+    .section{margin:16px 0 8px;font-size:11px;color:#c6d2e3;font-weight:740;letter-spacing:.12em;text-transform:uppercase}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+    .hero-card{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin-bottom:12px}
+    .hero-card .k,.quote-k{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+    .hero .nav,.last{font-size:32px;font-weight:760;letter-spacing:-.6px;line-height:1.1}
+    .hero-side{text-align:right;color:var(--blue);font-size:11px;font-weight:700;letter-spacing:.08em}
+    .hero-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+    .hero-row .v{font-size:14px;font-weight:700}
+    .quote-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px;grid-column:1/-1}
     .quote-grid div{background:var(--panel-2);border-radius:10px;padding:6px 8px}
     .quote-grid .k{display:block;font-size:11px;color:var(--muted)}
     .list{display:grid;gap:8px}
-    .item{display:flex;justify-content:space-between;gap:10px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;font-size:13px;min-height:44px;align-items:center}
+    .item{display:flex;justify-content:space-between;gap:10px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;font-size:13px;min-height:44px;align-items:center}
     .item[hidden]{display:none}
     .state{color:var(--amber);white-space:nowrap;font-size:11px;font-weight:700}
     .watch{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%}
     .watch b{font-size:15px}.watch .px{font-size:20px;font-weight:750;text-align:right}
-    .chart-wrap{position:relative;margin:8px 0}
-    canvas{width:100%;height:280px;background:#0b1423;border:1px solid var(--line);border-radius:14px;touch-action:none;display:block}
-    #kline{height:220px}
-    #equity-curve,#drawdown-curve{height:148px}
-    #alloc-security,#alloc-strategy{height:168px}
-    .legend{position:absolute;left:8px;top:8px;display:flex;gap:10px;font-size:11px;color:#d5deea;padding:4px 8px;border-radius:8px;background:#101827cc;pointer-events:none;z-index:2}
-    .legend i{display:inline-block;width:10px;height:3px;margin-right:4px;vertical-align:middle}
-    .chart-readout{position:absolute;left:8px;top:36px;max-width:72%;padding:6px 8px;border-radius:10px;background:#101827f2;border:1px solid #3a4c66;color:#f3e6c4;font-size:11px;line-height:1.35;pointer-events:none;z-index:3;box-shadow:0 8px 18px #0008}
+    .chart-card{margin:12px 0;padding:12px}
+    .chart-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+    .chart-wrap{position:relative;margin:8px 0 0}
+    canvas{width:100%;height:280px;background:#0d1520;border:1px solid var(--line);border-radius:12px;touch-action:none;display:block}
+    #kline{height:228px;border:0;background:transparent;border-radius:0}
+    #volume-bars{height:92px;border:0;background:transparent}
+    #equity-curve,#drawdown-curve{height:132px}
+    #alloc-security{height:168px;border:0;background:transparent}
+    #alloc-strategy{display:none}
+    .legend{display:flex;gap:12px;font-size:11px;color:#d5deea;margin-top:8px}
+    .legend i{display:inline-block;width:12px;height:3px;margin-right:4px;vertical-align:middle;border-radius:2px}
+    .chart-readout{position:absolute;left:8px;top:36px;min-width:148px;padding:8px 10px;border-radius:12px;background:#101827f2;border:1px solid #3a4c66;color:#f3e6c4;font-size:11px;line-height:1.35;pointer-events:none;z-index:3;box-shadow:0 8px 18px #0008}
     .chart-readout[hidden]{display:none}
-    #chart-scale{font-size:12px;color:#d5deea;font-weight:650}
-    .meter{height:8px;background:#1b2636;border-radius:99px;overflow:hidden;margin-top:6px}
-    .meter>i{display:block;height:100%;transition:width .35s ease}
+    .ohlc{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-top:4px}
+    .ohlc span{color:#d5deea}
+    #chart-scale{font-size:11px;color:#d5deea;font-weight:650;margin-top:6px}
+    .meter{height:10px;background:#1b2636;border-radius:99px;overflow:hidden;margin-top:8px}
+    .meter>i{display:block;height:100%;border-radius:99px;transition:width .35s ease}
     .meter.ok>i{background:var(--ok)}.meter.warn>i{background:var(--warn)}.meter.bad>i{background:var(--bad)}
-    .gauge{padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
-    .gauge .row{display:flex;justify-content:space-between;gap:8px;font-size:13px}
-    .pill{display:inline-flex;align-items:center;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;background:#24344a}
+    .gauge{padding:4px 0 10px}
+    .gauge .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px}
+    .gauge .row span:first-child{white-space:nowrap}
+    .gauge .row .num{text-align:right;font-size:11px;color:#d5deea}
+    .pill{display:inline-flex;align-items:center;max-width:100%;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:740;background:#24344a;letter-spacing:.02em;line-height:1.3;white-space:normal}
     .pill.genuine{background:#1d3b2c;color:#8ee0b4}.pill.approx{background:#3a3018;color:#f0d089}.pill.blocked{background:#3a1d22;color:#ffb4b4}
-    .order{border-left:4px solid #6ea8ff}
-    .order.buy{border-left-color:var(--up)}.order.sell{border-left-color:var(--down)}
-    .progress{height:6px;background:#1b2636;border-radius:99px;overflow:hidden;margin-top:6px}
-    .progress>i{display:block;height:100%;background:#7eb0ff}
+    .pill.partial{background:#3a3018;color:#f0d089}.pill.filled{background:#143024;color:#8ee0b4}.pill.rejected,.pill.cancelled{background:#3a1d22;color:#ffb4b4}
+    #strategies{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .strat-card{display:block;padding:12px 10px 12px 12px;border-left:4px solid #6ea8ff;min-height:124px;align-items:stretch}
+    .strat-card .name{font-size:12px;font-weight:700}
+    .strat-card .family{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+    .strat-metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+    .strat-metrics b{display:block;font-size:20px;font-weight:760}
+    .strat-metrics span{display:block;color:var(--muted);font-size:10px}
+    .order-card{display:block;padding:12px}
+    .order-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+    .order-title{font-size:15px;font-weight:760;letter-spacing:.02em}
+    .progress{height:10px;background:#1b2636;border-radius:99px;overflow:hidden;margin-top:8px}
+    .progress>i{display:block;height:100%;border-radius:99px;background:#e0b15a;transition:width .35s ease}
+    .order.sell .progress>i,.progress.done>i{background:var(--ok)}
+    .progress.reject>i{background:#5a3038;width:8%!important}
+    .stepper{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:10px;position:relative}
+    .stepper:before{content:"";position:absolute;left:8%;right:8%;top:5px;height:2px;background:#31445c}
+    .node{position:relative;text-align:center;font-size:10px;color:var(--muted)}
+    .node i{display:block;width:10px;height:10px;border-radius:50%;background:#31445c;margin:0 auto 4px;position:relative;z-index:1}
+    .node.on i{background:#e0b15a}.node.done i{background:var(--ok)}.node.bad i{background:var(--bad)}
     .timeline{display:grid;gap:0;margin-top:8px;padding-left:8px}
-    .timeline .step{display:grid;grid-template-columns:72px 1fr;gap:8px;padding:6px 0 6px 12px;border-left:2px solid #31445c;font-size:12px}
+    .timeline .step{display:grid;grid-template-columns:64px 1fr;gap:8px;padding:6px 0 6px 12px;border-left:2px solid #31445c;font-size:12px}
+    .timeline .raw{display:block;color:var(--muted);font-size:10px;margin-top:2px}
     .pos-table{width:100%;border-collapse:collapse;font-size:12px}
-    .pos-table th,.pos-table td{padding:8px 4px;text-align:right;border-bottom:1px solid var(--line)}
-    .pos-table th:first-child,.pos-table td:first-child{text-align:left}
-    .strat{display:grid;gap:6px}
-    .strat .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:11px;color:var(--muted)}
-    .spark{width:100%;height:28px}
+    .alloc-wrap{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center}
+    .alloc-legend{display:grid;gap:8px}
+    .alloc-legend div{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+    .alloc-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
     .feed .item{align-items:flex-start}
-    .sev{font-size:16px;line-height:1}
-    .tabs{position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#0c121cf2;border-top:1px solid var(--line);z-index:20}
-    .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font-weight:700;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px}
-    .tabs button[aria-pressed="true"]{color:var(--text);background:#172337}
-    .tabs svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8}
+    .sev{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:760;flex:none}
+    .sev.info{background:#1a3148;color:#9ec4ff}.sev.warn{background:#3a3018;color:#f0d089}.sev.bad{background:#3a1d22;color:#ffb4b4}
+    .safety{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:12px}
+    .safety b{color:var(--ok);letter-spacing:.04em;font-size:12px}
+    .tabs{position:fixed;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));display:flex;gap:4px;padding:8px 6px;background:#111a24f2;border:1px solid var(--line);border-radius:18px;z-index:20}
+    .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font-weight:700;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px}
+    .tabs button[aria-pressed="true"]{color:var(--text)}
+    .tabs button[aria-pressed="true"] .tab-dot{background:var(--blue)}
+    .tabs button[data-tab="account"][aria-pressed="true"] .tab-dot{background:var(--ok)}
+    .tabs button[data-tab="strategies"][aria-pressed="true"] .tab-dot{background:#c084fc}
+    .tabs button[data-tab="trading"][aria-pressed="true"] .tab-dot{background:var(--amber)}
+    .tab-dot{width:7px;height:7px;border-radius:50%;border:1.5px solid currentColor;background:transparent}
     .sheet{position:fixed;inset:0;background:#0008;z-index:30;display:flex;align-items:flex-end}
     .sheet[hidden]{display:none}
     .sheet .panel{width:100%;max-height:78vh;overflow:auto;background:#101722;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:sheetIn .22s ease}
     .foot{text-align:center;color:#64748b;font-size:11px;margin:16px 0 8px}
     a{color:var(--blue)}
     body.connected .connect{display:none}
-    .slim{font-size:11px;color:var(--muted);margin:4px 0}
+    .diag{font-size:11px;color:var(--muted);margin:4px 0}
     #build-status{font-size:11px;color:var(--muted)}
+    .breadth-row{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:4px}
+    .footer-note{margin:12px 0 4px;padding:8px 10px;border-radius:10px;background:#141d28;color:var(--muted);font-size:11px;text-align:center}
   </style>
 </head>
 <body>
 <main>
   <header class="statusbar">
     <div class="brand-block">
-      <div class="brand">启运量化</div>
+      <div class="brand">QIYUN <span>QUANT TERMINAL</span></div>
     </div>
-    <span class="paper-badge">PAPER</span>
+    <span class="paper-badge">PAPER · SIMULATED</span>
     <span class="dot" id="fresh-dot" aria-hidden="true"></span>
-    <span class="status-meta" id="freshness">数据新鲜度：尚未读取</span>
     <button class="btn secondary" id="logout" hidden>退出</button>
     <button class="btn secondary" id="open-settings" type="button" aria-label="设置">设置</button>
   </header>
-  <div class="slim" id="engine-clock">引擎步进：尚未读取</div>
   <p class="paper-banner" id="sim-banner">SIMULATED/PAPER：模拟数据，不是真实成交，也不授予实盘权限。</p>
-  <div class="note" id="build-status"><span>前端版本 / Frontend build: </span><span id="build-version" data-build="mobile-pr34-v10">mobile-pr34-v10</span> <span id="update-notice" role="status" hidden>有新版本 / New version available <button class="btn secondary" id="update-reload" type="button">重新加载 / Reload</button></span></div>
+  <p class="diag" id="approvals-disabled">手机审批已关闭 · 实盘权限保持关闭</p>
   <section class="connect" aria-label="模拟后台连接">
     <strong>连接模拟后台</strong>
     <div class="connect-fields">
@@ -141,46 +173,60 @@
   </section>
   <div class="connect-status" id="connect-status" role="status" aria-live="polite">未连接。请勿在此输入券商密码或真实账户凭据。</div>
   <p class="note" id="offline-banner" hidden>离线状态：无法连接后台，继续显示已缓存的公开页面，不展示伪造账户。</p>
-  <p class="slim" id="load-state">加载状态：尚未读取</p>
   <p class="note" id="stale-banner" hidden>数据陈旧 / stale：行情源断开，显示的是上次成功读取的 SIMULATED/PAPER 状态。</p>
   <p class="note" id="reconnect-banner" hidden>正在重新连接 SIMULATED/PAPER 后台</p>
   <p class="note" id="data-error" hidden>数据错误：后台响应无法使用，未写入伪造数值。</p>
-  <p class="slim" id="approvals-disabled">手机审批已关闭 · 实盘权限保持关闭</p>
+  <p class="page-sub" id="freshness">数据新鲜度：尚未读取</p>
 
   <section class="module" data-module="market" id="module-market">
-    <div class="card quote-head" id="quote-header">
+    <div class="page-kicker">MARKET</div>
+    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
+    <div class="card hero-card" id="quote-header">
       <div>
-        <div class="hint" id="quote-symbol">600000</div>
+        <div class="quote-k" id="quote-symbol">600000</div>
         <div class="last num" id="quote-last">—</div>
         <div class="num" id="quote-change">—</div>
       </div>
+      <div class="hero-side"><div>LIVE SIM</div><div class="num" id="quote-clock">—</div></div>
       <div class="quote-grid" id="quote-grid"></div>
     </div>
     <label class="note" for="market-filter">筛选代码</label>
     <input id="market-filter" type="search" placeholder="例如 600000 或 510300" autocomplete="off">
-    <div class="chart-tools" id="timeframes" role="toolbar" aria-label="K线周期">
-      <button class="btn secondary" type="button" data-timeframe="1m" aria-pressed="true">1m</button>
-      <button class="btn secondary" type="button" data-timeframe="5m" aria-pressed="false">5m</button>
-      <button class="btn secondary" type="button" data-timeframe="15m" aria-pressed="false">15m</button>
-      <button class="btn secondary" type="button" data-timeframe="1h" aria-pressed="false">1h</button>
-      <button class="btn secondary" type="button" data-timeframe="1D" aria-pressed="false">1D</button>
-      <button class="btn secondary" type="button" id="chart-zoom-in">放大</button>
-      <button class="btn secondary" type="button" id="chart-zoom-out">缩小</button>
+    <div class="card chart-card">
+      <div class="chart-head"><div class="section" style="margin:0">PRICE ACTION</div></div>
+      <div class="chart-tools" id="timeframes" role="toolbar" aria-label="K线周期">
+        <button class="btn secondary" type="button" data-timeframe="1m" aria-pressed="true">1m</button>
+        <button class="btn secondary" type="button" data-timeframe="5m" aria-pressed="false">5m</button>
+        <button class="btn secondary" type="button" data-timeframe="15m" aria-pressed="false">15m</button>
+        <button class="btn secondary" type="button" data-timeframe="1h" aria-pressed="false">1h</button>
+        <button class="btn secondary" type="button" data-timeframe="1D" aria-pressed="false">1D</button>
+        <button class="btn secondary" type="button" id="chart-zoom-in">放大</button>
+        <button class="btn secondary" type="button" id="chart-zoom-out">缩小</button>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="kline" width="720" height="496" aria-label="SIMULATED K线"></canvas>
+        <div class="chart-readout" id="chart-readout" hidden>十字光标：尚未选择K线</div>
+      </div>
+      <div class="legend" id="ma-legend"><span><i style="background:#6ea8ff"></i>MA5</span><span><i style="background:#e0b15a"></i>MA10</span><span>收盘</span></div>
+      <div id="chart-scale">显示 36 根K线</div>
     </div>
-    <div class="slim" id="chart-scale">显示 36 根K线</div>
-    <div class="chart-wrap">
-      <canvas id="kline" width="720" height="496" aria-label="SIMULATED K线"></canvas>
-      <div class="legend" id="ma-legend"><span><i style="background:#6ea8ff"></i>MA5</span><span><i style="background:#e0b15a"></i>MA10</span><span>成交量</span></div>
-      <div class="chart-readout" id="chart-readout" hidden>十字光标：尚未选择K线</div>
+    <div class="card chart-card">
+      <div class="section" style="margin:0 0 6px">VOLUME</div>
+      <canvas id="volume-bars" width="720" height="184" aria-label="所选标的成交量"></canvas>
+      <div class="breadth-row"><span id="volume-label">所选标的成交量 · 后台未提供市场宽度</span><span id="watch-breadth"></span></div>
     </div>
     <div class="section">自选</div>
     <section class="list" id="market"><div class="item"><span>SIMULATED 行情尚未读取</span><span class="state">PAPER</span></div></section>
   </section>
 
   <section class="module" data-module="account" id="module-account" hidden>
+    <div class="page-kicker">PORTFOLIO &amp; RISK</div>
+    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
     <div class="card hero" id="account-hero">
-      <div class="k">净清算 · china-paper</div>
+      <div class="quote-k">PAPER ACCOUNT EQUITY</div>
+      <div class="hero-side" style="float:right"><div>TODAY</div><div class="num" id="account-updated">UPDATED —</div></div>
       <div class="nav num" id="tile-equity">—</div>
+      <div class="num" id="hero-daily-line">—</div>
       <div class="hero-row">
         <div><div class="k">当日盈亏</div><div class="v num" id="hero-daily">—</div></div>
         <div><div class="k">未实现</div><div class="v num" id="hero-unreal">—</div></div>
@@ -189,32 +235,48 @@
       <div class="hint">模拟账户 <span id="tile-account">未连接</span> · 持仓 <span id="tile-positions">—</span> · 现金 <span id="tile-cash">—</span></div>
     </div>
     <section class="list" id="account-summary"><div class="item"><span>尚未读取账户摘要</span><span class="state">SIMULATED/PAPER</span></div></section>
+    <div class="card chart-card">
+      <div class="section" style="margin:0 0 8px">PORTFOLIO ALLOCATION</div>
+      <div class="alloc-wrap">
+        <canvas id="alloc-security" width="336" height="336" aria-label="证券配置"></canvas>
+        <div class="alloc-legend" id="alloc-legend"><div>尚未读取配置</div></div>
+      </div>
+      <canvas id="alloc-strategy" width="720" height="336" aria-label="策略配置"></canvas>
+      <section class="list" id="allocation"><div class="item"><span>尚未读取配置</span><span class="state">配置</span></div></section>
+    </div>
+    <div class="card chart-card" id="risk-monitor">
+      <div class="section" style="margin:0 0 8px">RISK MONITOR</div>
+      <section class="list" id="risk-gauges"><div class="item"><span>尚未读取风险预算</span><span class="state">限额</span></div></section>
+    </div>
     <div class="section">净值曲线</div>
     <canvas id="equity-curve" width="720" height="296" aria-label="SIMULATED 净值曲线"></canvas>
     <div class="section">持仓</div>
     <section class="list" id="positions"><div class="item"><span>尚未读取持仓</span><span class="state">PAPER</span></div></section>
     <section class="card" id="position-detail"><div class="item"><span>点选持仓查看成本、可卖数量和盈亏</span><span class="state">明细</span></div></section>
-    <div class="section">配置</div>
-    <canvas id="alloc-security" width="720" height="336" aria-label="证券配置"></canvas>
-    <canvas id="alloc-strategy" width="720" height="336" aria-label="策略配置"></canvas>
-    <section class="list" id="allocation"><div class="item"><span>尚未读取配置</span><span class="state">配置</span></div></section>
     <div class="section">回撤</div>
     <canvas id="drawdown-curve" width="720" height="296" aria-label="SIMULATED 回撤"></canvas>
     <section class="list" id="account-risk"><div class="item"><span>尚未读取账户风险</span><span class="state">风险</span></div></section>
-    <div class="section">风险限额</div>
-    <section class="list" id="risk-gauges"><div class="item"><span>尚未读取风险预算</span><span class="state">限额</span></div></section>
     <section class="list" id="risk"><div class="item"><span>SIMULATED 风险尚未读取</span><span class="state">限额</span></div></section>
     <section class="list" id="cash"><div class="item"><span>尚未读取模拟现金</span><span class="state">现金</span></div></section>
   </section>
 
   <section class="module" data-module="strategies" id="module-strategies" hidden>
-    <div class="section">策略</div>
+    <div class="page-kicker">STRATEGIES</div>
+    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
+    <div class="card hero-card">
+      <div>
+        <div class="quote-k">RESEARCH UNIVERSE</div>
+        <div class="nav" style="font-size:24px">8 Strategy Families</div>
+      </div>
+      <div class="hero-side" style="color:var(--ok)">PAPER ONLY</div>
+    </div>
     <div class="filters" id="strategy-filters" role="toolbar" aria-label="策略筛选">
       <button class="btn secondary" type="button" data-strategy-filter="all" aria-pressed="true">全部</button>
       <button class="btn secondary" type="button" data-strategy-filter="running" aria-pressed="false">运行</button>
       <button class="btn secondary" type="button" data-strategy-filter="blocked" aria-pressed="false">阻断</button>
     </div>
     <section class="list" id="strategies"><div class="item"><span>SIMULATED 策略尚未读取</span><span class="state">研究</span></div></section>
+    <p class="footer-note">PAPER 回测指标，基于合成数据，不是业绩声明。</p>
     <section class="card" id="strategy-detail"><div class="item"><span>点选策略查看回测与配置</span><span class="state">明细</span></div></section>
     <div class="section">信号</div>
     <section class="list" id="signals"><div class="item"><span>SIMULATED 信号尚未读取</span><span class="state">PAPER</span></div></section>
@@ -224,7 +286,15 @@
   </section>
 
   <section class="module" data-module="trading" id="module-trading" hidden>
-    <div class="section">交易</div>
+    <div class="page-kicker">ORDER LIFECYCLE</div>
+    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
+    <div class="card hero-card">
+      <div>
+        <div class="quote-k">PAPER ORDER MONITOR</div>
+        <div class="nav" style="font-size:24px">Order execution</div>
+      </div>
+      <div class="hero-side" id="order-count">—</div>
+    </div>
     <div class="filters" id="order-filters" role="toolbar" aria-label="订单筛选">
       <button class="btn secondary" type="button" data-order-filter="all" aria-pressed="true">全部</button>
       <button class="btn secondary" type="button" data-order-filter="FILLED" aria-pressed="false">成交</button>
@@ -233,12 +303,20 @@
     </div>
     <section class="list" id="orders"><div class="item"><span>尚未读取订单</span><span class="state">只读</span></div></section>
     <section class="card" id="order-timeline"><div class="item"><span>点选订单查看生命周期</span><span class="state">时间线</span></div></section>
+    <div class="card safety" id="safety-gate">
+      <div>
+        <div class="quote-k">SAFETY GATE</div>
+        <b id="safety-live">LIVE PERMISSION FALSE</b>
+      </div>
+      <span class="hint" id="safety-broker">BROKER DISCONNECTED</span>
+    </div>
     <div class="section">退出意图与重试</div>
     <section class="list" id="exits"><div class="item"><span>尚未读取退出意图</span><span class="state">退出</span></div></section>
     <section class="list" id="exit-retries"><div class="item"><span>尚未读取退出重试</span><span class="state">重试</span></div></section>
     <div class="section">成交与通知</div>
     <section class="list" id="fills"><div class="item"><span>尚未读取模拟成交</span><span class="state">成交</span></div></section>
     <section class="list" id="notifications"><div class="item"><span>尚未读取通知</span><span class="state">after_seq</span></div></section>
+    <div class="section">告警</div>
     <section class="list feed" id="alerts"><div class="item"><span>尚未读取告警</span><span class="state">监控</span></div></section>
     <section class="list" id="detail"><div class="item"><span>点选行情、订单或策略查看明细</span><span class="state">明细</span></div></section>
   </section>
@@ -249,21 +327,25 @@
     <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
   </section>
   <p class="note">本页面不接受券商密码、API 密钥或真实账户凭据。登录令牌只保存在当前页面内存中。iPhone 安装：Safari 分享 → 添加到主屏幕。真实 iPhone 验证尚未完成。</p>
+  <div class="note" id="build-status"><span>前端版本 / Frontend build: </span><span id="build-version" data-build="mobile-pr34-v11">mobile-pr34-v11</span> <span id="update-notice" role="status" hidden>有新版本 / New version available <button class="btn secondary" id="update-reload" type="button">重新加载 / Reload</button></span></div>
   <footer class="foot">启运 A 股量化系统 · PAPER 终端 · <a href="https://github.com/Jak810/a-share-quant-system">项目仓库</a></footer>
 </main>
 <div class="sheet" id="settings-sheet" hidden>
   <div class="panel">
-    <div class="section">设置</div>
+    <div class="section">设置与诊断</div>
     <p class="note">手机审批本版本已临时关闭（当前为共享密码登录，未绑定独立身份）；实盘权限保持关闭。</p>
     <p class="note" id="settings-connect"></p>
+    <div class="diag" id="engine-clock">引擎步进：尚未读取</div>
+    <div class="diag" id="load-state">加载状态：尚未读取</div>
+    <button class="btn secondary" id="color-toggle" type="button">涨跌颜色：红涨绿跌</button>
     <button class="btn secondary" id="close-settings" type="button">关闭</button>
   </div>
 </div>
 <nav class="tabs" role="tablist" aria-label="终端模块">
-  <button type="button" data-tab="market" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 16l5-5 4 3 7-8"/></svg>行情</button>
-  <button type="button" data-tab="account" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/></svg>账户</button>
-  <button type="button" data-tab="strategies" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>策略</button>
-  <button type="button" data-tab="trading" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg>交易</button>
+  <button type="button" data-tab="market" aria-pressed="true"><span class="tab-dot"></span>Market</button>
+  <button type="button" data-tab="account" aria-pressed="false"><span class="tab-dot"></span>Portfolio</button>
+  <button type="button" data-tab="strategies" aria-pressed="false"><span class="tab-dot"></span>Strategies</button>
+  <button type="button" data-tab="trading" aria-pressed="false"><span class="tab-dot"></span>Trading</button>
 </nav>
 <script>
   let installPrompt;
@@ -353,6 +435,8 @@
   const values = document.getElementById("account-values");
   const loginButton = document.getElementById("login");
   const logoutButton = document.getElementById("logout");
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tickerState = {};
   function setStatus(message) { status.textContent = message; }
   function normalizeApiBase(raw) {
     const parsed = new URL(raw);
@@ -398,9 +482,35 @@
   }
   function reasonText(detail) {
     const text = String(detail || "");
-    if (text.includes("total_exposure_limit")) return "总暴露超过 50% 上限（" + text + "）";
-    if (text.includes("single_name_limit")) return "单票集中度超过 25% 上限（" + text + "）";
+    if (text.includes("total_exposure_limit")) return "总暴露超过 50% 上限";
+    if (text.includes("single_name_limit")) return "单票集中度超过 25% 上限";
+    if (text.includes("t1") || text.includes("T+1") || text.includes("t_plus")) return "T+1 可卖数量不足";
     return text;
+  }
+  function toneClass(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number === 0) return "";
+    return number > 0 ? "up" : "down";
+  }
+  function upColor() { return getComputedStyle(document.body).getPropertyValue("--up").trim() || "#f04444"; }
+  function downColor() { return getComputedStyle(document.body).getPropertyValue("--down").trim() || "#1fbf75"; }
+  function tickNumber(id, value, format) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    const next = Number(value);
+    const prev = tickerState[id];
+    tickerState[id] = next;
+    if (!Number.isFinite(next)) { node.textContent = "—"; return; }
+    if (reduceMotion || !Number.isFinite(prev) || prev === next) { node.textContent = format(next); return; }
+    const started = performance.now();
+    const from = prev;
+    function frame(now) {
+      const t = Math.min(1, (now - started) / 280);
+      const eased = 1 - Math.pow(1 - t, 3);
+      node.textContent = format(from + (next - from) * eased);
+      if (t < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
   }
   loginButton.addEventListener("click", async () => {
     const passwordInput = document.getElementById("api-password");
@@ -454,6 +564,14 @@
   });
   document.getElementById("close-settings").addEventListener("click", () => {
     document.getElementById("settings-sheet").hidden = true;
+  });
+  document.getElementById("color-toggle").addEventListener("click", () => {
+    const green = document.body.classList.toggle("green-up");
+    document.getElementById("color-toggle").textContent = green ? "涨跌颜色：绿涨红跌" : "涨跌颜色：红涨绿跌";
+    if (lastDashboard) {
+      drawCandles(chartBarsFromDashboard(lastDashboard));
+      renderQuoteHeader(lastDashboard.quotes || []);
+    }
   });
   function createItem(labelText, stateText) {
     const item = document.createElement("div");
@@ -512,14 +630,21 @@
     const bars = chartBarsFromDashboard(lastDashboard);
     const lastBar = bars.length ? bars[bars.length - 1] : null;
     const prev = Number.isFinite(change) && change !== -100 ? Number(quote.price) / (1 + change / 100) : null;
-    document.getElementById("quote-symbol").textContent = (quote.code || "") + " " + (quote.name || "");
+    document.getElementById("quote-symbol").textContent = (quote.code || "") + " · " + (quote.name || "SIMULATED");
     const last = document.getElementById("quote-last");
-    last.textContent = px(quote.price);
-    last.className = "last num " + (change > 0 ? "up" : change < 0 ? "down" : "");
+    const previous = lastPrices[quote.code];
+    tickNumber("quote-last", quote.price, px);
+    last.className = "last num " + toneClass(change);
+    if (previous != null && Number(quote.price) !== previous) {
+      last.classList.remove("flash-up", "flash-down");
+      last.classList.add(Number(quote.price) > previous ? "flash-up" : "flash-down");
+    }
     const chg = document.getElementById("quote-change");
     const delta = prev == null ? null : Number(quote.price) - prev;
     chg.textContent = (delta == null ? "—" : ((delta > 0 ? "+" : "") + px(delta))) + "  " + (Number.isFinite(change) ? ((change > 0 ? "+" : "") + change.toFixed(2) + "%") : "—");
-    chg.className = "num " + (change > 0 ? "up" : change < 0 ? "down" : "");
+    chg.className = "num " + toneClass(change);
+    const clock = document.getElementById("quote-clock");
+    if (clock) clock.textContent = clockTime(quote.exchange_timestamp);
     const grid = document.getElementById("quote-grid");
     const cells = [
       ["今开", lastBar ? px(lastBar.open) : "—"],
@@ -561,19 +686,29 @@
       name.textContent = (row.code || "") + " " + (row.name || "");
       const meta = document.createElement("span");
       meta.className = "hint";
-      meta.textContent = "量 " + (row.volume ?? "") + " · " + String(row.price ?? "") + " · " + clockTime(row.exchange_timestamp);
+      meta.textContent = "量 " + (row.volume == null ? "—" : Number(row.volume).toLocaleString("zh-CN")) + " · " + px(row.price) + " · " + clockTime(row.exchange_timestamp);
       const price = document.createElement("span");
-      price.className = "px num " + (change > 0 ? "up" : change < 0 ? "down" : "");
+      price.className = "px num " + toneClass(change);
       price.textContent = px(row.price);
       const chg = document.createElement("span");
-      chg.className = "num " + (change > 0 ? "up" : change < 0 ? "down" : "");
+      chg.className = "num " + toneClass(change);
       chg.textContent = (change > 0 ? "+" : "") + (Number.isFinite(change) ? change.toFixed(2) : "—") + "%";
       label.append(name, price, meta, chg);
       item.append(label);
       return item;
     }));
     renderQuoteHeader(rows);
+    renderWatchBreadth(rows);
     applyMarketFilter();
+  }
+  function renderWatchBreadth(rows) {
+    const node = document.getElementById("watch-breadth");
+    if (!node) return;
+    const valid = (rows || []).filter((row) => Number.isFinite(Number(row.change_pct)));
+    if (!valid.length) { node.textContent = ""; return; }
+    const up = valid.filter((row) => Number(row.change_pct) > 0).length;
+    const down = valid.filter((row) => Number(row.change_pct) < 0).length;
+    node.textContent = "自选上涨 " + up + " · 下跌 " + down;
   }
   let selectedOrderId = null;
   function setLoadState(text) {
@@ -593,30 +728,78 @@
   function validDashboard(data) {
     return Boolean(data && data.label === "SIMULATED/PAPER" && data.live_permission === false && Array.isArray(data.quotes) && Array.isArray(data.orders) && data.terminal);
   }
+  function statusLabel(status) {
+    const text = String(status || "");
+    if (text === "PARTIAL") return "PARTIAL FILL";
+    if (text === "FILLED") return "COMPLETED";
+    return text;
+  }
+  function lifecycleNodes(order) {
+    const timeline = ((lastDashboard && lastDashboard.terminal && lastDashboard.terminal.order_timelines) || {})[order.order_id] || [];
+    const stages = new Set(timeline.map((row) => row.stage));
+    const rejected = order.status === "REJECTED" || stages.has("REJECTED");
+    const filled = order.status === "FILLED" || stages.has("FILLED");
+    const submitted = stages.has("SUBMITTED") || filled || order.status === "PARTIAL" || order.status === "CANCELLED";
+    const risk = stages.has("RISK_CHECK") || submitted || rejected;
+    const created = stages.has("CREATED") || risk || Boolean(order.order_id);
+    return [
+      ["Created", created ? "done" : ""],
+      ["Risk check", rejected ? "bad" : risk ? "done" : ""],
+      ["Submitted", rejected ? "" : submitted ? "done" : ""],
+      ["Filled", filled ? "done" : order.status === "PARTIAL" ? "on" : ""]
+    ];
+  }
   function renderOrders(rows) {
     const root = document.getElementById("orders");
+    const count = document.getElementById("order-count");
+    if (count) count.textContent = (rows && rows.length ? rows.length : 0) + " ACTIVE / RECENT";
     if (!rows || !rows.length) {
       root.replaceChildren(createItem("当前没有模拟订单", "无记录"));
       return;
     }
     root.replaceChildren(...rows.map((row) => {
       const item = document.createElement("div");
-      item.className = "item order " + (row.side === "sell" ? "sell" : "buy");
+      item.className = "item order order-card " + (row.side === "sell" ? "sell" : "buy");
       const body = document.createElement("div");
       body.style.flex = "1";
+      const top = document.createElement("div");
+      top.className = "order-top";
       const title = document.createElement("div");
-      title.textContent = (row.order_id || "") + " " + (row.code || "") + " " + (row.side || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "");
+      title.className = "order-title";
+      title.textContent = String(row.side || "").toUpperCase() + " " + (row.code || "");
       const pill = document.createElement("span");
-      pill.className = "pill";
-      pill.textContent = row.status || "";
-      const bar = document.createElement("div");
-      bar.className = "progress";
-      const fill = document.createElement("i");
+      const status = String(row.status || "");
+      pill.className = "pill " + (status === "PARTIAL" ? "partial" : status === "FILLED" ? "filled" : status === "REJECTED" || status === "CANCELLED" ? "rejected" : "");
+      pill.textContent = statusLabel(status) + (status ? " · " + status : "");
+      top.append(title, pill);
+      const meta = document.createElement("div");
+      meta.className = "hint num";
       const qty = Number(row.quantity) || 0;
-      fill.style.width = (qty ? Math.round((Number(row.filled) || 0) / qty * 100) : 0) + "%";
+      const filled = Number(row.filled) || 0;
+      meta.textContent = (row.order_id || "") + " · " + filled + " / " + (row.quantity ?? "—") + " filled";
+      const reason = document.createElement("div");
+      reason.className = "hint";
+      const timeline = ((lastDashboard && lastDashboard.terminal && lastDashboard.terminal.order_timelines) || {})[row.order_id] || [];
+      const reject = timeline.find((event) => String(event.detail || "").includes("limit") || event.stage === "REJECTED");
+      reason.textContent = status === "REJECTED" ? ("Rejected · " + reasonText(reject && reject.detail)) : "";
+      const bar = document.createElement("div");
+      bar.className = "progress" + (status === "FILLED" ? " done" : "") + (status === "REJECTED" ? " reject" : "");
+      const fill = document.createElement("i");
+      fill.style.width = (qty ? Math.round(filled / qty * 100) : 0) + "%";
       bar.append(fill);
-      body.append(title, bar);
-      item.append(body, pill);
+      const stepper = document.createElement("div");
+      stepper.className = "stepper";
+      for (const [name, tone] of lifecycleNodes(row)) {
+        const node = document.createElement("div");
+        node.className = "node" + (tone ? " " + tone : "");
+        const dot = document.createElement("i");
+        const label = document.createElement("span");
+        label.textContent = name;
+        node.append(dot, label);
+        stepper.append(node);
+      }
+      body.append(top, meta, reason, bar, stepper);
+      item.append(body);
       return item;
     }));
   }
@@ -635,9 +818,14 @@
       step.className = "step";
       const time = document.createElement("span");
       time.className = "num";
-      time.textContent = clockTime(row.created_at) + " " + (row.created_at || "");
+      time.textContent = clockTime(row.created_at);
       const detail = document.createElement("span");
-      detail.textContent = (row.stage || "") + " " + reasonText(row.detail);
+      const human = document.createElement("span");
+      human.textContent = (row.stage || "") + " · " + reasonText(row.detail);
+      const raw = document.createElement("span");
+      raw.className = "raw";
+      raw.textContent = row.detail || "";
+      detail.append(human, raw);
       step.append(time, detail);
       wrap.append(step);
     }
@@ -649,50 +837,95 @@
     if (text.includes("approx") || text.includes("APPROX") || text.includes("LONG_ONLY")) return "approx";
     return "genuine";
   }
+  function metricFrom(row, name) {
+    if (row[name] != null && row[name] !== "") return row[name];
+    const match = String(row.backtest || "").match(new RegExp(name + "=(-?[0-9.]+)"));
+    return match ? match[1] : null;
+  }
+  function backtestSummary(row) {
+    const text = String(row.backtest || "");
+    if (!text || text === "waiting_for_bars") return "回测等待K线";
+    if (text === "running") return "回测进行中";
+    if (text === "complete no_trades") return "回测完成 · 无成交";
+    if (text.includes("blocked")) return "回测阻断";
+    if (text.startsWith("complete")) {
+      const trades = metricFrom(row, "trades");
+      return "回测完成" + (trades == null ? "" : " · 成交 " + trades);
+    }
+    return "回测 " + (row.status || "未完成");
+  }
+  const FAMILY_COLORS = ["#6ea8ff", "#c084fc", "#1fbf75", "#e0b15a", "#f04444", "#67e8f9", "#a78bfa", "#34d399"];
   function renderStrategies(rows) {
     const root = document.getElementById("strategies");
     if (!rows || !rows.length) {
       root.replaceChildren(createItem("当前没有策略记录", "无记录"));
       return;
     }
-    root.replaceChildren(...rows.map((row) => {
+    root.replaceChildren(...rows.map((row, index) => {
       const item = document.createElement("div");
-      item.className = "item";
+      item.className = "item strat-card";
       item.dataset.family = row.family || "";
+      item.style.borderLeftColor = FAMILY_COLORS[index % FAMILY_COLORS.length];
       const body = document.createElement("div");
-      body.className = "strat";
       body.style.flex = "1";
       const title = document.createElement("div");
-      title.textContent = (row.family || "") + " · " + (row.status || "") + " · 信号 " + (row.signal || "无") + " · 回测 " + (row.backtest || row.status || "") + (String(row.capability || row.status || "").includes("blocked") ? " · blocked" : "") + (String(row.capability || "").includes("LONG_ONLY") ? " · LONG_ONLY" : "");
+      title.className = "name";
+      title.textContent = row.family || "";
+      const family = document.createElement("span");
+      family.className = "family";
+      family.textContent = (row.status || "") + " · 信号 " + (row.signal || "无");
       const pill = document.createElement("span");
       pill.className = "pill " + capabilityClass(row.capability || row.status);
       pill.textContent = row.capability || row.status || "";
+      pill.style.marginTop = "6px";
       const metrics = document.createElement("div");
-      metrics.className = "metrics";
-      const backtest = String(row.backtest || "");
-      const metric = (name) => {
-        const match = backtest.match(new RegExp(name + "=(-?[0-9.]+)"));
-        return match ? match[1] : null;
-      };
-      const win = row.win_rate ?? metric("win_rate");
-      const dd = row.max_drawdown ?? metric("max_drawdown");
-      const trades = row.trades ?? metric("trades");
-      const cells = [
-        ["收益", row.net_return == null ? "—" : pctPoints(row.net_return)],
-        ["胜率", win == null ? "—" : pctPoints(win)],
-        ["回撤", dd == null ? "—" : pctPoints(dd)],
-        ["成交", trades == null ? "—" : String(trades)]
-      ];
-      for (const [name, value] of cells) {
-        const cell = document.createElement("span");
-        cell.textContent = name + " " + value;
-        metrics.append(cell);
-      }
-      const rank = document.createElement("div");
-      rank.className = "hint";
-      rank.textContent = (row.rank ? ("#" + row.rank + " ") : "") + (row.net_return == null ? "" : "净收益 " + pctPoints(row.net_return));
-      body.append(title, pill, metrics, rank);
+      metrics.className = "strat-metrics";
+      const win = metricFrom(row, "win_rate");
+      const ret = document.createElement("div");
+      const retValue = document.createElement("b");
+      retValue.className = "num " + toneClass(row.net_return);
+      retValue.textContent = row.net_return == null ? "—" : pctPoints(row.net_return);
+      const retLabel = document.createElement("span");
+      retLabel.textContent = "净收益";
+      ret.append(retValue, retLabel);
+      const winBox = document.createElement("div");
+      const winValue = document.createElement("b");
+      winValue.className = "num";
+      winValue.textContent = win == null ? "—" : pctPoints(win);
+      const winLabel = document.createElement("span");
+      winLabel.textContent = "胜率";
+      winBox.append(winValue, winLabel);
+      metrics.append(ret, winBox);
+      const summary = document.createElement("div");
+      summary.className = "hint";
+      summary.textContent = backtestSummary(row) + (String(row.capability || row.status || "").includes("blocked") ? " · blocked" : "") + (String(row.capability || "").includes("LONG_ONLY") ? " · LONG_ONLY" : "");
+      body.append(title, family, pill, metrics, summary);
       item.append(body);
+      return item;
+    }));
+  }
+  function renderAlerts(rows) {
+    const root = document.getElementById("alerts");
+    if (!rows || !rows.length) {
+      root.replaceChildren(createItem("当前没有告警", "无记录"));
+      return;
+    }
+    root.replaceChildren(...rows.map((row) => {
+      const item = document.createElement("div");
+      item.className = "item";
+      const severity = String(row.severity || "INFO").toUpperCase();
+      const icon = document.createElement("span");
+      icon.className = "sev " + (severity.includes("ERROR") || severity.includes("CRIT") || severity.includes("BLOCK") ? "bad" : severity.includes("WARN") ? "warn" : "info");
+      icon.textContent = severity.includes("WARN") || severity.includes("ERROR") || severity.includes("BLOCK") ? "!" : "i";
+      const body = document.createElement("span");
+      body.style.flex = "1";
+      const message = document.createElement("div");
+      message.textContent = row.message ?? "";
+      const meta = document.createElement("div");
+      meta.className = "hint";
+      meta.textContent = severity + (row.created_at ? " · " + clockTime(row.created_at) : "");
+      body.append(message, meta);
+      item.append(icon, body);
       return item;
     }));
   }
@@ -724,7 +957,7 @@
     await Promise.all([
       api("/api/positions").then((data) => renderPositions(data.positions || [])).catch((error) => renderPanelError("positions", error)),
       api("/api/orders").then((data) => renderOrders(data.orders || [])).catch((error) => renderPanelError("orders", error)),
-      loadPanel("alerts", "/api/alerts", "alerts", "当前没有告警", (row) => [row.message ?? "", row.severity ?? ""]),
+      api("/api/alerts").then((data) => renderAlerts(data.alerts || [])).catch((error) => renderPanelError("alerts", error)),
       loadPanel("reports", "/api/reports", "reports", "当前没有报告", (row) => [row.title ?? "", "PAPER"]),
       loadPanel("research", "/api/research", "research", "当前没有研究记录", (row) => [row.title ?? "", row.label || "SIMULATED/PAPER"]),
       api("/api/market").then((data) => renderQuotes(data.quotes || [])).catch((error) => renderPanelError("market", error)),
@@ -808,18 +1041,34 @@
     });
     ctx.stroke();
   }
+  let donutProgress = 1;
+  let donutKey = "";
   function drawDonut(canvasId, rows, key) {
     const canvas = document.getElementById(canvasId);
     if (!canvas) return;
     const {ctx, width, height} = fitCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
     if (width < 80 || height < 40) return;
-    const colors = ["#7eb0ff", "#e0b15a", "#f04444", "#1fbf75", "#c084fc", "#67e8f9"];
+    const colors = ["#6ea8ff", "#1fbf75", "#e0b15a", "#c084fc", "#f04444", "#67e8f9"];
     const total = (rows || []).reduce((sum, row) => sum + Math.max(0, Number(row.weight) || 0), 0) || 1;
+    const nextKey = JSON.stringify((rows || []).map((row) => [row[key], row.weight]));
+    if (nextKey !== donutKey && !reduceMotion) {
+      donutKey = nextKey;
+      donutProgress = 0;
+      const started = performance.now();
+      const step = (now) => {
+        donutProgress = Math.min(1, (now - started) / 420);
+        drawDonut(canvasId, rows, key);
+        if (donutProgress < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      return;
+    }
+    donutKey = nextKey;
     let angle = -Math.PI / 2;
-    const cx = 78, cy = height / 2, radius = Math.min(58, height / 2 - 8);
+    const cx = width / 2, cy = height / 2, radius = Math.min(width, height) / 2 - 8;
     (rows || []).forEach((row, index) => {
-      const slice = Math.max(0, Number(row.weight) || 0) / total * Math.PI * 2;
+      const slice = Math.max(0, Number(row.weight) || 0) / total * Math.PI * 2 * donutProgress;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.fillStyle = colors[index % colors.length];
@@ -827,17 +1076,39 @@
       ctx.closePath();
       ctx.fill();
       angle += slice;
-      ctx.fillStyle = "#d5deea";
-      ctx.font = "11px sans-serif";
-      ctx.fillText((row[key] || "") + " " + pctPoints(row.weight), 146, 18 + index * 16);
     });
     ctx.globalCompositeOperation = "destination-out";
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.58, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius * 0.62, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "#eef3f8";
+    ctx.font = "700 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(String((rows || []).length), cx, cy - 2);
+    ctx.fillStyle = "#8b97a8";
+    ctx.font = "10px sans-serif";
+    ctx.fillText("ASSETS", cx, cy + 14);
+    ctx.textAlign = "left";
+    const legend = document.getElementById("alloc-legend");
+    if (legend) {
+      legend.replaceChildren(...(rows || []).map((row, index) => {
+        const line = document.createElement("div");
+        const name = document.createElement("span");
+        const dot = document.createElement("i");
+        dot.style.background = colors[index % colors.length];
+        name.append(dot, document.createTextNode(row[key] || ""));
+        const pct = document.createElement("span");
+        pct.className = "num";
+        pct.textContent = pctPoints(row.weight);
+        line.append(name, pct);
+        return line;
+      }));
+    }
   }
   const chartState = {timeframe: "1m", code: "600000", offset: 0, count: 36, crosshair: null, bars: []};
+  let chartFrame = 0;
+  let lastBarKey = "";
   function visibleBars() {
     const bars = chartState.bars || [];
     const count = Math.max(8, Math.min(chartState.count, bars.length || 8));
@@ -848,13 +1119,27 @@
     const slice = values.slice(Math.max(0, index - windowSize + 1), index + 1);
     return slice.reduce((sum, value) => sum + value, 0) / slice.length;
   }
-  function drawCandles(bars) {
-    chartState.bars = bars || [];
+  function drawVolume(bars) {
+    const canvas = document.getElementById("volume-bars");
+    if (!canvas) return;
+    const {ctx, width, height} = fitCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+    const shown = bars || [];
+    if (!shown.length) return;
+    const volumeMax = Math.max(...shown.map((row) => Number(row.volume) || 0), 1);
+    const slot = width / shown.length;
+    shown.forEach((row, index) => {
+      const up = Number(row.close) >= Number(row.open);
+      const volH = ((Number(row.volume) || 0) / volumeMax) * (height - 8);
+      ctx.fillStyle = up ? upColor() : downColor();
+      ctx.fillRect(index * slot + 1, height - volH, Math.max(2, slot - 2), volH);
+    });
+  }
+  function paintCandles(shown, progress) {
     const canvas = document.getElementById("kline");
     if (!canvas) return;
     const {ctx, width: cssW, height: cssH} = fitCanvas(canvas);
     ctx.clearRect(0, 0, cssW, cssH);
-    const shown = visibleBars();
     const scale = document.getElementById("chart-scale");
     if (scale) scale.textContent = "显示 " + shown.length + " 根K线 · 偏移 " + chartState.offset + (shown[0] ? " · 自 " + shown[0].ts : "");
     if (!shown.length) return;
@@ -863,8 +1148,7 @@
     const min = Math.min(...lows);
     const max = Math.max(...highs);
     const span = max - min || 1;
-    const volumeMax = Math.max(...shown.map((row) => Number(row.volume) || 0), 1);
-    const priceBottom = cssH - 62;
+    const priceBottom = cssH - 8;
     const left = 46;
     const width = Math.max(3, Math.floor((cssW - left - 8) / shown.length) - 2);
     ctx.strokeStyle = "#243044";
@@ -896,51 +1180,86 @@
     strokeMa(5, "#6ea8ff");
     strokeMa(10, "#e0b15a");
     shown.forEach((row, index) => {
+      const last = index === shown.length - 1;
+      const grow = last ? progress : 1;
       const x = left + index * (width + 2);
       const yHigh = 8 + (1 - (Number(row.high) - min) / span) * (priceBottom - 16);
       const yLow = 8 + (1 - (Number(row.low) - min) / span) * (priceBottom - 16);
       const yOpen = 8 + (1 - (Number(row.open) - min) / span) * (priceBottom - 16);
       const yClose = 8 + (1 - (Number(row.close) - min) / span) * (priceBottom - 16);
+      const mid = (yOpen + yClose) / 2;
+      const top = mid + (Math.min(yOpen, yClose) - mid) * grow;
+      const bot = mid + (Math.max(yOpen, yClose) - mid) * grow;
       const up = Number(row.close) >= Number(row.open);
-      ctx.strokeStyle = up ? "#f04444" : "#1fbf75";
+      ctx.strokeStyle = up ? upColor() : downColor();
       ctx.beginPath();
       ctx.moveTo(x + width / 2, yHigh);
       ctx.lineTo(x + width / 2, yLow);
       ctx.stroke();
-      ctx.fillStyle = up ? "#f04444" : "#1fbf75";
-      const top = Math.min(yOpen, yClose);
-      ctx.fillRect(x, top, width, Math.max(2, Math.abs(yClose - yOpen)));
-      const volH = ((Number(row.volume) || 0) / volumeMax) * 40;
-      ctx.fillRect(x, cssH - 8 - volH, width, volH);
+      ctx.fillStyle = up ? upColor() : downColor();
+      ctx.fillRect(x, top, width, Math.max(2, bot - top));
     });
     if (chartState.crosshair != null && shown[chartState.crosshair]) {
       const row = shown[chartState.crosshair];
       const x = left + chartState.crosshair * (width + 2) + width / 2;
       const y = 8 + (1 - (Number(row.close) - min) / span) * (priceBottom - 16);
-      ctx.strokeStyle = "#e0b15a";
+      ctx.strokeStyle = "#d5deea";
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, cssH);
-      ctx.moveTo(left, y);
-      ctx.lineTo(cssW, y);
       ctx.stroke();
+      ctx.fillStyle = "#6ea8ff";
+      ctx.beginPath();
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
       const readout = document.getElementById("chart-readout");
       if (readout) {
         readout.hidden = false;
-        readout.textContent = "十字光标 " + chartState.code + " " + chartState.timeframe + " " + clockTime(row.ts) + " 开 " + px(row.open) + " 高 " + px(row.high) + " 低 " + px(row.low) + " 收 " + px(row.close) + " 量 " + Number(row.volume || 0).toLocaleString("zh-CN");
+        const title = document.createElement("div");
+        title.textContent = "十字光标 " + chartState.code + " " + chartState.timeframe + " " + clockTime(row.ts);
+        const grid = document.createElement("div");
+        grid.className = "ohlc";
+        [["开", px(row.open)], ["高", px(row.high)], ["低", px(row.low)], ["收", px(row.close)], ["量", Number(row.volume || 0).toLocaleString("zh-CN")]].forEach(([name, value]) => {
+          const cell = document.createElement("span");
+          cell.textContent = name + " " + value;
+          grid.append(cell);
+        });
+        readout.replaceChildren(title, grid);
         const tipW = readout.offsetWidth || 168;
-        const tipH = readout.offsetHeight || 52;
+        const tipH = readout.offsetHeight || 72;
         let tipLeft = x + 12;
         if (tipLeft + tipW > cssW - 8) tipLeft = x - tipW - 12;
         let tipTop = y - tipH - 10;
-        if (tipTop < 32) tipTop = Math.min(cssH - tipH - 8, y + 12);
+        if (tipTop < 8) tipTop = Math.min(cssH - tipH - 8, y + 12);
         readout.style.left = Math.max(8, tipLeft) + "px";
-        readout.style.top = Math.max(32, tipTop) + "px";
+        readout.style.top = Math.max(8, tipTop) + "px";
       }
     } else {
       const readout = document.getElementById("chart-readout");
       if (readout) readout.hidden = true;
     }
+  }
+  function drawCandles(bars) {
+    chartState.bars = bars || [];
+    const shown = visibleBars();
+    drawVolume(shown);
+    const last = shown.length ? shown[shown.length - 1] : null;
+    const key = last ? [last.ts, last.open, last.high, last.low, last.close, last.volume].join(":") : "";
+    if (!reduceMotion && last && lastBarKey && key !== lastBarKey && chartState.crosshair == null) {
+      lastBarKey = key;
+      const started = performance.now();
+      const token = ++chartFrame;
+      const step = (now) => {
+        if (token !== chartFrame) return;
+        const progress = Math.min(1, (now - started) / 280);
+        paintCandles(visibleBars(), progress);
+        if (progress < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      return;
+    }
+    lastBarKey = key;
+    paintCandles(shown, 1);
   }
   function chartBarsFromDashboard(data) {
     const terminalBars = data && data.terminal && data.terminal.bars && data.terminal.bars[chartState.code];
@@ -959,7 +1278,7 @@
       if (!shown.length) return;
       const ratio = Math.max(0, Math.min(0.999, (clientX - rect.left) / rect.width));
       chartState.crosshair = Math.floor(ratio * shown.length);
-      drawCandles(chartState.bars);
+      paintCandles(shown, 1);
     };
     canvas.addEventListener("pointerdown", (event) => { dragX = event.clientX; dragTravel = 0; locate(event.clientX); });
     canvas.addEventListener("pointermove", (event) => {
@@ -1008,9 +1327,10 @@
     const meter = document.createElement("div");
     meter.className = "meter " + tone;
     const fill = document.createElement("i");
-    fill.style.width = Math.round(Math.min(1, ratio) * 100) + "%";
+    fill.style.width = "0%";
     meter.append(fill);
     item.append(row, meter);
+    requestAnimationFrame(() => { fill.style.width = Math.round(Math.min(1, ratio) * 100) + "%"; });
     return item;
   }
   async function loadDashboardCharts() {
@@ -1034,6 +1354,8 @@
       if (navigator.onLine) fresh.textContent = "数据新鲜度：" + (data.freshness || "unknown") + " · " + (data.label || "SIMULATED/PAPER") + " · step " + (data.step ?? "");
       const dot = document.getElementById("fresh-dot");
       if (dot) dot.className = "dot" + (data.freshness === "fresh" ? "" : " stale");
+      const live = document.getElementById("safety-live");
+      if (live) live.textContent = data.live_permission === false ? "LIVE PERMISSION FALSE" : "LIVE PERMISSION TRUE";
       bindChart();
       drawCandles(chartBarsFromDashboard(data));
       renderQuoteHeader(data.quotes || []);
@@ -1056,10 +1378,12 @@
       const tileEquity = document.getElementById("tile-equity");
       const tilePositions = document.getElementById("tile-positions");
       const tileCash = document.getElementById("tile-cash");
+      const updated = document.getElementById("account-updated");
       if (tileAccount) tileAccount.textContent = "china-paper";
-      if (tileEquity) tileEquity.textContent = money(data.equity);
+      if (tileEquity) tickNumber("tile-equity", data.equity, (value) => "¥" + money(value));
       if (tilePositions) tilePositions.textContent = String((data.terminal && data.terminal.positions || data.positions || []).length);
       if (tileCash) tileCash.textContent = money(data.cash);
+      if (updated) updated.textContent = "UPDATED " + clockTime(quote.exchange_timestamp);
       bindDetailClicks();
     } catch (error) {
       document.getElementById("freshness").textContent = "数据新鲜度：读取失败，保留上次状态";
@@ -1078,11 +1402,17 @@
         createItem("未实现 " + money(account.unrealized_pnl) + " 当日盈亏 " + money(account.daily_pnl), "账户")
       );
       const daily = document.getElementById("hero-daily");
+      const dailyLine = document.getElementById("hero-daily-line");
       const unreal = document.getElementById("hero-unreal");
       const real = document.getElementById("hero-real");
+      const dailyPct = account.net_liquidation ? Number(account.daily_pnl) / (Number(account.net_liquidation) - Number(account.daily_pnl) || 1) : 0;
       if (daily) {
         daily.textContent = money(account.daily_pnl);
-        daily.className = "v num " + (Number(account.daily_pnl) > 0 ? "up" : Number(account.daily_pnl) < 0 ? "down" : "");
+        daily.className = "v num " + toneClass(account.daily_pnl);
+      }
+      if (dailyLine) {
+        dailyLine.textContent = (Number(account.daily_pnl) > 0 ? "+" : "") + "¥" + money(account.daily_pnl) + "  (" + (dailyPct > 0 ? "+" : "") + (dailyPct * 100).toFixed(2) + "%)";
+        dailyLine.className = "num " + toneClass(account.daily_pnl);
       }
       if (unreal) unreal.textContent = money(account.unrealized_pnl);
       if (real) real.textContent = money(account.realized_pnl);
@@ -1097,13 +1427,14 @@
     if (allocation) {
       const securities = terminal.allocation_by_security || [];
       const strategies = terminal.allocation_by_strategy || [];
-      drawDonut("alloc-security", securities, "code");
-      drawDonut("alloc-strategy", strategies, "family");
+      const cashWeight = account.net_liquidation ? Math.max(0, Number(account.cash) / Number(account.net_liquidation)) : 0;
+      const donutRows = securities.concat(cashWeight ? [{code: "现金", weight: cashWeight}] : []);
+      drawDonut("alloc-security", donutRows, "code");
       const rows = [].concat(securities, strategies);
       renderList("allocation", rows, "当前没有配置", (row) => [(row.code || row.family || "") + " 权重 " + pctPoints(row.weight) + " 市值 " + money(row.market_value ?? row.orders ?? ""), "配置"]);
     }
     const retries = document.getElementById("exit-retries");
-    if (retries) renderList("exit-retries", terminal.exit_retries || [], "当前没有退出重试", (row) => [(row.intent_id || "") + " " + (row.order_id || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "") + " " + (row.reason || ""), (row.status || "") + " " + clockTime(row.submitted_at) + " " + (row.submitted_at || "")]);
+    if (retries) renderList("exit-retries", terminal.exit_retries || [], "当前没有退出重试", (row) => [(row.intent_id || "") + " " + (row.order_id || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "") + " " + (row.reason || ""), (row.status || "") + " " + clockTime(row.submitted_at)]);
     if ((terminal.positions || []).length) renderPositions(terminal.positions);
     for (const item of document.querySelectorAll("#positions .item")) {
       item.onclick = () => {
@@ -1114,7 +1445,7 @@
         if (!row) { detail.replaceChildren(createItem(item.textContent, "明细")); return; }
         detail.replaceChildren(
           createItem(row.code + " 数量 " + row.quantity + " 可卖 " + row.sellable, "T+1"),
-          createItem("成本 " + px(row.avg_cost) + " " + row.avg_cost + " 现价 " + px(row.last), "明细"),
+          createItem("成本 " + px(row.avg_cost) + " 现价 " + px(row.last), "明细"),
           createItem("市值 " + money(row.market_value) + " 盈亏 " + money(row.unrealized_pnl) + " 权重 " + pctPoints(row.weight), "明细")
         );
       };
@@ -1129,8 +1460,7 @@
           if (id === "orders") {
             const orders = (lastDashboard && lastDashboard.orders) || [];
             const match = orders.find((row) => row.order_id && item.textContent.includes(row.order_id));
-            const token = (item.textContent || "").trim().split(/\s+/)[0] || "";
-            selectedOrderId = match ? match.order_id : token;
+            selectedOrderId = match ? match.order_id : selectedOrderId;
             if (selectedOrderId) renderOrderTimeline(selectedOrderId);
           }
           if (id === "strategies") {
@@ -1142,7 +1472,7 @@
               else root.replaceChildren(
                 createItem(row.family + " · " + (row.capability || "") + " · " + (row.status || ""), row.label || "SIMULATED/PAPER"),
                 createItem("信号 " + (row.signal || "无") + " · 排名 #" + (row.rank || ""), "SIMULATED/PAPER"),
-                createItem("回测 " + (row.backtest || "") + (row.net_return == null ? "" : " · 净收益 " + row.net_return), "SIMULATED/PAPER")
+                createItem(backtestSummary(row) + (row.net_return == null ? "" : " · 净收益 " + pctPoints(row.net_return)), "SIMULATED/PAPER")
               );
             }
           }
@@ -1196,7 +1526,11 @@
   }
   function activateTab(name) {
     for (const other of document.querySelectorAll("[data-tab]")) other.setAttribute("aria-pressed", other.dataset.tab === name ? "true" : "false");
-    for (const module of document.querySelectorAll(".module")) module.hidden = module.dataset.module !== name;
+    for (const module of document.querySelectorAll(".module")) {
+      const on = module.dataset.module === name;
+      module.hidden = !on;
+      module.classList.toggle("enter", on && !reduceMotion);
+    }
     if (name === "market" && lastDashboard) drawCandles(chartBarsFromDashboard(lastDashboard));
     if (name === "account" && lastDashboard) {
       drawSeries("equity-curve", lastDashboard.equity_curve || [], "equity", "#75d6ad");
