@@ -619,13 +619,10 @@ test("offline without a saved shell: returns 503 instead of private or unrelated
     return true;
   }), "saved shell still absent");
   await context.setOffline(true);
-  await page.evaluate(async () => {
+  await until(async () => page.evaluate(async () => {
     const cache = await caches.open("qiyun-mobile-v2");
     await cache.delete(new URL("./index.html", location.href).href);
     await cache.delete(new URL("./", location.href).href);
-  });
-  await until(async () => page.evaluate(async () => {
-    const cache = await caches.open("qiyun-mobile-v2");
     return !(await cache.match(new URL("./index.html", location.href).href));
   }), "saved shell absent after offline");
   const response = await page.goto(origin + BASE);

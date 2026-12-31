@@ -123,11 +123,25 @@
     let initialServerPage=null;
     let checking=false;
     let pendingCheck=false;
+    let updateChain=Promise.resolve();
     const showUpdate=()=>{updateNotice.hidden=false;};
     document.getElementById("update-reload").addEventListener("click",()=>location.reload());
-    async function requestWorkerUpdate(){
-      if(!navigator.onLine || !registration)return;
-      try{await registration.update();}catch(_){}
+    function requestWorkerUpdate(){
+      updateChain=updateChain.then(async()=>{
+        if(!navigator.onLine || !registration)return;
+        try{await registration.update();}catch(_){}
+        if(registration.waiting){
+          try{registration.waiting.postMessage({type:"QIYUN_SKIP_WAITING"});}catch(_){}
+        }
+        const started=Date.now();
+        while(Date.now()-started<4000 && (registration.installing || registration.waiting)){
+          if(registration.waiting){
+            try{registration.waiting.postMessage({type:"QIYUN_SKIP_WAITING"});}catch(_){}
+          }
+          await new Promise(resolve=>setTimeout(resolve,50));
+        }
+      }).catch(()=>{});
+      return updateChain;
     }
     async function checkForUpdates(){
       if(!navigator.onLine)return;
@@ -161,14 +175,17 @@
         const worker=reg.installing;
         if(!worker)return;
         worker.addEventListener("statechange",()=>{
-          if(worker.state==="installed" && navigator.serviceWorker.controller)showUpdate();
+          if(worker.state==="installed"){
+            try{worker.postMessage({type:"QIYUN_SKIP_WAITING"});}catch(_){}
+            if(navigator.serviceWorker.controller)showUpdate();
+          }
         });
       });
       checkForUpdates();
     }).catch(()=>offline.textContent="不可用");
-    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){requestWorkerUpdate();checkForUpdates();}});
-    window.addEventListener("pageshow",event=>{if(event.persisted){requestWorkerUpdate();checkForUpdates();}});
-    window.addEventListener("online",()=>{requestWorkerUpdate();checkForUpdates();});
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForUpdates();});
+    window.addEventListener("pageshow",event=>{if(event.persisted)checkForUpdates();});
+    window.addEventListener("online",()=>checkForUpdates());
     setInterval(()=>{if(document.visibilityState==="visible")checkForUpdates();},60000);
   }else if(!("serviceWorker" in navigator)){offline.textContent="浏览器不支持";}
   // QIYUN-PWA-UPDATES:END

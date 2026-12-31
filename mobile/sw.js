@@ -127,6 +127,10 @@ self.addEventListener("fetch", event => {
 });
 
 self.addEventListener("message", event => {
+  if (event.data && event.data.type === "QIYUN_SKIP_WAITING") {
+    self.skipWaiting();
+    return;
+  }
   if (event.data && event.data.type === "QIYUN_CACHE_INFO" && event.ports && event.ports[0]) {
     event.ports[0].postMessage({cache: CACHE, strategy: "network-first"});
   }
