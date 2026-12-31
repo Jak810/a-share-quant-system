@@ -356,17 +356,66 @@ test("offline: serves the last online shell and assets, then recovers online", a
   await expectCached(next);
 
   await context.setOffline(true);
+  // Chromium 147 can let service-worker-initiated fetches reach the network
+  // after an offline navigation, even though context.setOffline(true) still
+  // makes navigator.onLine false and still blocks page fetches. Abort only
+  // those service-worker requests so this assertion continues to require the
+  // cached offline fallback. Do not abort page requests.
+  const abortServiceWorkerNetwork = route => {
+    if (route.request().serviceWorker()) return route.abort("internetdisconnected");
+    return route.continue();
+  };
+  await context.route("**", abortServiceWorkerNetwork);
   for (const suffix of ["", "index.html", "index.html?source=home"]) {
     const response = await page.goto(origin + BASE + suffix);
     assert.equal(response.status(), 200);
+    assert.equal(response.headers()["x-qiyun-cache"], "offline");
+    assert.equal(await version(), "mobile-pr34-v3");
+  }
+  const beforeIcon = requests.length;
+  const icon = await fetchText("./icon.svg");
+  assert.equal(icon.cache, "offline");
+  assert.equal(icon.text, next["icon.svg"].toString());
+  assert.deepEqual(
+    requests.slice(beforeIcon).filter(entry => entry.includes("/icon.svg")),
+    [],
+    "offline icon must be served by the service worker cache, not the network"
+  );
+  const manifest = await fetchText("./manifest.webmanifest");
+  assert.equal(manifest.status, 200);
+  assert.equal(manifest.cache, "offline");
+
+  await context.unroute("**", abortServiceWorkerNetwork);
+  await context.setOffline(false);
+  deployed = current;
+  await page.reload();
+  assert.equal(await version(), CURRENT_BUILD);
+});
+
+test("connection failure: cached shell and assets stay marked offline after navigation", async () => {
+  await open();
+  const next = changedRelease("mobile-pr34-v3");
+  deployed = next;
+  await page.reload();
+  assert.equal(await version(), "mobile-pr34-v3");
+  await fetchText("./icon.svg");
+  await expectCached(next);
+
+  // Drop connections instead of relying on offline emulation.
+  down = true;
+  for (const suffix of ["", "index.html", "index.html?source=home"]) {
+    const response = await page.goto(origin + BASE + suffix);
+    assert.equal(response.status(), 200);
+    assert.equal(response.headers()["x-qiyun-cache"], "offline");
     assert.equal(await version(), "mobile-pr34-v3");
   }
   const icon = await fetchText("./icon.svg");
   assert.equal(icon.cache, "offline");
   assert.equal(icon.text, next["icon.svg"].toString());
-  assert.equal((await fetchText("./manifest.webmanifest")).status, 200);
-
-  await context.setOffline(false);
+  const manifest = await fetchText("./manifest.webmanifest");
+  assert.equal(manifest.status, 200);
+  assert.equal(manifest.cache, "offline");
+  down = false;
   deployed = current;
   await page.reload();
   assert.equal(await version(), CURRENT_BUILD);
