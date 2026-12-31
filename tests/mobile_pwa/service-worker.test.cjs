@@ -370,6 +370,7 @@ function cachesList() { return cacheNames(); }
 test("automatic update: online and visibilitychange are handled by the page, not the test", async () => {
   await open();
   await expectCached(current);
+  await until(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())), "service worker registration");
   const third = changedRelease("mobile-pr34-v4");
   third["sw.js"] = Buffer.from(current["sw.js"].toString().replaceAll("qiyun-mobile-v2", "qiyun-mobile-v3"));
   deployed = third;
@@ -386,6 +387,7 @@ test("automatic update: online and visibilitychange are handled by the page, not
 
   await page.reload();
   await open();
+  await until(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())), "service worker registration after reload");
   const fourth = changedRelease("mobile-pr34-v5");
   fourth["sw.js"] = Buffer.from(current["sw.js"].toString().replaceAll("qiyun-mobile-v2", "qiyun-mobile-v4"));
   deployed = fourth;
@@ -601,23 +603,31 @@ test("privacy: API, authenticated, and unknown requests are never cached", async
 
 test("offline without a saved shell: returns 503 instead of private or unrelated content", async () => {
   await open();
-  await page.evaluate(async () => {
-    const cache = await caches.open("qiyun-mobile-v2");
-    await cache.delete(new URL("./index.html", location.href).href);
-  });
   await until(async () => page.evaluate(async () => {
     const cache = await caches.open("qiyun-mobile-v2");
+    await cache.delete(new URL("./index.html", location.href).href);
+    await cache.delete(new URL("./", location.href).href);
     return !(await cache.match(new URL("./index.html", location.href).href));
   }), "saved shell removed");
+  await until(async () => page.evaluate(async () => {
+    const cache = await caches.open("qiyun-mobile-v2");
+    if (await cache.match(new URL("./index.html", location.href).href)) {
+      await cache.delete(new URL("./index.html", location.href).href);
+      await cache.delete(new URL("./", location.href).href);
+      return false;
+    }
+    return true;
+  }), "saved shell still absent");
+  await context.setOffline(true);
   await page.evaluate(async () => {
     const cache = await caches.open("qiyun-mobile-v2");
     await cache.delete(new URL("./index.html", location.href).href);
+    await cache.delete(new URL("./", location.href).href);
   });
   await until(async () => page.evaluate(async () => {
     const cache = await caches.open("qiyun-mobile-v2");
     return !(await cache.match(new URL("./index.html", location.href).href));
-  }), "saved shell still absent");
-  await context.setOffline(true);
+  }), "saved shell absent after offline");
   const response = await page.goto(origin + BASE);
   assert.equal(response.status(), 503);
 });
