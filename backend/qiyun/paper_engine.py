@@ -96,6 +96,8 @@ class PaperEngine:
             """)
             if con.execute("SELECT value FROM meta WHERE key='session_open_equity'").fetchone() is None and con.execute("SELECT value FROM meta WHERE key='cash'").fetchone() is not None:
                 con.execute("INSERT INTO meta(key, value) VALUES('session_open_equity', '100000')")
+            if con.execute("SELECT value FROM meta WHERE key='id_seq'").fetchone() is None:
+                con.execute("INSERT INTO meta(key, value) VALUES('id_seq', '0')")
             if con.execute("SELECT value FROM meta WHERE key='cash'").fetchone() is None:
                 con.execute("INSERT INTO meta(key, value) VALUES('cash', '100000')")
                 con.execute("INSERT INTO meta(key, value) VALUES('step', '0')")
@@ -194,6 +196,11 @@ class PaperEngine:
             else:
                 self._alert(con, "SIMULATED/PAPER quote feed reconnected")
 
+    def _next_seq(self, con) -> int:
+        current = int(self._meta(con, "id_seq")) + 1
+        self._set(con, "id_seq", current)
+        return current
+
     def _event(self, con, order_id: str, stage: str, detail: str, created_at: str) -> None:
         con.execute(
             "INSERT INTO order_events(order_id, stage, detail, created_at) VALUES(?,?,?,?)",
@@ -201,7 +208,7 @@ class PaperEngine:
         )
 
     def _alert(self, con, message: str) -> None:
-        alert_id = f"alert-{self._meta(con, 'step')}-{abs(hash(message)) % 10_000_000}"
+        alert_id = f"alert-{self._meta(con, 'step')}-{self._next_seq(con)}"
         con.execute(
             "INSERT OR IGNORE INTO alerts(alert_id, message, created_at) VALUES(?,?,?)",
             (alert_id, message, datetime.now(TZ).isoformat()),
@@ -520,7 +527,14 @@ class PaperEngine:
         slice_cash = cash / max(len(buy_families), 1)
         for row in buy_families:
             code = row["signal"].split()[1]
+            with self._connect() as con:
+                cash = float(self._meta(con, "cash"))
+                positions = json.loads(self._meta(con, "positions"))
             self._submit_buy(step, now, row["family"], code, slice_cash, cash, positions, partial=(step % 2 == 0))
+        with self._connect() as con:
+            cash = float(self._meta(con, "cash"))
+            positions = json.loads(self._meta(con, "positions"))
+            lots = self._lots(con)
         for row in sell_families:
             code = row["signal"].split()[1]
             held = int(positions.get(code, 0))
@@ -559,19 +573,65 @@ class PaperEngine:
             validate_order_quantity(quantity, rule, side="buy")
         except ValueError:
             return
-        order_id = f"ord-{step}-{family}-buy"
+        with self._connect() as con:
+            order_id = f"ord-{step}-{family}-buy-{self._next_seq(con)}"
+        breach = self._buy_limit_breach(cash, positions, code, quantity, price)
         risk_detail = (
             f"SIMULATED/PAPER risk sized {quantity} shares={decision.shares} "
-            f"policy={decision.policy_id} multiplier={decision.regime_multiplier} live_permission=false"
+            f"policy={decision.policy_id} multiplier={decision.regime_multiplier} "
+            f"exposure_limit=0.50 single_name_limit=0.25 live_permission=false"
         )
+        if breach:
+            self._reject_risk(order_id, code, "buy", quantity, price, family, now, risk_detail + " " + breach)
+            return
         self._place(order_id, code, "buy", quantity, price, family, now, partial=partial, risk_detail=risk_detail)
+
+    def _marks(self) -> dict[str, float]:
+        marks = {}
+        with self._connect() as con:
+            for item in INSTRUMENTS:
+                row = con.execute(
+                    "SELECT close FROM bars WHERE code=? ORDER BY ts DESC LIMIT 1", (item["code"],)
+                ).fetchone()
+                if row:
+                    marks[item["code"]] = float(row["close"])
+        return marks
+
+    def _buy_limit_breach(self, cash, positions, code, quantity, price) -> str | None:
+        marks = self._marks()
+        marks[code] = float(price)
+        equity = float(cash) + sum(int(positions.get(item["code"], 0)) * marks.get(item["code"], 0.0) for item in INSTRUMENTS)
+        if equity <= 0:
+            return "equity_unavailable"
+        market_value = sum(int(positions.get(item["code"], 0)) * marks.get(item["code"], 0.0) for item in INSTRUMENTS)
+        name_value = int(positions.get(code, 0)) * float(price)
+        added = int(quantity) * float(price)
+        total_after = (market_value + added) / equity
+        name_after = (name_value + added) / equity
+        if total_after > 0.50 + 1e-9:
+            return f"total_exposure_limit usage={total_after:.4f} limit=0.50"
+        if name_after > 0.25 + 1e-9:
+            return f"single_name_limit usage={name_after:.4f} limit=0.25"
+        return None
+
+    def _reject_risk(self, order_id, code, side, quantity, price, family, now, reason) -> None:
+        with self._connect() as con:
+            con.execute(
+                "INSERT INTO orders(order_id, code, side, quantity, filled, status, price, family, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (order_id, code, side, quantity, 0, "REJECTED", price, family, now.isoformat()),
+            )
+            self._event(con, order_id, "CREATED", f"{side} {code} {quantity}", now.isoformat())
+            self._event(con, order_id, "RISK_CHECK", reason, now.isoformat())
+            self._event(con, order_id, "REJECTED", reason, now.isoformat())
+            self._alert(con, f"SIMULATED/PAPER risk reject {order_id} {reason}")
 
     def _submit_sell(self, step, now, family, code, quantity, *, partial: bool) -> None:
         bars = self._bars(code)
         if not bars or quantity <= 0:
             return
         price = bars[-1].close
-        order_id = f"ord-{step}-{family}-sell"
+        with self._connect() as con:
+            order_id = f"ord-{step}-{family}-sell-{self._next_seq(con)}"
         intent_id = self._active_intent_id(code)
         if intent_id:
             try:
@@ -591,8 +651,10 @@ class PaperEngine:
         quote = SimulatedQuote(code, Decimal(str(price)), now, "SIMULATED/PAPER")
         self.broker.broker.fault = "partial" if partial and quantity >= 200 and quantity % 200 == 0 else None
         with self._connect() as con:
+            if con.execute("SELECT 1 FROM orders WHERE order_id=?", (order_id,)).fetchone():
+                raise ValueError("重复订单ID，拒绝覆盖")
             con.execute(
-                "INSERT OR REPLACE INTO orders(order_id, code, side, quantity, filled, status, price, family, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO orders(order_id, code, side, quantity, filled, status, price, family, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
                 (order_id, code, side, quantity, 0, "SUBMITTED", price, family, now.isoformat()),
             )
             self._event(con, order_id, "CREATED", f"{side} {code} {quantity}", now.isoformat())
@@ -627,7 +689,8 @@ class PaperEngine:
     def _begin_exit(self, code: str, quantity: int, now: datetime, step: int, family: str) -> None:
         if self._active_intent_id(code):
             return
-        intent_id = f"exit-{code}-{step}-{family}-{quantity}"
+        with self._connect() as con:
+            intent_id = f"exit-{code}-{step}-{family}-{quantity}-{self._next_seq(con)}"
         self.exits.create_intent(
             intent_id=intent_id, account_id="china-paper", instrument=code,
             strategy_id=family, exit_reason="signal_exit", quantity=quantity,
@@ -638,7 +701,8 @@ class PaperEngine:
         intent_id = self._active_intent_id(code)
         if not intent_id:
             return
-        order_id = f"block-{intent_id}-{now.strftime('%H%M%S')}"
+        with self._connect() as con:
+            order_id = f"block-{intent_id}-{now.strftime('%Y%m%dT%H%M%S%f')}-{self._next_seq(con)}"
         try:
             intent = self.exits.get_intent(intent_id)
             self.exits.submit_order(
@@ -710,7 +774,8 @@ class PaperEngine:
             )
             if qty <= 0:
                 continue
-            order_id = f"retry-{step}-{intent.intent_id}"
+            with self._connect() as con:
+                order_id = f"retry-{step}-{intent.intent_id}-{self._next_seq(con)}"
             bars = self._bars(intent.instrument)
             if not bars:
                 continue
@@ -995,7 +1060,10 @@ class PaperEngine:
             "exposure": round(exposure, 4),
             "drawdown": equity[-1]["drawdown"] if equity else 0.0,
             "risk_budget_usage": round(exposure / 0.5, 4) if exposure else 0.0,
-            "concentration": round(exposure, 4),
+            "concentration": round(max((
+                (int(positions.get(quote["code"], 0)) * float(quote["price"])) / latest_equity
+                for quote in quotes
+            ), default=0.0), 4) if latest_equity else 0.0,
             "strategies": strategies,
             "signals": signals,
             "orders": orders,

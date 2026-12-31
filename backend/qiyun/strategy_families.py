@@ -183,11 +183,17 @@ def _returns(closes: np.ndarray) -> np.ndarray:
     return closes[1:] / closes[:-1] - 1.0
 
 
+_ORDER_SEQ = 0
+
+
 def _order(code: str, side: Side, stamp, family: str, quantity: int) -> BacktestOrder:
+    """Build a backtest order ID that stays unique when two signals share a timestamp."""
+    global _ORDER_SEQ
     if quantity <= 0 or quantity % 100:
         raise ValueError("订单数量必须为正数且为100股整数倍")
+    _ORDER_SEQ += 1
     return BacktestOrder(
-        order_id=f"{family}-{code}-{stamp.strftime('%Y%m%dT%H%M%S%f')}-{side.value}",
+        order_id=f"{family}-{code}-{stamp.strftime('%Y%m%dT%H%M%S%f')}-{side.value}-{_ORDER_SEQ}",
         code=code, side=side, quantity=quantity, signal_at=stamp, source=family,
     )
 

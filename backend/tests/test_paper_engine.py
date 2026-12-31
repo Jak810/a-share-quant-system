@@ -89,3 +89,48 @@ class PaperEngineTests(unittest.TestCase):
         if terminal["positions"]:
             self.assertIn("sellable", terminal["positions"][0])
             self.assertIn("avg_cost", terminal["positions"][0])
+
+    def test_same_second_exit_blocks_do_not_reuse_order_ids(self):
+        now = datetime(2026, 12, 31, 10, 0, 0, tzinfo=TZ)
+        for index in range(8):
+            self.engine.step(now + timedelta(minutes=index))
+        intent_id = self.engine._active_intent_id("600000") or self.engine._active_intent_id("510300")
+        if intent_id is None:
+            self.engine._begin_exit("600000", 100, now, 99, "trend_momentum")
+            intent_id = self.engine._active_intent_id("600000")
+        self.assertIsNotNone(intent_id)
+        legacy = f"block-{intent_id}-{now.strftime('%H%M%S')}"
+        self.assertEqual(legacy, f"block-{intent_id}-{now.strftime('%H%M%S')}")
+        self.engine._block_exit(self.engine.exits.get_intent(intent_id).instrument, now, "t_plus_one")
+        self.engine._block_exit(self.engine.exits.get_intent(intent_id).instrument, now, "t_plus_one")
+        attempts = [
+            row["order_id"] for row in self.engine.snapshot()["terminal"]["exit_retries"]
+            if row["order_id"].startswith("block-")
+        ]
+        self.assertGreaterEqual(len(attempts), 2)
+        self.assertEqual(len(attempts), len(set(attempts)))
+        alerts = [row["message"] for row in self.engine.snapshot()["alerts"]]
+        self.assertFalse(any("订单标识已存在" in message for message in alerts))
+
+    def test_buy_that_would_breach_exposure_limit_is_rejected(self):
+        now = datetime(2026, 12, 31, 10, 0, tzinfo=TZ)
+        snap = None
+        for index in range(24):
+            snap = self.engine.step(now + timedelta(minutes=index))
+            self.assertLessEqual(snap["exposure"], 0.50 + 1e-6)
+            for row in snap["terminal"]["positions"]:
+                self.assertLessEqual(row["weight"], 0.25 + 1e-6)
+        rejected = [
+            row for row in snap["orders"]
+            if row["status"] == "REJECTED" and row["side"] == "buy"
+        ]
+        self.assertTrue(rejected, "expected a buy rejected by the exposure or single-name limit")
+        reasons = []
+        for row in rejected:
+            events = snap["terminal"]["order_timelines"].get(row["order_id"], [])
+            reasons.extend(event["detail"] for event in events if event["stage"] == "RISK_CHECK")
+        self.assertTrue(any("total_exposure_limit" in reason or "single_name_limit" in reason for reason in reasons))
+        limits = {row["name"]: row["limit"] for row in snap["terminal"]["limit_utilisation"]}
+        self.assertEqual(limits["总暴露"], 0.5)
+        self.assertEqual(limits["单票集中度"], 0.25)
+        self.assertLessEqual(snap["exposure"], 0.50 + 1e-6)

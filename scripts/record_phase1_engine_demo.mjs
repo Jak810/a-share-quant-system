@@ -158,7 +158,29 @@ await context.setOffline(false);
 await page.evaluate(() => window.dispatchEvent(new Event("online")));
 await page.waitForFunction(() => document.getElementById("freshness").innerText.includes("fresh") || document.getElementById("market").innerText.includes("600000"));
 await sample("recovered");
-await hold("恢复连接", 6000);
+await page.click('.tabs button[data-tab="trading"]');
+await page.waitForFunction(() => {
+  const text = document.getElementById("orders").innerText + document.getElementById("order-timeline").innerText + document.getElementById("alerts").innerText;
+  return text.includes("REJECTED") && (text.includes("total_exposure_limit") || text.includes("single_name_limit") || text.includes("risk reject"));
+}, null, {timeout: 45000});
+const rejected = await page.evaluate(() => {
+  const item = [...document.querySelectorAll("#orders .item")].find((node) => (node.textContent || "").includes("REJECTED"));
+  if (item) item.click();
+  return item ? item.textContent : "";
+});
+await page.locator("#order-timeline").scrollIntoViewIfNeeded();
+await hold("风险限额拒单 " + rejected, 6000);
+await page.waitForFunction(() => document.getElementById("orders").innerText.includes("CANCELLED"), null, {timeout: 30000});
+await hold("撤单", 5000);
+await page.waitForFunction(() => {
+  const exits = document.getElementById("exits").innerText;
+  const retries = document.getElementById("exit-retries").innerText;
+  return exits.includes("COMPLETED") && (retries.includes("FILLED") || retries.includes("retry-"));
+}, null, {timeout: 45000});
+await page.locator("#exits").scrollIntoViewIfNeeded();
+await hold("退出意图重试完成", 6000);
+await hold("继续观察引擎步进", 14000);
+await hold("恢复连接", 8000);
 fs.writeFileSync(`${outDir}/phase1-engine-events.json`, JSON.stringify(samples, null, 2));
 const video = page.video();
 await context.close();

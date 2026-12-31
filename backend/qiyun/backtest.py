@@ -317,6 +317,12 @@ class EventBacktester:
             handle.close()
             exit_intent_database = handle.name
         intent_store = ExitIntentStore(exit_intent_database)
+        attempt_seq = 0
+
+        def next_attempt(base: str) -> str:
+            nonlocal attempt_seq
+            attempt_seq += 1
+            return f"{base}:{attempt_seq}"
         self.exit_intent_database = intent_store.database
         if not bars:
             raise ValueError("历史行情不能为空")
@@ -510,15 +516,16 @@ class EventBacktester:
                         reject("suspended")
                         if order.side == Side.SELL:
                             retry_sells.append(order)
+                            halt_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:halt")
                             intent_store.submit_order(
                                 intent_id=order.order_id,
-                                order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:halt",
+                                order_id=halt_id,
                                 quantity=intent_store.get_intent(order.order_id).remaining_quantity,
                                 submitted_at=bar.timestamp,
                                 session_date=bar.timestamp.date(), reason="suspended",
                             )
                             intent_store.record_order_outcome(
-                                order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:halt",
+                                order_id=halt_id,
                                 status=ORDER_BLOCKED, occurred_at=bar.timestamp, reason="suspended",
                             )
                         else:
@@ -531,14 +538,15 @@ class EventBacktester:
                     if order.side == Side.SELL and bar.limit_down:
                         reject("limit_down_sell_blocked")
                         retry_sells.append(order)
+                        limit_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:limit")
                         intent_store.submit_order(
                             intent_id=order.order_id,
-                            order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:limit",
+                            order_id=limit_id,
                             quantity=order.quantity, submitted_at=bar.timestamp,
                             session_date=bar.timestamp.date(), reason="limit_down_sell_blocked",
                         )
                         intent_store.record_order_outcome(
-                            order_id=f"{order.order_id}:{bar.timestamp.isoformat()}:limit",
+                            order_id=limit_id,
                             status=ORDER_BLOCKED, occurred_at=bar.timestamp,
                             reason="limit_down_sell_blocked",
                         )
@@ -578,7 +586,7 @@ class EventBacktester:
                         if sellable_quantity <= 0 or order.quantity > sellable_quantity:
                             reject("t_plus_one")
                             retry_sells.append(order)
-                            attempt_id = f"{order.order_id}:{bar.timestamp.isoformat()}:t1"
+                            attempt_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:t1")
                             intent_store.submit_order(
                                 intent_id=order.order_id, order_id=attempt_id,
                                 quantity=order.quantity, submitted_at=bar.timestamp,
@@ -646,12 +654,12 @@ class EventBacktester:
                                 continue
                     fee = fee_schedule.calculate(order.side, fill_quantity, fill_price)
                     fill = Fill(order.order_id if fill_quantity == order.quantity
-                                else f"{order.order_id}:{bar.timestamp.isoformat()}:{fill_quantity}",
+                                else next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:{fill_quantity}"),
                                 order.code, order.side, fill_quantity,
                                 fill_price, fee, executed_at, fill_source)
                     attempt_id = None
                     if order.side == Side.SELL:
-                        attempt_id = f"{order.order_id}:{bar.timestamp.isoformat()}:try"
+                        attempt_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:try")
                         intent_store.submit_order(
                             intent_id=order.order_id, order_id=attempt_id,
                             quantity=order.quantity,

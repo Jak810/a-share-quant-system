@@ -180,9 +180,16 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   }, {orders: ordersText, timeline: timelineText, retries: retryText});
 
   await page.click('.tabs button[data-tab="account"]');
-  const position = (snap.terminal.positions || [])[0];
+  for (let i = 0; i < 12 && !(snap.terminal.positions || []).length; i++) {
+    await stepEngine();
+    snap = await dashboard();
+  }
+  let position = (snap.terminal.positions || [])[0];
   assert.ok(position, "engine has no position");
   await page.waitForFunction((code) => document.getElementById("positions").innerText.includes(code), position.code);
+  snap = await dashboard();
+  position = (snap.terminal.positions || []).find((row) => row.code === position.code) || (snap.terminal.positions || [])[0];
+  assert.ok(position, "engine has no position");
   await page.evaluate((code) => {
     const item = [...document.querySelectorAll("#positions .item")].find((node) => (node.textContent || "").includes(code));
     if (item) item.click();

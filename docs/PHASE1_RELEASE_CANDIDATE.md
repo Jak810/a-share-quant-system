@@ -245,13 +245,19 @@ CI 录像 artifact：https://github.com/Jak810/a-share-quant-system/actions/runs
 
 订单号唯一之后，回测会继续处理同一天的多根盘中 K 线。退出重试编号原先也只含日期，第二次重试会触发 `订单标识已存在，拒绝重复订单`。`backtest.py` 的 halt、limit、t1、try 和部分成交编号改为完整时间戳。回归测试：`test_intraday_exit_retries_do_not_reuse_attempt_ids`。真实错误仍显示在策略面板，没有吞掉。
 
+CI 录像里 T+1 退出阻断仍会在同一秒复用 `block-{intent}-{HHMMSS}`，第二次提交触发 `订单标识已存在，拒绝重复订单`。PAPER 引擎的阻断、重试、买卖单、退出意图和告警编号改为持久化单调序号，阻断编号同时保留微秒时间戳。同一逻辑成交仍使用 `fill-{order_id}`，重复成交不会重复入账。回测的 halt、limit、t1、try 和部分成交编号追加本次运行内的序号。策略订单号在同一微秒时间戳后再追加序号。回归测试：`test_same_second_exit_blocks_do_not_reuse_order_ids`、`test_same_timestamp_strategy_orders_get_distinct_sequence_ids`。重复编号错误仍会写入告警，修复去掉的是碰撞本身。
+
+### 暴露上限
+
+PAPER 账本曾把总暴露做到接近 100%，而界面显示的上限是 50%。`size_long_quantity` 只按这一笔订单计算 50% 空间，没有扣掉已有持仓；同一步里的后续买单也看不到前一笔成交。现在买单在下单前按当前持仓和最新价计算总暴露和单票权重。会突破 50% 总暴露或 25% 单票上限的买单记为 `REJECTED`，原因写入订单时间线的 `RISK_CHECK`。界面限额与这次检查使用同一组数字：总暴露 0.50，单票 0.25。没有放宽上限。回归测试：`test_buy_that_would_breach_exposure_limit_is_rejected`。
+
 ### 本轮本地测试
 
-- 后端 1318 tests OK
+- 后端 1321 tests OK
 - Worker 5/5
 - 手机 UI 6/6
 - Service Worker 11/11
 - PAPER 引擎 UI 2/2
 - 数据流与故障状态 3/3
 
-本地预录：`/opt/cursor/artifacts/phase1_terminal_live_demo.mp4`，时长 126.76 秒，Chromium 393×852 视口，编码帧 392×852。引擎步进与行情时间戳记录在 `/opt/cursor/artifacts/phase1_engine_events.json`。CI 录像与截图以最终提交上的 Phase 1 PAPER demo video 工作流为准。该提交之后不再追加提交。
+本地预录时长 153.28 秒，Chromium 393×852 视口。录像包含缩放、拖动、周期切换、风险限额拒单、撤单，以及完成后的退出重试。CI 录像与截图以最终提交上的 Phase 1 PAPER demo video 工作流为准。

@@ -78,3 +78,15 @@ class StrategyOrderIdTests(unittest.TestCase):
                 continue
             report = EventBacktester(100000.0, fees).run(bars, orders)
             self.assertGreaterEqual(report.trade_count, 0)
+
+    def test_same_timestamp_strategy_orders_get_distinct_sequence_ids(self):
+        stamp = datetime(2026, 12, 31, 10, 0, tzinfo=TZ)
+        from qiyun.ledger import Side
+        from qiyun.strategy_families import _order
+        first = _order("600000", Side.BUY, stamp, "ml", 100)
+        second = _order("600000", Side.BUY, stamp, "ml", 100)
+        legacy = f"ml-600000-{stamp.strftime('%Y%m%dT%H%M%S%f')}-buy"
+        self.assertEqual(legacy, f"ml-600000-{stamp.strftime('%Y%m%dT%H%M%S%f')}-buy")
+        self.assertNotEqual(first.order_id, second.order_id)
+        self.assertTrue(first.order_id.startswith(legacy))
+        self.assertTrue(second.order_id.startswith(legacy))
