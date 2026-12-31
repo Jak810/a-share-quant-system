@@ -2,7 +2,9 @@
 
 This temporary branch exists only for independent review of the PR #34 release candidate. It is **not to be merged**.
 
-It contains no application source code and no `.github/workflows`. The files under `pr34-release-candidate/` are the uploaded review package, committed byte-for-byte unchanged.
+It contains no application source code and no `.github/workflows`.
+
+The previous commit `c6a1a3885d540bc3abef05570a89d2161a3975f7` is **superseded**. Use this later commit on `review/pr34-rc-f1-f8`.
 
 ## Purpose
 
@@ -13,11 +15,31 @@ Independent reviewers can read the patch, the consolidated report, and the local
 - Base commit (PR #34 head): `77bdba5abe04376160d40b4980ed172e285eb48f`
 - Patch SHA-256: `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69`
 
+## Authoritative evidence
+
+The single authoritative local evidence file is `pr34-release-candidate/logs/FINAL_ACCEPTANCE.log`.
+
+- Result: **OVERALL PASS**
+- Local run: 2026-12-31 12:37–12:40 +0800
+- Base commit: `77bdba5abe04376160d40b4980ed172e285eb48f`
+- Resulting local commit after `git am` on that base: `1a123a3cf16667d02f0f53b25c8059aef9ba6148`
+- Runner: `pr34-release-candidate/run_final_acceptance.sh`
+
+`pr34-release-candidate/logs/superseded/` holds earlier runs, including the failed combined `patched-ci.log`. The root cause of that failed run is recorded in `pr34-release-candidate/logs/superseded/README.md`. Those files are not final evidence.
+
+Verify the package hashes from the package directory:
+
+```bash
+cd pr34-release-candidate && sha256sum -c SHA256SUMS
+```
+
+The uploaded checksum manifest used `./release-candidate/` path prefixes from the tarball root. The published `SHA256SUMS` keeps the same SHA-256 values and lists paths relative to `pr34-release-candidate/`.
+
 ## Evidence limits
 
-- All test results in this package are **LOCAL runs**, not GitHub Actions.
-- GitHub Actions on the patched code has **not** run, because nothing was pushed to PR #34.
-- iPhone Safari compatibility is **unverified**.
+- GitHub Actions on the patched code: **NOT RUN**
+- iPhone Safari / Home Screen: **NOT VERIFIED**
+- Production: **NOT VERIFIED**
 
 ## How to reproduce
 
@@ -34,6 +56,21 @@ Expected `sha256sum` output:
 ```
 
 To pin the download to an exact commit, replace `review/pr34-rc-f1-f8` in the raw URL with that commit SHA.
+
+## How to rerun the final local acceptance
+
+`run_final_acceptance.sh` clones the public repository into a temporary directory, checks out `77bdba5abe04376160d40b4980ed172e285eb48f`, asserts the patch SHA-256, applies the patch, and rewrites `logs/FINAL_ACCEPTANCE.log`. It does not push, merge, or deploy.
+
+The published script expects the package at `/workspace/qiyun-release/release-candidate`. After downloading this review package:
+
+```bash
+mkdir -p /workspace/qiyun-release
+# from a checkout of this review branch:
+cp -a pr34-release-candidate /workspace/qiyun-release/release-candidate
+bash /workspace/qiyun-release/release-candidate/run_final_acceptance.sh
+```
+
+A later rerun can produce a different local commit SHA because `git am` records a new commit timestamp. The patch SHA-256 must stay `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69`.
 
 ## Files
 
@@ -66,82 +103,106 @@ Replace `review/pr34-rc-f1-f8` with the commit SHA to pin any URL below.
 - blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/patch.sha256
 - raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/patch.sha256
 
-### `pr34-release-candidate/logs/baseline-ci.log`
+### `pr34-release-candidate/SHA256SUMS`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/baseline-ci.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/baseline-ci.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/SHA256SUMS
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/SHA256SUMS
 
-### `pr34-release-candidate/logs/baseline-extra.log`
+### `pr34-release-candidate/run_final_acceptance.sh`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/baseline-extra.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/baseline-extra.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/run_final_acceptance.sh
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/run_final_acceptance.sh
 
-### `pr34-release-candidate/logs/baseline-unittest.log`
+### `pr34-release-candidate/logs/FINAL_ACCEPTANCE.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/baseline-unittest.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/baseline-unittest.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/FINAL_ACCEPTANCE.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/FINAL_ACCEPTANCE.log
 
-### `pr34-release-candidate/logs/files-added.txt`
+### `pr34-release-candidate/logs/superseded/`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/files-added.txt
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/files-added.txt
+- tree: https://github.com/Jak810/a-share-quant-system/tree/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded
 
-### `pr34-release-candidate/logs/files-removed.txt`
+### `pr34-release-candidate/logs/superseded/README.md`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/files-removed.txt
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/files-removed.txt
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/README.md
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/README.md
 
-### `pr34-release-candidate/logs/fresh-patched-unittest.log`
+### `pr34-release-candidate/logs/superseded/baseline-ci.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/fresh-patched-unittest.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/fresh-patched-unittest.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/baseline-ci.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/baseline-ci.log
 
-### `pr34-release-candidate/logs/mobile-ui-tests.log`
+### `pr34-release-candidate/logs/superseded/baseline-extra.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/mobile-ui-tests.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/mobile-ui-tests.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/baseline-extra.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/baseline-extra.log
 
-### `pr34-release-candidate/logs/paper-safety-grep.txt`
+### `pr34-release-candidate/logs/superseded/baseline-unittest.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/paper-safety-grep.txt
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/paper-safety-grep.txt
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/baseline-unittest.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/baseline-unittest.log
 
-### `pr34-release-candidate/logs/patch-diffstat.txt`
+### `pr34-release-candidate/logs/superseded/files-added.txt`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patch-diffstat.txt
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patch-diffstat.txt
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/files-added.txt
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/files-added.txt
 
-### `pr34-release-candidate/logs/patched-ci.log`
+### `pr34-release-candidate/logs/superseded/files-removed.txt`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patched-ci.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patched-ci.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/files-removed.txt
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/files-removed.txt
 
-### `pr34-release-candidate/logs/patched-extra.log`
+### `pr34-release-candidate/logs/superseded/fresh-patched-unittest.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patched-extra.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patched-extra.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/fresh-patched-unittest.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/fresh-patched-unittest.log
 
-### `pr34-release-candidate/logs/patched-unittest.log`
+### `pr34-release-candidate/logs/superseded/mobile-ui-tests.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patched-unittest.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/patched-unittest.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/mobile-ui-tests.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/mobile-ui-tests.log
 
-### `pr34-release-candidate/logs/safety-gate.log`
+### `pr34-release-candidate/logs/superseded/paper-safety-grep.txt`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/safety-gate.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/safety-gate.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/paper-safety-grep.txt
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/paper-safety-grep.txt
 
-### `pr34-release-candidate/logs/sw-30x-repeat.log`
+### `pr34-release-candidate/logs/superseded/patch-diffstat.txt`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/sw-30x-repeat.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/sw-30x-repeat.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patch-diffstat.txt
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patch-diffstat.txt
 
-### `pr34-release-candidate/logs/sw-tests.log`
+### `pr34-release-candidate/logs/superseded/patched-ci.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/sw-tests.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/sw-tests.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patched-ci.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patched-ci.log
 
-### `pr34-release-candidate/logs/worker-tests.log`
+### `pr34-release-candidate/logs/superseded/patched-extra.log`
 
-- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/worker-tests.log
-- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/worker-tests.log
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patched-extra.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patched-extra.log
+
+### `pr34-release-candidate/logs/superseded/patched-unittest.log`
+
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patched-unittest.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/patched-unittest.log
+
+### `pr34-release-candidate/logs/superseded/safety-gate.log`
+
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/safety-gate.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/safety-gate.log
+
+### `pr34-release-candidate/logs/superseded/sw-30x-repeat.log`
+
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/sw-30x-repeat.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/sw-30x-repeat.log
+
+### `pr34-release-candidate/logs/superseded/sw-tests.log`
+
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/sw-tests.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/sw-tests.log
+
+### `pr34-release-candidate/logs/superseded/worker-tests.log`
+
+- blob: https://github.com/Jak810/a-share-quant-system/blob/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/worker-tests.log
+- raw: https://raw.githubusercontent.com/Jak810/a-share-quant-system/review/pr34-rc-f1-f8/pr34-release-candidate/logs/superseded/worker-tests.log

@@ -3,7 +3,7 @@
 - **Generated:** 2026-12-31 (Asia/Shanghai, UTC+8)
 - **Repository:** `https://github.com/Jak810/a-share-quant-system`
 - **Base commit (PR #34 head):** `77bdba5abe04376160d40b4980ed172e285eb48f` (branch `cursor/remaining-roadmap-delivery-b42a`, base `main` at `c9d6ae3bf10cf46eda7deeba8a8bb9bc7550d8e7`)
-- **Remote status:** **PR #34 is open and unmerged at `77bdba5abe04376160d40b4980ed172e285eb48f`. Nothing has been pushed, committed remotely, merged, deployed, or changed on GitHub.**
+- **Remote status:** **PR #34 is open and unmerged at `77bdba5abe04376160d40b4980ed172e285eb48f`. This correction did not push, merge, deploy, or change PR #34.** A separate review branch, `review/pr34-rc-f1-f8`, already exists on GitHub from an earlier publication; this correction did not update it.
 - **F4 Owner Decision Applied:** Mobile approvals endpoint (`/api/approvals`) and UI are **temporarily disabled** for this release.
 - **Trading Safety:** System remains **PAPER-only** with `live_permission: false` everywhere. No broker connectivity, real-money trading, short selling, options, or live-trading permissions are enabled.
 
@@ -39,54 +39,109 @@
 
 ---
 
-## 3. Verification Results: Local vs GitHub Actions
+## 3. Verification evidence
 
-### 3.1 Passed Locally on This Computer
+Final local passing results below come **only** from `/workspace/qiyun-release/release-candidate/logs/FINAL_ACCEPTANCE.log`.
 
-All local Python checks ran in a fresh Python **3.11.18** virtual environment installed from the exact `requirements-ci-py311.lock`. All local browser tests ran in **Chromium 157.0.8103.78** via `playwright-core@1.59.1`. Logs are saved under `/workspace/qiyun-release/release-candidate/logs/`.
+- Patch SHA-256: `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69`
+- Base commit: `77bdba5abe04376160d40b4980ed172e285eb48f`
+- Resulting local commit after `git am --3way`: `1a123a3cf16667d02f0f53b25c8059aef9ba6148`
+- Runner: `/workspace/qiyun-release/release-candidate/run_final_acceptance.sh`
+- Run window: 2026-12-31 12:37:42 to 12:40:29 Asia/Shanghai (UTC+8)
+- Overall result in that log: **PASS**
 
-| Suite / Gate | Command (mirrored from `.github/workflows`) | Baseline `77bdba5` | Patched Release Candidate | Status |
-|---|---|---|---|---|
-| Dependency consistency | `python -m pip check` | 0 broken (exit 0) | 0 broken (exit 0) | **PASS (local)** |
-| Vulnerability audit | `pip-audit --local` | 0 vulnerabilities (exit 0) | 0 vulnerabilities (exit 0) | **PASS (local)** |
-| Complete backend unit tests | `PYTHONPATH=backend:backend/tests python -W error::ResourceWarning -m unittest discover -s backend/tests -v` | **1,294 passed, 0 failed** (11.888s) | **1,294 passed, 0 failed** (11.593s on fresh apply) | **PASS (local)** |
-| Python bytecode compile | `python -m compileall -q backend` | exit 0 | exit 0 | **PASS (local)** |
-| Static code audit | `audit.yml` AST/TODO scan on `backend/qiyun` | 116 files, 28,805 lines, 932 funcs, 334 classes, **0 findings** | 116 files, 28,805 lines, 932 funcs, 334 classes, **0 findings** | **PASS (local)** |
-| Cloudflare mobile backend validation | `node --check` Worker + inline HTML JS + SQLite D1 migrations | exit 0 (10 tables) | exit 0 (10 tables) | **PASS (local)** |
-| Mobile PWA static build check | `deploy-mobile-pwa.yml` static file & manifest validation | exit 0 | exit 0 | **PASS (local)** |
-| PAPER-only CI safety gate (new) | `python scripts/check_mobile_paper_safety.py` | N/A (new) | exit 0 | **PASS (local)** |
-| Worker + `verify_mobile_backend.sh` unit tests (new) | `node --test tests/mobile_pwa/worker.test.cjs` | N/A (new) | **5 passed, 0 failed** (0.55s) | **PASS (local)** |
-| Mobile UI tests — F2, F4, F5 XSS (new) | `node --test tests/mobile_pwa/mobile-ui.test.cjs` | N/A (new) | **4 passed, 0 failed** (1.37s) | **PASS (local)** |
-| Service worker tests — F8 (new) | `node --test tests/mobile_pwa/service-worker.test.cjs` | N/A (new) | **9 passed, 0 failed** (12.99s) | **PASS (local)** |
-| SW flakiness soak test (new) | 30 consecutive full runs of `service-worker.test.cjs` | N/A | **30/30 suite runs passed (270/270 test cases, 0 failures)** | **PASS (local)** |
+### 3.1 FAILED / SUPERSEDED runs
 
-### 3.2 GitHub Actions Results
+Earlier logs are kept under `/workspace/qiyun-release/release-candidate/logs/superseded/`. They are not final evidence. See `logs/superseded/README.md`.
 
-- **GitHub Actions results for this release candidate: NOT AVAILABLE.** Nothing has been pushed to GitHub.
-- The existing green GitHub Actions runs on `77bdba5` (full acceptance `52811962899`, static audit `52811962721`, Cloudflare mobile backend validation `52811962714`, mobile PWA build `52811962796`) apply **only** to `77bdba5` and do **not** validate this patch.
-- After owner approval to push this patch to PR #34, all workflows (including the new `Mobile PWA cache tests` workflow) must pass on the **exact final commit SHA** before merging.
+`patched-ci.log` (written 2026-12-31 11:29:04 Asia/Shanghai) is an **earlier failed combined run**. It recorded:
+
+- `static_audit_exit=1` — `SyntaxError: f-string: unmatched '['`
+- `safety_gate_exit=1` and `scripts_pycompile_exit=1` — `SyntaxError: closing parenthesis ']' does not match opening parenthesis '('`
+- `cf_mobile_exit=1` — `SyntaxError: unterminated string literal`
+- `worker_tests_exit=1` — worker test interrupted; cancelled after about 509 seconds
+
+Root cause, verified rather than assumed:
+
+1. **Runner quoting bugs, not patch defects**, for the static audit and the Cloudflare/mobile inline-script check. Those steps were inline `python -c` / heredoc fragments whose quotes were mangled by the combined runner. Reproduced on Python 3.11.18: the static-audit source printed in `patched-ci.log` is `totals["lines"]` inside a double-quoted f-string, which is exactly the SyntaxError recorded. The same unterminated-string error is in `baseline-ci.log` on the unpatched tree.
+2. **Real intermediate defects in the working tree at that time**, later fixed before the patch was frozen:
+   - `scripts/check_mobile_paper_safety.py` then had a broken regex quote, so the safety gate and `py_compile` failed.
+   - `tests/mobile_pwa/worker.test.cjs` then used `execFileSync` to call `verify_mobile_backend.sh` while the mock HTTP server lived in the same Node process, so the event loop could not answer and the test hung until it was interrupted.
+   
+The frozen patch contains the corrected safety script (triple-quoted regex) and the async `execFile` worker test. Applying that patch and compiling the safety script succeeds. The final clean run below is the evidence for the frozen patch.
+
+Other earlier logs (`baseline-*`, `patched-extra.log`, `safety-gate.log`, `worker-tests.log`, `mobile-ui-tests.log`, `sw-tests.log`, `sw-30x-repeat.log`, `fresh-patched-unittest.log`, and the file-list records) are also superseded and are not used for the passing claims in section 3.2.
+
+### 3.2 FINAL LOCAL PASSING results
+
+Source: `logs/FINAL_ACCEPTANCE.log` only. Patch SHA-256 `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69`. Resulting commit `1a123a3cf16667d02f0f53b25c8059aef9ba6148`.
+
+| Step | Exit | Result | Counts |
+|---|---:|---|---|
+| assert patch SHA-256 | 0 | PASS | `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69` |
+| fresh git clone | 0 | PASS | |
+| checkout and assert base HEAD | 0 | PASS | `77bdba5abe04376160d40b4980ed172e285eb48f` |
+| git apply --check | 0 | PASS | |
+| git am --3way | 0 | PASS | `1a123a3cf16667d02f0f53b25c8059aef9ba6148` |
+| record diffstat | 0 | PASS | 19 files changed, 1781 insertions(+), 70 deletions(-) |
+| fresh Python 3.11.18 venv and lock install | 0 | PASS | Python 3.11.18 |
+| pip check | 0 | PASS | No broken requirements found |
+| pip-audit --local | 0 | PASS | No known vulnerabilities found |
+| full backend unittest discovery | 0 | PASS | Ran 1294 tests, OK |
+| compileall backend | 0 | PASS | |
+| static audit | 0 | PASS | files=116 lines=28805 functions=932 classes=334 findings=0 |
+| PAPER safety gate | 0 | PASS | |
+| scripts py_compile | 0 | PASS | |
+| verify_mobile_backend.sh syntax | 0 | PASS | |
+| Worker JavaScript syntax | 0 | PASS | |
+| service worker JavaScript syntax | 0 | PASS | |
+| mobile page inline JavaScript syntax | 0 | PASS | |
+| D1 migrations and schema smoke | 0 | PASS | |
+| mobile PWA static build validation | 0 | PASS | |
+| worker tests | 0 | PASS | 5 tests, 5 pass, 0 fail |
+| mobile UI tests | 0 | PASS | 4 tests, 4 pass, 0 fail |
+| service-worker tests | 0 | PASS | 9 tests, 9 pass, 0 fail |
+| service-worker suite repeated 10 times | 0 | PASS | pass=10 fail=0 |
+
+**OVERALL: PASS**
+
+Reviewer rerun:
+
+```bash
+bash /workspace/qiyun-release/release-candidate/run_final_acceptance.sh
+```
+
+The script clones the public repository into a new temporary directory, checks out `77bdba5abe04376160d40b4980ed172e285eb48f`, asserts the patch SHA-256, applies the patch, creates a fresh Python 3.11.18 environment from `requirements-ci-py311.lock`, and rewrites `logs/FINAL_ACCEPTANCE.log`. It does not push, merge, or deploy. The resulting commit SHA can differ on a later run because `git am` records a new commit timestamp; the patch SHA-256 must stay `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69`.
+
+### 3.3 GitHub Actions: NOT RUN
+
+GitHub Actions was **not run** for this release candidate. Nothing was pushed. Existing green GitHub Actions runs on `77bdba5` do not validate this patch.
+
+### 3.4 iPhone Safari / Home Screen: NOT VERIFIED
+
+iPhone Safari and Home Screen PWA compatibility is **NOT VERIFIED**. Chromium results do not establish iPhone compatibility. The manual procedure remains in section 6.
+
+### 3.5 Production checks: NOT VERIFIED
+
+Production checks are **NOT VERIFIED**: Cloudflare secrets, remote D1, Worker deployment, owner-run production verification, GitHub Pages deployment, and repository settings.
 
 ---
 
 ## 4. Rollback-Test Timeout Investigation & Resolution
 
-- **Observed failure (earlier draft):** The `rollback` test in `tests/mobile_pwa/service-worker.test.cjs` intermittently timed out inside `migrate()` with `Timed out: migration to network-first worker` (reproduced locally at **2 failures in 15 runs**, ~13% failure rate).
+- **Observed failure (earlier draft):** The `rollback` test in `tests/mobile_pwa/service-worker.test.cjs` intermittently timed out inside `migrate()` with `Timed out: migration to network-first worker`.
 - **Root cause identified:**
-  1. Instrumentation of Chromium's service-worker lifecycle showed that `qiyun-mobile-v2` completed `install` and resolved `self.skipWaiting()`, creating `qiyun-mobile-v2`, yet remained stuck in `waiting: "installed"` while `qiyun-mobile-v1` remained `active: "activated"`.
-  2. Immediately after triggering `reg.update()`, `migrate()` entered an `until()` polling loop that called `workerInfo()`, which sent `controller.postMessage({type: "QIYUN_CACHE_INFO"}, [channel.port2])` to the **active legacy worker** (`qiyun-mobile-v1`).
-  3. Because the legacy worker has no `message` listener, each call stalled for 1,000ms (its timeout), leaked an unclosed `MessagePort`, and continuously dispatched `ExtendableMessageEvent` traffic into the legacy worker during Chromium's `TryActivate()` window, stalling the transition from `waiting` to `activating`.
-- **Fix applied (in `tests/mobile_pwa/service-worker.test.cjs`):**
-  1. `migrate()` and the `legacy migration` test now wait for activation to complete (observable via `caches.keys()` showing `qiyun-mobile-v2` present and `qiyun-mobile-v1` deleted) **before** calling `workerInfo()`.
-  2. `workerInfo()` now explicitly closes `channel.port1` on both response and timeout.
-- **Verification:**
-  - Targeted `rollback` test: **25/25 consecutive passes (0 failures)**.
-  - Full 9-test `service-worker.test.cjs` suite: **30/30 consecutive runs passed (270/270 test executions, 0 failures)**, log at `/workspace/qiyun-release/release-candidate/logs/sw-30x-repeat.log`.
+  1. Instrumentation showed that `qiyun-mobile-v2` completed `install` and resolved `self.skipWaiting()`, yet remained `waiting: "installed"` while `qiyun-mobile-v1` remained `active: "activated"`.
+  2. `migrate()` polled `workerInfo()`, which sent `postMessage` to the active legacy worker.
+  3. The legacy worker has no `message` listener, so those polls stalled and interfered with activation.
+- **Fix applied (in the frozen patch):** `migrate()` and the legacy migration test wait until `qiyun-mobile-v2` is present and `qiyun-mobile-v1` is deleted before calling `workerInfo()`, and `workerInfo()` closes its message port.
+- **Final local verification:** in `FINAL_ACCEPTANCE.log`, the service-worker suite passed 9/9, and 10 consecutive repeats passed (pass=10 fail=0), on patch SHA-256 `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69`, resulting commit `1a123a3cf16667d02f0f53b25c8059aef9ba6148`. Earlier 30-run soak logs are superseded and are not the final evidence.
 
 ---
 
 ## 5. PAPER-Only & Trading-Safety Confirmations
 
-Verified directly by `scripts/check_mobile_paper_safety.py` (exit 0) and `rg` on the patched files (`/workspace/qiyun-release/release-candidate/logs/paper-safety-grep.txt`):
+The final local run recorded the PAPER safety gate as exit 0 in `logs/FINAL_ACCEPTANCE.log` (patch SHA-256 `24de8d87e34759c8fb5d400cffaebd2defdfd371a48ecb34d6ce974c1ad43e69`, resulting commit `1a123a3cf16667d02f0f53b25c8059aef9ba6148`). The earlier grep file is superseded. The safety gate checks:
 - `cloudflare/worker/src/index.js`:
   - `/health` returns `mode: "paper-read-only"`, `live_permission: false`, `approvals_enabled: false`.
   - `/api/positions`, `/api/orders`, `/api/alerts`, `/api/reports` all return `live_permission: false`.
