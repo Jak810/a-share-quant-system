@@ -147,6 +147,25 @@ test("Worker read-only endpoints return expected arrays and live_permission:fals
   assert.deepEqual(rep.json.reports, []);
   assert.equal(rep.json.live_permission, false);
 
+  const strategies = await call(env, "GET", "/api/strategies", {token});
+  assert.equal(strategies.status, 200);
+  assert.equal(strategies.json.strategies.length, 8);
+  assert.equal(strategies.json.live_permission, false);
+  assert.ok(strategies.json.strategies.every(row => row.label === "SIMULATED/PAPER" && row.capability));
+
+  const cash = await call(env, "GET", "/api/cash", {token});
+  assert.equal(cash.status, 200);
+  assert.deepEqual(cash.json.cash, []);
+  assert.equal(cash.json.live_permission, false);
+
+  const fills = await call(env, "GET", "/api/fills", {token});
+  assert.equal(fills.status, 200);
+  assert.deepEqual(fills.json.fills, []);
+
+  const research = await call(env, "GET", "/api/research", {token});
+  assert.equal(research.status, 200);
+  assert.deepEqual(research.json.research, []);
+
   const out = await call(env, "POST", "/api/logout", {token});
   assert.equal(out.status, 200);
   const after = await call(env, "GET", "/api/positions", {token});

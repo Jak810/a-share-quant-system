@@ -1,0 +1,6 @@
+secret scan
+no secret patterns
+broker import scan
+no broker imports
+live path scan
+no live_permission true

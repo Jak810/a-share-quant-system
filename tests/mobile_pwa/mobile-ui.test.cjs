@@ -194,3 +194,51 @@ test("F5: malicious XSS payloads in all panel fields and errors are rendered as 
   assert.ok(result.alertsText.includes(xss3), "svg payload should render literally as text");
   assert.ok(result.reportsText.includes(xss4), "anchor payload should render literally as text");
 });
+
+test("dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research", async () => {
+  await mockWorker({
+    "/api/login": {status: 200, body: {ok: true, token: MOCK_TOKEN, expires_at: 9999999999}},
+    "/api/overview": {status: 200, body: {connected: true, account_id: "paper-1", latest: {session_date: "2026-12-31", cash: 98995, market_value: 1025, total_asset: 100020, positions: []}}},
+    "/api/positions": {status: 200, body: {positions: [{code: "600000", quantity: 100}], live_permission: false}},
+    "/api/orders": {status: 200, body: {orders: [{code: "600000", side: "buy", status: "FILLED"}], live_permission: false}},
+    "/api/alerts": {status: 200, body: {alerts: [], live_permission: false}},
+    "/api/reports": {status: 200, body: {reports: [{title: "SIMULATED/PAPER report"}], live_permission: false}},
+    "/api/market": {status: 200, body: {quotes: [{code: "600000", price: 10.25, label: "SIMULATED/PAPER"}], live_permission: false}},
+    "/api/strategies": {status: 200, body: {strategies: [
+      {family: "multi_factor", capability: "genuine", label: "SIMULATED/PAPER"},
+      {family: "statistical_arbitrage", capability: "LONG_ONLY_APPROXIMATION", label: "SIMULATED/PAPER"},
+      {family: "machine_learning", capability: "genuine", label: "SIMULATED/PAPER"},
+      {family: "trend_momentum", capability: "genuine", label: "SIMULATED/PAPER"},
+      {family: "volatility", capability: "genuine", label: "SIMULATED/PAPER"},
+      {family: "portfolio_optimization", capability: "genuine", label: "SIMULATED/PAPER"},
+      {family: "market_microstructure", capability: "blocked_on_data", label: "SIMULATED/PAPER"},
+      {family: "adaptive_reinforcement", capability: "approximation", label: "SIMULATED/PAPER"}
+    ], live_permission: false}},
+    "/api/signals": {status: 200, body: {signals: [{code: "600000", family: "trend_momentum", label: "SIMULATED/PAPER"}], live_permission: false}},
+    "/api/risk": {status: 200, body: {risk: [{summary: "单票暴露", usage: "10%", limit: "25%", label: "SIMULATED/PAPER"}], live_permission: false}},
+    "/api/cash": {status: 200, body: {cash: [{cash: 98995, market_value: 1025, label: "SIMULATED/PAPER"}], live_permission: false}},
+    "/api/fills": {status: 200, body: {fills: [{code: "600000", side: "buy", quantity: 100, label: "SIMULATED/PAPER"}], live_permission: false}},
+    "/api/research": {status: 200, body: {research: [{title: "SIMULATED/PAPER walk-forward", label: "SIMULATED/PAPER"}], live_permission: false}},
+    "/api/notifications": {status: 200, body: {notifications: [{seq: 2, body: "SIMULATED/PAPER catch-up", label: "SIMULATED/PAPER"}], live_permission: false}}
+  });
+  await page.goto(origin + "/");
+  assert.ok((await page.locator("#sim-banner").innerText()).includes("SIMULATED/PAPER"));
+  await page.fill("#api-url", WORKER_URL);
+  await page.fill("#api-password", "valid-test-password-123");
+  await page.click("#login");
+  await page.waitForFunction(() => document.getElementById("market").innerText.includes("600000"));
+  const text = await page.locator("main").innerText();
+  for (const needle of ["600000", "multi_factor", "statistical_arbitrage", "market_microstructure", "trend_momentum", "10%", "25%", "98995", "SIMULATED/PAPER", "seq 2", "walk-forward"]) {
+    assert.ok(text.includes(needle), "dashboard missing " + needle);
+  }
+  assert.equal(await page.locator("#approve").count(), 0);
+});
+
+test("unconnected dashboard stays labelled and does not invent account values", async () => {
+  await page.goto(origin + "/");
+  const text = await page.locator("main").innerText();
+  assert.ok(text.includes("SIMULATED 行情尚未读取"));
+  assert.ok(text.includes("尚未读取持仓"));
+  assert.ok(text.includes("未连接"));
+  assert.equal(text.includes("98995"), false);
+});

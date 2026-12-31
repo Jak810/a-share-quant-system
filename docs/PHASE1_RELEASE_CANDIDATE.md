@@ -1,6 +1,8 @@
 # Phase 1 发布候选报告
 
-结论：本候选只覆盖研究与 PAPER/SIMULATED 能力。`live_permission=false`。不连接券商，不发送真实订单。合成数据不是真实市场表现证据。手机审批保持关闭：`/api/approvals` 返回 403 `mobile_approvals_disabled`。真实 iPhone 验证为 NOT VERIFIED。
+结论：本候选只覆盖研究与 PAPER/SIMULATED 能力。`live_permission=false`。不连接券商，不发送真实订单。合成数据和本地演示数据不是真实市场表现证据。手机审批保持关闭：`/api/approvals` 返回 403 `mobile_approvals_disabled`。真实 iPhone 验证为 NOT VERIFIED。
+
+券商名称：所有者券商是中信建投（China Securities，CSC，客服热线 95587）。本阶段不接入该券商，也不接入 QMT/miniQMT。
 
 ## 规则核验
 
@@ -9,72 +11,121 @@
 - 上交所《交易规则（2026年修订）》，上证发〔2026〕41号：https://www.sse.com.cn/lawandrules/sselawsrules2025/trade/universal/c/c_20260424_10816492.shtml
 - 深交所《交易规则（2026年修订）》：https://www.szse.cn/www/lawrules/rule/trade/t20260424_620190.html
 - 北交所《交易规则》，北证公告〔2026〕17号：http://www.bse.cn/jygl_list/200028217.html
+- 2027 年休市：2027-01-01 至 2027-01-03，以及 2027-02-05 至 2027-02-14。实现见 `is_exchange_open`。后续交易所修订若变更日期，需要更新该列表。
 
-已核对：开盘集合竞价 09:15-09:25，09:20-09:25 不可撤单；深市证券及 2026-07-06 起沪市基金 14:57-15:00 收盘集合竞价且不可撤单；主板 ST 在该日前 5%、当日起 10%；科创板/创业板 20%，北交所 30%；沪深盘后固定价格 15:05-15:30。北交所规则文本含盘后固定价格章节，但公告写明 3.7.1 至 3.7.10 施行时间另行通知，因此北交所盘后时段标记为 `post_close_unverified`。
+已核对：开盘集合竞价 09:15-09:25，09:20-09:25 不可撤单；深市证券及 2026-07-06 起沪市基金 14:57-15:00 收盘集合竞价且不可撤单；主板 ST 在该日前 5%、当日起 10%；科创板/创业板 20%，北交所 30%；沪深盘后固定价格 15:05-15:30。北交所盘后时段标记为 `post_close_unverified`。ETF 默认涨跌幅 10%，手数 100；20% 涨跌幅必须由调用方显式给出。跨境、债券、黄金、货币 ETF 的 T+0 由 `etf_settlement_t_plus` 按品种给出，不从代码猜测。新股无涨跌幅期间必须显式传入 `no_price_limit=True`。
 
-## 已复现并修复的缺陷
+## 基线对照
 
-在 `d8a1d29` 上复现：
+`d8a1d29` 已包含：`exit_intent.py`、`paper_account_store.py`、`unified_risk_runtime.py`、`strategy_families.py`、`backtest.py`、`walk_forward.py`、`market_rules.py`。本轮没有改写这些既有模块的核心账本和退出意图实现。新增的是对抗测试、ETF/休市/无涨跌幅规则、中国节点流水线、手机看板和演示脚本。
 
-```text
-ST_LIMIT_ON_2026_07_06 0.05
-STAR_201_REJECTED 买入数量必须符合该证券交易单位
-BSE_101_REJECTED 买入数量必须符合该证券交易单位
-SESSION_1510 closed
-```
+`4817539` 已修复并测试的市场规则缺陷：2026-07-06 起主板 ST 仍按 5%、科创板 201 股被拒、北交所 101 股被拒、15:10 被判为 closed。
 
-修复后回归测试：`backend/tests/test_phase1_market_rules.py`。
+本轮对抗测试没有复现新的账本或退出意图缺陷。通过的测试：
 
-## 本地命令
-
-```bash
-PYTHONPATH=backend:backend/tests python3 -W error::ResourceWarning -m unittest discover -s backend/tests
-python3 scripts/check_mobile_paper_safety.py
-python3 -m compileall -q backend
-python3 -m pip check
-python3 -m pip_audit -r requirements-ci-py311.lock
-node --test tests/mobile_pwa/worker.test.cjs
-PLAYWRIGHT_MODULE=/tmp/pwa-tests/node_modules/playwright node --test tests/mobile_pwa/mobile-ui.test.cjs
-PLAYWRIGHT_MODULE=/tmp/pwa-tests/node_modules/playwright node --test tests/mobile_pwa/service-worker.test.cjs
-```
-
-本地结果：后端 1303 tests OK；安全门通过；pip check 无损坏依赖；锁文件 pip-audit 无已知漏洞；Worker 5/5；手机 UI 4/4；服务工作线程 10/10，0 skipped。GitHub Actions 运行编号以最终提交的 CI 为准，写在交付说明中，不在本文件事后改写提交。
+- `test_exit_intent_survives_suspension_t1_reject_cancel_and_restart`
+- `test_replayed_fill_id_and_concurrent_session_writes`
+- `test_sell_fees_include_stamp_duty_and_transfer_fee`
+- `test_families_do_not_silently_emit_sma_orders`
 
 ## 需求对照
 
 | 需求 | 状态 | 代码 | 测试 |
 |---|---|---|---|
-| 行情适配、时间戳、故障切换、陈旧/重复/缺失检测 | TESTED | `public_quotes.py`，既有 AkShare 路径 | `test_phase1_platform.py` |
-| Tushare/BaoStock 历史库 | BLOCKED | `BlockedHistoricalVendor` | 同上，缺令牌/包即失败 |
+| 公共行情适配与来源标记 | TESTED | `public_quotes.py` | `test_recorded_fixtures_failover_without_network` |
+| 故障切换 | TESTED | `failover_quote`，`china_node.py` | 同上，`test_full_day_runs_offline_and_survives_restart` |
+| 陈旧、重复、缺失检测 | TESTED | `detect_quote_defects` | `test_phase1_platform.py` |
+| 记录夹具，CI 不访问外网 | TESTED | `backend/tests/fixtures/quotes_*.json` | `test_recorded_fixtures_failover_without_network` |
+| Tushare/BaoStock 历史库 | BLOCKED | `BlockedHistoricalVendor` | 缺令牌或包即失败 |
 | 持牌大陆行情与大陆主机实测 | BLOCKED | 无 | 海外结果不是大陆证据 |
-| 交易规则：涨跌幅、手数、竞价、盘后 | TESTED | `market_rules.py` | `test_phase1_market_rules.py` |
-| 北交所盘后固定价格已启动 | BLOCKED | `post_close_unverified` | 同上 |
-| 八策略族独立且不回退 SMA | TESTED | `strategy_families.py`，`family_verification.py` | `test_phase1_platform.py`，`test_strategy_families.py` |
+| 涨跌幅、手数、竞价、盘后 | TESTED | `market_rules.py` | `test_phase1_market_rules.py` |
+| ETF T+0、涨跌幅、手数、收盘竞价 | TESTED | `etf_settlement_t_plus`，`resolve_instrument_rule` | `test_etf_t0_limits_lots_and_closing_auction` |
+| 新股无涨跌幅期间 | TESTED | `no_price_limit` | `test_new_listing_no_limit_and_2027_holidays` |
+| 2027 休市日历 | TESTED | `HOLIDAY_CLOSURES_2027` | 同上 |
+| 北交所盘后固定价格已启动 | BLOCKED | `post_close_unverified` | `test_phase1_market_rules.py` |
+| 八策略族与能力标签 | TESTED | `algorithm_library.py`，手机看板 | `test_phase1_platform.py`，手机 UI 测试 |
+| 策略族不静默回退 SMA | TESTED | `family_verification.py` | `test_families_do_not_silently_emit_sma_orders` |
 | 微观结构 Level-2 | BLOCKED | `microstructure_research.py` | 缺合同即失败 |
 | 统计套利空头腿 | TESTED | 标记 approximation | 家族核验 |
-| 回测、排序、walk-forward、PBO、成本 | TESTED | 既有 `backtest.py`、`walk_forward.py`、`research_family_analysis.py` | 既有研究测试 |
-| 研究准入不授予实盘 | TESTED | `paper_admission.py`，`research_cycle.py` | 既有准入测试 |
-| 统一风险硬上限 | TESTED | `unified_risk_runtime.py`，`risk_governance.py` | 既有风险测试 |
-| PAPER 账本 WAL、幂等、恢复 | TESTED | `paper_account_store.py` | `test_paper_account_store.py` |
-| 卖出意图不丢失 | TESTED | `exit_intent.py` | `test_exit_intent.py` |
-| 签名策略包：坏签名、未知密钥、篡改、重放、回滚、断线沿用 | TESTED | `signed_strategy_package.py` | `test_phase1_platform.py` |
+| 回测、排序、walk-forward、PBO、成本 | TESTED | `backtest.py`，`walk_forward.py`，`research_family_analysis.py` | 既有研究测试 |
+| 卖出印花税与过户费 | TESTED | `FeeSchedule.calculate` | `test_sell_fees_include_stamp_duty_and_transfer_fee` |
+| 研究准入不授予实盘 | TESTED | `paper_admission.py` | 既有准入测试 |
+| 统一风险硬上限 | TESTED | `unified_risk_runtime.py` | 既有风险测试 |
+| PAPER 账本 WAL、幂等、恢复 | TESTED | `paper_account_store.py` | `test_paper_account_store.py`，`test_replayed_fill_id_and_concurrent_session_writes` |
+| 跌停、停牌、T+1、拒单、撤单、重启后卖出意图仍在 | TESTED | `exit_intent.py` | `test_exit_intent.py`，`test_exit_intent_survives_suspension_t1_reject_cancel_and_restart` |
+| 签名策略包 | TESTED | `signed_strategy_package.py` | `test_phase1_platform.py` |
 | BrokerAdapter 仅 PaperBroker | TESTED | `paper_broker.py` | `test_phase1_platform.py` |
-| 策略/风险/研究不导入券商模块 | TESTED | 导入扫描 | `test_phase1_platform.py` |
-| 实盘下单路径 | BLOCKED | `reject_live_order` | 同上 |
-| 手机看板、离线、通知序号 | TESTED | `mobile/index.html`，Worker 只读接口，`notification_outbox.py` | Worker/UI/SW 测试，`test_phase1_platform.py` |
+| 策略、风险、研究不导入券商模块 | TESTED | 导入扫描 | `release/logs/security-scans.txt` |
+| 实盘下单路径 | BLOCKED | `reject_live_order` | `test_phase1_platform.py` |
+| 中国节点全日独立运行与盘中重启 | TESTED | `china_node.py` | `test_full_day_runs_offline_and_survives_restart` |
+| 手机看板：行情、策略、信号、风险、现金、成交、持仓、订单、研究、通知补拉 | TESTED | `mobile/index.html`，Worker 只读接口 | 手机 UI 测试，Worker 测试 |
+| 离线、错误、未连接状态 | TESTED | 看板横幅与面板错误 | 手机 UI 测试，服务工作线程测试 |
+| 渲染值转义，无 innerHTML | TESTED | `createItem` | F5 XSS 测试 |
 | 手机审批 | BLOCKED | `/api/approvals` 403 | Worker 测试 |
+| 演示录像 | TESTED | `scripts/record_phase1_demo.mjs` | `release/phase1-demo.sha256` |
 | 真实 iPhone 安装与推送 | NOT IMPLEMENTED | 文档说明 | 未在真机验证 |
-| CSC/QMT 券商接入 | BLOCKED | Phase 3 边界 | 无实盘路径 |
+| 中信建投 CSC / QMT 接入 | BLOCKED | Phase 3 边界 | 无实盘路径 |
+| 合并 PR 或部署 Pages | BLOCKED | 本交付不执行 | 部署作业保持跳过 |
 
-## 架构与运行
+## 安全与依赖审计
 
-中国节点负责行情、策略、风险、PAPER 执行和账户状态。美国节点负责研究、回测和签名策略包。iPhone 只做监控与告警。中国节点在断线时继续使用最后一份已批准策略包。
+命令与输出文件：
+
+- `python3 -m pip_audit -r requirements-ci-py311.lock` → `release/logs/pip-audit.txt`，无已知漏洞
+- `npm audit` → `release/logs/npm-audit.txt`。Worker 没有 npm 依赖和锁文件，审计无法运行
+- 密钥、券商导入、实盘路径扫描 → `release/logs/security-scans.txt`，未发现匹配
+- `python3 -m pip check` → `release/logs/pip-check.txt`
+- `python3 -m compileall -q backend` → `release/logs/compileall.txt`
+
+## 可复现测试日志
+
+| 命令 | 日志 |
+|---|---|
+| `PYTHONPATH=backend:backend/tests python3 -W error::ResourceWarning -m unittest discover -s backend/tests` | `release/logs/backend-unittest.txt`，1311 tests OK |
+| `python3 scripts/check_mobile_paper_safety.py` | `release/logs/mobile-safety.txt` |
+| `node --test tests/mobile_pwa/worker.test.cjs` | `release/logs/worker-tests.txt`，5/5 |
+| `PLAYWRIGHT_MODULE=/tmp/pwa-tests/node_modules/playwright node --test tests/mobile_pwa/mobile-ui.test.cjs` | `release/logs/mobile-ui.txt`，6/6 |
+| `PLAYWRIGHT_MODULE=/tmp/pwa-tests/node_modules/playwright node --test tests/mobile_pwa/service-worker.test.cjs` | `release/logs/service-worker.txt`，10/10，0 skipped |
+
+GitHub Actions 运行编号以最终提交的 CI 为准，写在交付说明中。
+
+## 本地运行中国节点
 
 ```bash
-PYTHONPATH=backend python3 -m qiyun.cli --help
+PYTHONPATH=backend python3 - <<'PY'
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+import json, tempfile
+from qiyun.china_node import run_china_node_day
+from qiyun.public_quotes import PublicQuoteAdapter
+from qiyun.signed_strategy_package import ChinaNodePackageStore, StrategyPackage, sign_package
+secret = b"local-paper-key"
+store = ChinaNodePackageStore({"china-1": secret})
+unsigned = StrategyPackage("pkg-local", 1, "china-1", {"family": "trend_momentum"}, "")
+store.accept(StrategyPackage("pkg-local", 1, "china-1", {"family": "trend_momentum"}, sign_package(unsigned, secret)))
+quote = json.loads(Path("backend/tests/fixtures/quotes_sina.json").read_text())
+root = Path(tempfile.mkdtemp())
+result = run_china_node_day(root=root, session_date=date(2026, 12, 31), adapters=[PublicQuoteAdapter("sina_public_quote", lambda code: quote)], packages=store, code="600000", now=datetime(2026, 12, 31, 10, 0, tzinfo=timezone(timedelta(hours=8))))
+print(result.label, result.cash, result.positions, result.live_permission)
+PY
 ```
 
-PAPER 后台未部署时，手机页只显示未连接和 SIMULATED/PAPER 占位，不伪造账户。
+手机演示：
+
+```bash
+QIYUN_DEMO_PORT=8788 node scripts/phase1_local_demo.mjs
+# 浏览器打开 http://127.0.0.1:8788/ ，地址填同一地址，密码 local-demo-password
+node scripts/record_phase1_demo.mjs
+```
+
+演示数据全部标记 SIMULATED/PAPER。PAPER 后台未部署时，手机页显示未连接，不伪造账户。
+
+## 演示录像
+
+- `/opt/cursor/artifacts/phase1-mobile-demo.mp4`
+- `/opt/cursor/artifacts/phase1-mobile-demo.webm`
+- 哈希：`release/phase1-demo.sha256`
+- 视口 393×852。录像在 Chromium 中完成，不是真实 iPhone Safari。
 
 ## iPhone 安装
 
@@ -82,11 +133,12 @@ PAPER 后台未部署时，手机页只显示未连接和 SIMULATED/PAPER 占位
 
 ## 外部阻塞
 
-- 中信证券等券商 API、QMT/miniQMT：Phase 3，当前无接入。
+- 中信建投（CSC，95587）API、QMT/miniQMT：Phase 3，当前无接入。
 - 持牌大陆行情、Tushare 令牌、BaoStock 运行环境。
 - 大陆主机与交易所级时钟。
 - 真实 iPhone 送达与 ntfy 生产配置。
 - 生产身份、KMS/HSM、多主机高可用。
+- 北交所盘后固定价格的施行日期尚未由交易所通知确认。
 
 ## Phase 2 PAPER 验证计划
 
@@ -98,3 +150,7 @@ PAPER 后台未部署时，手机页只显示未连接和 SIMULATED/PAPER 占位
 4. 延迟：交易所时间戳与接收时间戳之差，以及信号到 PAPER 记录的延迟。
 
 任一项失败都不得写成可实盘。
+
+## 提交
+
+最终提交号在推送后写入交付说明。本文件不在事后改写该提交。

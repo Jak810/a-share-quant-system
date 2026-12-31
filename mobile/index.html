@@ -24,7 +24,7 @@
 <body>
 <main>
   <header class="top"><div><div class="brand">启运量化</div><div class="sub">A 股智能研究与模拟交易 · 手机管理端</div></div><span class="pill">免费 PWA · PAPER</span></header>
-  <div class="note" id="build-status"><span>前端版本 / Frontend build: </span><span id="build-version" data-build="mobile-pr34-v5">mobile-pr34-v5</span> <span id="update-notice" role="status" hidden>有新版本 / New version available <button class="btn secondary" id="update-reload" type="button">重新加载 / Reload</button></span></div>
+  <div class="note" id="build-status"><span>前端版本 / Frontend build: </span><span id="build-version" data-build="mobile-pr34-v6">mobile-pr34-v6</span> <span id="update-notice" role="status" hidden>有新版本 / New version available <button class="btn secondary" id="update-reload" type="button">重新加载 / Reload</button></span></div>
   <section class="hero">
     <h1>欢迎使用手机管理面板</h1>
     <p>这是部署第一阶段的可安装应用外壳。页面可离线打开；当前尚未连接行情、账户或交易服务，不会显示伪造的资金、持仓或信号。</p>
@@ -32,7 +32,7 @@
   </section>
   <section class="connect" aria-label="模拟后台连接">
     <strong>连接模拟后台</strong>
-    <p class="hint">后台尚未部署时，此处无法登录。只接受 HTTPS Worker 地址；密码仅用于本次登录请求，不会保存在浏览器存储中。</p>
+    <p class="hint">后台尚未部署时，此处无法登录。接受 HTTPS Worker 地址，或本机 127.0.0.1 演示地址；密码仅用于本次登录请求，不会保存在浏览器存储中。</p>
     <label for="api-url">Worker HTTPS 地址</label>
     <input id="api-url" type="url" inputmode="url" placeholder="https://你的Worker地址.workers.dev" autocomplete="url">
     <label for="api-password">模拟后台密码</label>
@@ -52,7 +52,10 @@
   <div class="section">风险</div>
   <section class="list" id="risk"><div class="item"><span>SIMULATED 风险尚未读取</span><span class="state">限额</span></div></section>
   <div class="section">研究</div>
-  <section class="list" id="research"><div class="item"><span>研究记录见报告面板；准入需人工批准，不授予实盘</span><span class="state">研究</span></div></section>
+  <section class="list" id="research"><div class="item"><span>尚未读取研究记录；准入需人工批准，不授予实盘</span><span class="state">研究</span></div></section>
+  <div class="section">现金与成交</div>
+  <section class="list" id="cash"><div class="item"><span>尚未读取模拟现金</span><span class="state">SIMULATED/PAPER</span></div></section>
+  <section class="list" id="fills"><div class="item"><span>尚未读取模拟成交</span><span class="state">SIMULATED/PAPER</span></div></section>
   <div class="section">通知历史</div>
   <section class="list" id="notifications"><div class="item"><span>尚未读取通知</span><span class="state">after_seq</span></div></section>
   <div class="section">持仓</div>
@@ -150,8 +153,10 @@
   function setStatus(message) { status.textContent = message; }
   function normalizeApiBase(raw) {
     const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" || !parsed.hostname.endsWith(".workers.dev") || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
-      throw new Error("请输入 Cloudflare workers.dev 的 HTTPS 根地址。");
+    const localDemo = parsed.protocol === "http:" && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+    const hosted = parsed.protocol === "https:" && parsed.hostname.endsWith(".workers.dev");
+    if ((!localDemo && !hosted) || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      throw new Error("请输入 Cloudflare workers.dev 的 HTTPS 根地址，或本机 127.0.0.1 演示地址。");
     }
     return parsed.origin;
   }
@@ -243,6 +248,8 @@
     document.getElementById("signals").replaceChildren(createItem("SIMULATED 信号尚未读取", "PAPER"));
     document.getElementById("risk").replaceChildren(createItem("SIMULATED 风险尚未读取", "限额"));
     document.getElementById("notifications").replaceChildren(createItem("尚未读取通知", "after_seq"));
+    document.getElementById("cash").replaceChildren(createItem("尚未读取模拟现金", "SIMULATED/PAPER"));
+    document.getElementById("fills").replaceChildren(createItem("尚未读取模拟成交", "SIMULATED/PAPER"));
   }
   async function loadPanel(id, path, field, emptyText, toItem) {
     try {
@@ -258,10 +265,13 @@
       loadPanel("orders", "/api/orders", "orders", "当前没有模拟订单", (row) => [(row.code ?? "") + " " + (row.side ?? ""), row.status ?? ""]),
       loadPanel("alerts", "/api/alerts", "alerts", "当前没有告警", (row) => [row.message ?? "", row.severity ?? ""]),
       loadPanel("reports", "/api/reports", "reports", "当前没有报告", (row) => [row.title ?? "", "PAPER"]),
+      loadPanel("research", "/api/research", "research", "当前没有研究记录", (row) => [row.title ?? "", row.label || "SIMULATED/PAPER"]),
       loadPanel("market", "/api/market", "quotes", "当前没有模拟行情", (row) => [(row.code ?? "") + " " + (row.price ?? ""), row.label || "SIMULATED/PAPER"]),
-      loadPanel("strategies", "/api/strategies", "strategies", "当前没有策略记录", (row) => [(row.family ?? "") + " " + (row.status ?? ""), row.label || "SIMULATED/PAPER"]),
+      loadPanel("strategies", "/api/strategies", "strategies", "当前没有策略记录", (row) => [(row.family ?? "") + " · " + (row.capability ?? row.status ?? ""), row.label || "SIMULATED/PAPER"]),
       loadPanel("signals", "/api/signals", "signals", "当前没有模拟信号", (row) => [(row.code ?? "") + " " + (row.family ?? ""), row.label || "SIMULATED/PAPER"]),
-      loadPanel("risk", "/api/risk", "risk", "当前没有风险记录", (row) => [row.summary ?? "", row.label || "SIMULATED/PAPER"]),
+      loadPanel("risk", "/api/risk", "risk", "当前没有风险记录", (row) => [(row.summary ?? "") + (row.usage ? " 用量 " + row.usage : "") + (row.limit ? " / 上限 " + row.limit : ""), row.label || "SIMULATED/PAPER"]),
+      loadPanel("cash", "/api/cash", "cash", "当前没有模拟现金", (row) => ["现金 " + (row.cash ?? "") + " 持仓市值 " + (row.market_value ?? ""), row.label || "SIMULATED/PAPER"]),
+      loadPanel("fills", "/api/fills", "fills", "当前没有模拟成交", (row) => [(row.code ?? "") + " " + (row.side ?? "") + " " + (row.quantity ?? ""), row.label || "SIMULATED/PAPER"]),
       loadPanel("notifications", "/api/notifications?after_seq=0", "notifications", "当前没有通知", (row) => [row.body ?? "", "seq " + (row.seq ?? "")])
     ]);
   }

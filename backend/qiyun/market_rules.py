@@ -73,6 +73,7 @@ def resolve_instrument_rule(
     explicit_lot_size: int | None = None,
     explicit_t_plus: int | None = None,
     explicit_limit_pct: float | None = None,
+    no_price_limit: bool = False,
 ) -> InstrumentTradingRule:
     """Build a rule object from explicit attributes; never guess from the ticker."""
     if explicit_lot_size is None:
@@ -92,7 +93,11 @@ def resolve_instrument_rule(
         t_plus = 1
     else:
         t_plus = explicit_t_plus
-    if explicit_limit_pct is None:
+    if type(no_price_limit) is not bool:
+        raise ValueError("no_price_limit必须为bool")
+    if explicit_limit_pct is None and no_price_limit:
+        limit = None
+    elif explicit_limit_pct is None:
         if is_etf:
             limit = 0.10
         elif is_st:
@@ -177,6 +182,36 @@ def classify_ashare_session(
             return "closed"
         return "post_close_fixed_price"
     return "closed"
+
+
+# SSE/SZSE notice: 2027-01-01 through 2027-01-03 and 2027-02-05 through
+# 2027-02-14 are closed. Weekends inside those spans are included; other
+# weekends are also closed. This list is the published holiday closure, not a
+# substitute for a later exchange amendment.
+HOLIDAY_CLOSURES_2027 = (
+    (date(2027, 1, 1), date(2027, 1, 3)),
+    (date(2027, 2, 5), date(2027, 2, 14)),
+)
+
+
+def is_exchange_open(day: date) -> bool:
+    if type(day) is not date:
+        raise ValueError("交易日必须为date")
+    if day.weekday() >= 5:
+        return False
+    return not any(start <= day <= end for start, end in HOLIDAY_CLOSURES_2027)
+
+
+def etf_settlement_t_plus(kind: str) -> int:
+    """Qualifying ETFs may be T+0; ordinary equity ETFs stay T+1.
+
+    The caller must name the ETF kind. The code prefix is not used.
+    """
+    if kind in {"cross_border", "bond", "gold", "money"}:
+        return 0
+    if kind in {"equity", "ordinary"}:
+        return 1
+    raise ValueError("ETF结算周期必须按品种显式给出，不得从代码猜测")
 
 
 def cancel_allowed(hour: int, minute: int) -> bool:

@@ -1,0 +1,3 @@
+npm audit: cloudflare/worker has no package.json and no package-lock.json, so npm audit cannot run.
+Command attempted: npm audit --prefix . --package-lock-only
+Result: ENOLOCK. The Worker source has no npm dependencies.

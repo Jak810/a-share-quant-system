@@ -188,7 +188,17 @@ async function handle(request, env) {
   }
   if (url.pathname === "/api/strategies" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT strategy_id, family, status, label FROM paper_strategies ORDER BY strategy_id LIMIT 50").all();
-    return json({ strategies: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+    const catalog = [
+      ["multi_factor", "genuine/blocked_on_data"],
+      ["statistical_arbitrage", "approximation"],
+      ["machine_learning", "genuine"],
+      ["trend_momentum", "genuine"],
+      ["volatility", "genuine/blocked"],
+      ["portfolio_optimization", "genuine/approximation"],
+      ["market_microstructure", "blocked_on_data"],
+      ["adaptive_reinforcement", "genuine/approximation"]
+    ].map(([family, capability]) => ({strategy_id: family, family, status: "CATALOG", capability, label: "SIMULATED/PAPER"}));
+    return json({ strategies: (rows.results && rows.results.length) ? rows.results : catalog, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
   }
   if (url.pathname === "/api/signals" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT signal_id, code, family, label, created_at FROM paper_signals ORDER BY created_at DESC LIMIT 100").all();
@@ -203,6 +213,21 @@ async function handle(request, env) {
     if (!Number.isInteger(after) || after < 0) return json({ error: "after_seq_invalid" }, 400, cors(request, env));
     const rows = await env.DB.prepare("SELECT seq, notification_id, body, label, created_at FROM paper_notifications WHERE seq > ? ORDER BY seq LIMIT 200").bind(after).all();
     return json({ notifications: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/research" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT report_id, title, body, created_at FROM paper_reports ORDER BY created_at DESC LIMIT 50").all();
+    const research = (rows.results || []).map((row) => ({...row, label: "SIMULATED/PAPER"}));
+    return json({ research, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/cash" && request.method === "GET") {
+    const latest = await env.DB.prepare("SELECT cash, market_value, total_asset FROM paper_sessions ORDER BY session_date DESC LIMIT 1").first();
+    const cash = latest ? [{cash: latest.cash, market_value: latest.market_value, total_asset: latest.total_asset, label: "SIMULATED/PAPER"}] : [];
+    return json({ cash, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/fills" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT order_id, code, side, quantity, status, updated_at FROM paper_orders WHERE status IN ('FILLED','PARTIAL') ORDER BY updated_at DESC LIMIT 100").all();
+    const fills = (rows.results || []).map((row) => ({...row, label: "SIMULATED/PAPER"}));
+    return json({ fills, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
   }
   if (url.pathname === "/api/approvals") {
     return json({
