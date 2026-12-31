@@ -125,7 +125,7 @@ test("terminal interactions read chart, position, risk, strategy and order state
   assert.ok(readout.includes("5m"));
   const closeMatch = readout.match(/收 ([0-9.]+)/);
   assert.ok(closeMatch, "crosshair missing close");
-  assert.ok(five.some((bar) => String(bar.close) === closeMatch[1] || Number(bar.close) === Number(closeMatch[1])));
+  assert.ok(five.some((bar) => Math.abs(Number(bar.close) - Number(closeMatch[1])) < 0.011));
   await page.click('.tabs button[data-tab="account"]');
   await page.waitForFunction(() => document.getElementById("positions").innerText.includes("600000") || document.getElementById("positions").innerText.includes("510300"));
   const positionCode = (await page.locator("#positions").innerText()).includes("600000") ? "600000" : "510300";

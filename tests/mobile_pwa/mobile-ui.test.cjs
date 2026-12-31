@@ -312,7 +312,7 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
   await openTab("account");
   await page.waitForFunction(() => document.getElementById("risk").innerText.includes("10%")
     && document.getElementById("risk").innerText.includes("25%")
-    && document.getElementById("cash").innerText.includes("98995")
+    && document.getElementById("cash").innerText.includes("98,995.00")
     && document.getElementById("positions").innerText.includes("600000"));
   await openTab("trading");
   await page.waitForFunction(() => document.getElementById("fills").innerText.includes("600000")
@@ -325,7 +325,7 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
     seenText.push(await page.locator("main").innerText());
   }
   const text = seenText.join("\n");
-  for (const needle of ["600000", "multi_factor", "statistical_arbitrage", "market_microstructure", "trend_momentum", "10%", "25%", "98995", "SIMULATED/PAPER", "seq 2", "walk-forward"]) {
+  for (const needle of ["600000", "multi_factor", "statistical_arbitrage", "market_microstructure", "trend_momentum", "10%", "25%", "98,995.00", "SIMULATED/PAPER", "seq 2", "walk-forward"]) {
     assert.ok(text.includes(needle), "dashboard missing " + needle);
   }
   await openTab("account");

@@ -204,7 +204,8 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   record("position", {code: position.code, quantity: position.quantity, sellable: position.sellable, avg_cost: position.avg_cost, cash: snap.cash}, {
     detail, summary, cash: await page.locator("#cash").innerText(),
   });
-  assert.ok((await page.locator("#cash").innerText()).includes(String(snap.cash)));
+  const cashText = Number(snap.cash).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  assert.ok((await page.locator("#cash").innerText()).includes(cashText));
 
   const beforeStrategy = snap.strategies.find((row) => row.family === "trend_momentum");
   for (let i = 0; i < 8; i++) {
