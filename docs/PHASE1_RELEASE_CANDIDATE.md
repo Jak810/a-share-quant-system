@@ -198,25 +198,25 @@ QIYUN_DEMO_PORT=8788 python3 scripts/phase1_paper_server.py
 - Service Worker 11/11，0 skipped，`release/logs/service-worker.txt`
 - PAPER 引擎 UI 1/1，`release/logs/paper-engine-ui.txt`
 
-## GitHub Actions（提交 `69b0559`）
+## GitHub Actions（提交 `1a691e6`）
 
-`61bfa98` 上 Mobile PWA cache tests 与演示录像失败：离线壳测试与自动更新检查存在竞态，演示工作流未安装 numpy。`69b0559` 修复后全部完成：
+`61bfa98` 的演示工作流缺少 numpy，服务工作线程测试也有竞态。`69b0559` 补上依赖后，部署工作流里的服务工作线程套件仍偶发失败：新 worker 停在 waiting，页面控制器仍是旧缓存。`1a691e6` 在自动更新检查后通知 waiting worker skip waiting。该提交上的工作流全部完成：
 
 | 工作流 | 结论 | 链接 |
 |---|---|---|
-| Qiyun full acceptance | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447466 |
-| Qiyun static code audit | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447456 |
-| Cloudflare mobile backend validation | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447487 |
-| Mobile PWA cache tests | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447482 |
-| Deploy free mobile PWA | success，deploy 作业 skipped | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447436 |
-| Phase 1 PAPER demo video | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52978447462 |
+| Qiyun full acceptance | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52982870063 |
+| Qiyun static code audit | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52982870027 |
+| Cloudflare mobile backend validation | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52982870104 |
+| Mobile PWA cache tests | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52982870080 |
+| Deploy free mobile PWA | success，deploy 作业 skipped | https://github.com/Jak810/a-share-quant-system/actions/runs/52982870161 |
+| Phase 1 PAPER demo video | success | https://github.com/Jak810/a-share-quant-system/actions/runs/52982870119 |
 
-CI 录像 artifact：https://github.com/Jak810/a-share-quant-system/actions/runs/52978447462/artifacts/18335980441
+CI 录像 artifact：https://github.com/Jak810/a-share-quant-system/actions/runs/52982870119/artifacts/18337072032
 
-下载后的 MP4 SHA-256 与 CI 日志一致：`9ccf524eef4ddf2cc86893c537046fdefa87e244d4e55c1acafba5b5d4d0372a`。WebM：`a0ceb8e61e08b66699cc3bcdce63c60ba085c8bc2b4ab1049a43c5da1365fb50`。时长 60 秒。该哈希与本地录像哈希不同，因为 CI 重新录制了一次实时 PAPER 引擎画面。
+下载后的 MP4 SHA-256 与 CI 日志一致：`c7f60c05b1fe4d589adfff93a2912b56d28c7fa5c3ae506de89865fbd05f7363`。WebM：`9db146f9fa027130eb5edef1782d05556ba0a90f3195d9d53ae2c3fbee003a2f`。时长 58 秒。该哈希与本地录像哈希不同，因为 CI 重新录制了一次实时 PAPER 引擎画面。录像在 Chromium iPhone 视口完成，不是真实 iPhone。
 
-本报告提交会再次触发 CI。最终提交号与该提交上的 artifact 哈希以交付说明为准。
+本报告提交会再次触发 CI。报告提交号与该提交上的 artifact 以交付说明为准。
 
 ## 提交
 
-`69b0559` 是功能与 CI 修复提交。随后的报告提交号在推送后写入交付说明。
+`1a691e6a6a0236a4d42d18d34288f5c668b3c25c` 是功能与 CI 修复提交。随后的报告提交号在推送后写入交付说明。
