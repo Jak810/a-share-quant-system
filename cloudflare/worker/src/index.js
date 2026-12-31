@@ -182,6 +182,28 @@ async function handle(request, env) {
     const rows = await env.DB.prepare("SELECT report_id, title, body, created_at FROM paper_reports ORDER BY created_at DESC LIMIT 50").all();
     return json({ reports: rows.results || [], live_permission: false }, 200, cors(request, env));
   }
+  if (url.pathname === "/api/market" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT code, price, exchange_timestamp, received_timestamp, label FROM paper_market ORDER BY code LIMIT 100").all();
+    return json({ quotes: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/strategies" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT strategy_id, family, status, label FROM paper_strategies ORDER BY strategy_id LIMIT 50").all();
+    return json({ strategies: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/signals" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT signal_id, code, family, label, created_at FROM paper_signals ORDER BY created_at DESC LIMIT 100").all();
+    return json({ signals: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/risk" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT risk_id, summary, label FROM paper_risk ORDER BY risk_id LIMIT 50").all();
+    return json({ risk: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/notifications" && request.method === "GET") {
+    const after = Number(url.searchParams.get("after_seq") || "0");
+    if (!Number.isInteger(after) || after < 0) return json({ error: "after_seq_invalid" }, 400, cors(request, env));
+    const rows = await env.DB.prepare("SELECT seq, notification_id, body, label, created_at FROM paper_notifications WHERE seq > ? ORDER BY seq LIMIT 200").bind(after).all();
+    return json({ notifications: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
   if (url.pathname === "/api/approvals") {
     return json({
       error: "mobile_approvals_disabled",
