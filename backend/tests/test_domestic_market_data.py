@@ -211,7 +211,7 @@ class ScreeningFilterTests(unittest.TestCase):
         self.assertFalse(incomplete.live_permission)
         complete = screen_full_market(
             batch, masters, historical_attributes=attrs, calendar_open=True,
-            as_of=as_of, etf_settlement={"510300": 1},
+            as_of=as_of, etf_settlement={"510300": 1}, etf_limit_pct={"510300": 0.10},
             config=FullMarketScreenConfig(universe=ScanConfig(
                 include_etf=True, min_average_amount=1, min_listing_calendar_days=60,
                 allowed_boards=("MAIN", "STAR", "CHINEXT", "BSE", "ETF"),
@@ -219,6 +219,16 @@ class ScreeningFilterTests(unittest.TestCase):
             )),
         )
         self.assertEqual(complete.status, "RESEARCH_ONLY")
+        missing_limit = screen_full_market(
+            batch, masters, historical_attributes=attrs, calendar_open=True,
+            as_of=as_of, etf_settlement={"510300": 1},
+            config=FullMarketScreenConfig(universe=ScanConfig(
+                include_etf=True, min_average_amount=1, min_listing_calendar_days=60,
+                allowed_boards=("MAIN", "STAR", "CHINEXT", "BSE", "ETF"),
+                require_board_rules=True,
+            )),
+        )
+        self.assertEqual(missing_limit.status, "BLOCKED_INCOMPLETE_UNIVERSE")
         self.assertEqual(complete.etf_count, 1)
         self.assertGreaterEqual(complete.universe.eligible_count, 3)
         with self.assertRaises(ValueError):

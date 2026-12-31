@@ -46,9 +46,15 @@ class MarketRuleGapTests(unittest.TestCase):
         etf = resolve_instrument_rule(
             code="511010.SH", board="ETF", is_etf=True, is_st=False,
             as_of=date(2026, 7, 6), source="sse-2026", explicit_t_plus=0,
+            explicit_limit_pct=0.10,
         )
         self.assertEqual(etf.t_plus, 0)
         self.assertEqual(etf.limit_pct, 0.10)
+        with self.assertRaisesRegex(ValueError, "ETF涨跌幅"):
+            resolve_instrument_rule(
+                code="511010.SH", board="ETF", is_etf=True, is_st=False,
+                as_of=date(2026, 7, 6), source="sse-2026", explicit_t_plus=0,
+            )
         self.assertEqual(etf.lot_size, 100)
         validate_order_quantity(100, etf, side="buy")
         with self.assertRaises(ValueError):

@@ -357,10 +357,6 @@ test("update detection: an open page prompts for content and worker updates with
   deployed = third;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.locator("#update-notice").waitFor({state: "visible"});
-  await page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.getRegistration();
-    if (registration) await registration.update();
-  });
   await until(async () => {
     const info = await workerInfo();
     return info && info.cache === "qiyun-mobile-v3";
@@ -370,6 +366,37 @@ test("update detection: an open page prompts for content and worker updates with
   assert.equal(await version(), "mobile-pr34-v4");
 });
 function cachesList() { return cacheNames(); }
+
+test("automatic update: online and visibilitychange are handled by the page, not the test", async () => {
+  await open();
+  await expectCached(current);
+  const third = changedRelease("mobile-pr34-v4");
+  third["sw.js"] = Buffer.from(current["sw.js"].toString().replaceAll("qiyun-mobile-v2", "qiyun-mobile-v3"));
+  deployed = third;
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {configurable: true, get: () => "visible"});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.locator("#update-notice").waitFor({state: "visible"});
+  await until(async () => {
+    const info = await workerInfo();
+    return info && info.cache === "qiyun-mobile-v3";
+  }, "visibilitychange worker activation", 20000);
+  assert.equal(await version(), CURRENT_BUILD, "no automatic reload");
+
+  await page.reload();
+  await open();
+  const fourth = changedRelease("mobile-pr34-v5");
+  fourth["sw.js"] = Buffer.from(current["sw.js"].toString().replaceAll("qiyun-mobile-v2", "qiyun-mobile-v4"));
+  deployed = fourth;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.locator("#update-notice").waitFor({state: "visible"});
+  await until(async () => {
+    const info = await workerInfo();
+    return info && info.cache === "qiyun-mobile-v4";
+  }, "online worker activation", 20000);
+  assert.equal(await page.locator("#update-notice").isVisible(), true);
+});
 
 test("offline: serves the last online shell and assets, then recovers online", async () => {
   await open();

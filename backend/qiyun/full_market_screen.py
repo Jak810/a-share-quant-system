@@ -57,6 +57,7 @@ def screen_full_market(
     calendar_open: bool,
     as_of: datetime,
     etf_settlement: Mapping[str, int] | None = None,
+    etf_limit_pct: Mapping[str, float] | None = None,
     config: FullMarketScreenConfig = FullMarketScreenConfig(),
 ) -> FullMarketScreenReport:
     if type(calendar_open) is not bool:
@@ -88,6 +89,7 @@ def screen_full_market(
 
     rules = []
     settlement = dict(etf_settlement or {})
+    limits = dict(etf_limit_pct or {})
     day = as_of.date()
     master = {item.code: item for item in security_master}
     attr_by_code = {}
@@ -106,17 +108,21 @@ def screen_full_market(
         if is_etf and t_plus not in {0, 1}:
             warnings.append(f"{candidate.code}缺少显式ETF结算周期")
             continue
+        limit = limits.get(candidate.code) if is_etf else None
+        if is_etf and limit is None:
+            warnings.append(f"{candidate.code}缺少显式ETF涨跌幅")
+            continue
         rule = resolve_instrument_rule(
             code=candidate.code, board=board,
             is_etf=is_etf, is_st=is_st, as_of=day, source="full_market_screen",
-            explicit_t_plus=t_plus,
+            explicit_t_plus=t_plus, explicit_limit_pct=limit,
         )
         rules.append(
             f"{rule.code}:{rule.board}:lot={rule.lot_size}:t+{rule.t_plus}:limit={rule.limit_pct}"
         )
 
     blocked = bool(missing) or (config.require_etf_coverage and not etfs) or any(
-        "缺少显式ETF结算周期" in item for item in warnings
+        "缺少显式ETF结算周期" in item or "缺少显式ETF涨跌幅" in item for item in warnings
     )
     status = "BLOCKED_INCOMPLETE_UNIVERSE" if blocked else "RESEARCH_ONLY"
     return FullMarketScreenReport(

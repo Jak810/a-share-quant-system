@@ -11,6 +11,8 @@ on:
       - "scripts/check_mobile_paper_safety.py"
       - "scripts/verify_mobile_backend.sh"
       - "tests/mobile_pwa/**"
+      - "backend/qiyun/paper_engine.py"
+      - "scripts/phase1_paper_server.py"
       - ".github/workflows/mobile-pwa-cache-tests.yml"
   push:
     branches: [main]
@@ -21,6 +23,8 @@ on:
       - "scripts/check_mobile_paper_safety.py"
       - "scripts/verify_mobile_backend.sh"
       - "tests/mobile_pwa/**"
+      - "backend/qiyun/paper_engine.py"
+      - "scripts/phase1_paper_server.py"
       - ".github/workflows/mobile-pwa-cache-tests.yml"
   workflow_dispatch:
   workflow_call:
@@ -60,3 +64,4 @@ jobs:
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-tests/node_modules/playwright"
           node --test tests/mobile_pwa/mobile-ui.test.cjs
           node --test tests/mobile_pwa/service-worker.test.cjs
+          node --test tests/mobile_pwa/paper-engine-ui.test.cjs

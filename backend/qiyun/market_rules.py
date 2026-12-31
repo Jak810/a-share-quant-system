@@ -99,7 +99,7 @@ def resolve_instrument_rule(
         limit = None
     elif explicit_limit_pct is None:
         if is_etf:
-            limit = 0.10
+            raise ValueError("ETF涨跌幅必须显式提供，不得猜测")
         elif is_st:
             limit = _st_limit(board, as_of)
         elif board in {"STAR", "CHINEXT"}:

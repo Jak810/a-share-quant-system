@@ -190,9 +190,15 @@ class AutonomousResearchAndLocalizationTests(unittest.TestCase):
                 code="510300.SH", board="MAIN", is_etf=True, is_st=False,
                 as_of=date(2026, 1, 5), source="fixture",
             )
+        with self.assertRaisesRegex(ValueError, "ETF涨跌幅"):
+            resolve_instrument_rule(
+                code="510300.SH", board="MAIN", is_etf=True, is_st=False,
+                as_of=date(2026, 1, 5), source="fixture", explicit_t_plus=0,
+            )
         etf = resolve_instrument_rule(
             code="510300.SH", board="MAIN", is_etf=True, is_st=False,
             as_of=date(2026, 1, 5), source="fixture", explicit_t_plus=0,
+            explicit_limit_pct=0.10,
         )
         self.assertEqual(etf.t_plus, 0)
         bse = resolve_instrument_rule(

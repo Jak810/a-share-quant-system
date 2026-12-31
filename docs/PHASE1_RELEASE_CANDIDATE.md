@@ -13,7 +13,7 @@
 - 北交所《交易规则》，北证公告〔2026〕17号：http://www.bse.cn/jygl_list/200028217.html
 - 2027 年休市：2027-01-01 至 2027-01-03，以及 2027-02-05 至 2027-02-14。实现见 `is_exchange_open`。后续交易所修订若变更日期，需要更新该列表。
 
-已核对：开盘集合竞价 09:15-09:25，09:20-09:25 不可撤单；深市证券及 2026-07-06 起沪市基金 14:57-15:00 收盘集合竞价且不可撤单；主板 ST 在该日前 5%、当日起 10%；科创板/创业板 20%，北交所 30%；沪深盘后固定价格 15:05-15:30。北交所盘后时段标记为 `post_close_unverified`。ETF 默认涨跌幅 10%，手数 100；20% 涨跌幅必须由调用方显式给出。跨境、债券、黄金、货币 ETF 的 T+0 由 `etf_settlement_t_plus` 按品种给出，不从代码猜测。新股无涨跌幅期间必须显式传入 `no_price_limit=True`。
+已核对：开盘集合竞价 09:15-09:25，09:20-09:25 不可撤单；深市证券及 2026-07-06 起沪市基金 14:57-15:00 收盘集合竞价且不可撤单；主板 ST 在该日前 5%、当日起 10%；科创板/创业板 20%，北交所 30%；沪深盘后固定价格 15:05-15:30。北交所盘后时段标记为 `post_close_unverified`。ETF 涨跌幅和 T+0/T+1 必须由调用方显式给出，缺失即拒绝，不得猜测。手数 100。跨境、债券、黄金、货币 ETF 的 T+0 由 `etf_settlement_t_plus` 按品种给出，不从代码猜测。新股无涨跌幅期间必须显式传入 `no_price_limit=True`。
 
 ## 基线对照
 
@@ -157,6 +157,48 @@ node scripts/record_phase1_demo.mjs
 4. 延迟：交易所时间戳与接收时间戳之差，以及信号到 PAPER 记录的延迟。
 
 任一项失败都不得写成可实盘。
+
+## 最终 Phase 1 批次
+
+本批次在 `0112da9` 之后继续同一分支。PAPER-only，`live_permission=false`，手机审批保持 403 `mobile_approvals_disabled`。未合并，未部署。
+
+| 需求 | 状态 | 证据 |
+|---|---|---|
+| Service Worker 在 `online` 与 `visibilitychange` 后由页面自动检查更新 | TESTED | `mobile/index.html` 的 `checkForUpdates()`；`tests/mobile_pwa/service-worker.test.cjs` 不再由测试调用 `registration.update()` |
+| 中国节点连续 PAPER 引擎：行情、信号、风险、仓位、分配、订单、部分成交、撤单、账本 | TESTED | `backend/qiyun/paper_engine.py`，`backend/tests/test_paper_engine.py` |
+| 卖出意图在阻断、拒单、撤单后保留并重试 | TESTED | 复用 `exit_intent.py`；引擎快照含 ACTIVE/COMPLETED 意图 |
+| 行情断开重连、重复/迟到成交、重启恢复、对账告警 | TESTED | `test_paper_engine.py` |
+| 手机四模块：行情、账户风险、策略、交易 | TESTED | `mobile/index.html`，`scripts/phase1_paper_server.py`，`tests/mobile_pwa/paper-engine-ui.test.cjs` |
+| 看板数值来自后台轮询，含离线与恢复 | TESTED | 同上 |
+| 北交所盘后未核验规则保持 BLOCKED | TESTED | `post_close_unverified`，`test_phase1_market_rules.py` |
+| 缺失 ETF 涨跌幅或结算周期时失败关闭 | TESTED | `market_rules.py`，`full_market_screen.py` |
+| 动态演示录像 | TESTED | 本地 `/opt/cursor/artifacts/phase1_paper_engine_live_demo.mp4`，时长 58 秒，Chromium iPhone 视口，不是真实 iPhone。CI 工作流 `.github/workflows/phase1-demo-video.yml` 在最终提交上重新录制并上传 artifact |
+| 真实 iPhone | NOT IMPLEMENTED | 未在真机验证 |
+| 合并或部署 | BLOCKED | 部署作业保持手动且跳过 |
+
+本地引擎演示：
+
+```bash
+QIYUN_DEMO_PORT=8788 python3 scripts/phase1_paper_server.py
+# 浏览器打开 http://127.0.0.1:8788/ ，地址填同一地址，密码 local-demo-password
+```
+
+本地录像哈希：
+
+- MP4 SHA-256：`1bc7cf049dc1cddacf067a457ec7634333ad1f683663dd036564b935544efc71`
+- WebM SHA-256：`df0c30d75a3e5ce9d80d3bbb647c0d00972c51aafa26c1a3d8c17d8ff116c80e`
+- 视口 393×852，Chromium，不是真实 iPhone Safari
+- 画面含 SIMULATED/PAPER 标签、K 线自动更新、净值曲线、八个策略族、部分成交、撤单、退出意图、通知、离线与恢复
+
+本轮本地测试：
+
+- 后端 1316 tests OK，`release/logs/backend-unittest.txt`
+- Worker 5/5，`release/logs/worker-tests.txt`
+- 手机 UI 6/6，`release/logs/mobile-ui.txt`
+- Service Worker 11/11，0 skipped，`release/logs/service-worker.txt`
+- PAPER 引擎 UI 1/1，`release/logs/paper-engine-ui.txt`
+
+GitHub Actions 运行链接以最终提交为准，写在交付说明中。
 
 ## 提交
 

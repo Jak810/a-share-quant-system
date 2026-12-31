@@ -1,19 +1,20 @@
 # Browser: chromium 159.0.8154.112 (not iPhone Safari)
-✔ first install: precaches only the public shell and shows the build without login (371.816026ms)
-✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2756.932561ms)
-✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (325.666508ms)
-✔ update detection: an open page prompts for content and worker updates without losing its state (1348.184799ms)
-✔ offline: serves the last online shell and assets, then recovers online (284.181425ms)
-✔ connection failure: cached shell and assets stay marked offline after navigation (279.892831ms)
-✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4164.691397ms)
-✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1837.53094ms)
-✔ privacy: API, authenticated, and unknown requests are never cached (167.253309ms)
-✔ offline without a saved shell: returns 503 instead of private or unrelated content (151.723461ms)
-ℹ tests 10
+✔ first install: precaches only the public shell and shows the build without login (342.965462ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (2763.371467ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (329.270427ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (1336.90983ms)
+✔ automatic update: online and visibilitychange are handled by the page, not the test (1277.310299ms)
+✔ offline: serves the last online shell and assets, then recovers online (356.961029ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (297.596394ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (4169.397781ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (1849.213521ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (163.782208ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (151.405847ms)
+ℹ tests 11
 ℹ suites 0
-ℹ pass 10
+ℹ pass 11
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 11996.576261
+ℹ duration_ms 13352.652689
