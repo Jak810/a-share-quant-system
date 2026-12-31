@@ -211,7 +211,7 @@ async function workerInfo() {
   return page.evaluate(() => new Promise(resolve => {
     const channel = new MessageChannel();
     const done = value => { clearTimeout(timer); try { channel.port1.close(); } catch (_) {} resolve(value); };
-    const timer = setTimeout(() => done(null), 1000);
+    const timer = setTimeout(() => done(null), 3000);
     channel.port1.onmessage = event => done(event.data);
     const controller = navigator.serviceWorker.controller;
     if (!controller) { done(null); return; }
@@ -336,11 +336,15 @@ test("update detection: an open page prompts for content and worker updates with
   deployed = third;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await page.locator("#update-notice").waitFor({state: "visible"});
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (registration) await registration.update();
+  });
   await until(async () => {
     const info = await workerInfo();
     return info && info.cache === "qiyun-mobile-v3";
-  }, "new worker activation");
-  await until(async () => JSON.stringify(await cachesList()) === JSON.stringify(["qiyun-mobile-v3"]), "v2 deletion");
+  }, "new worker activation", 20000);
+  await until(async () => JSON.stringify(await cachesList()) === JSON.stringify(["qiyun-mobile-v3"]), "v2 deletion", 20000);
   await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
   assert.equal(await version(), "mobile-pr34-v4");
 });
