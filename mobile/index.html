@@ -428,7 +428,7 @@
     }).catch(()=>offline.textContent="不可用");
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForUpdates();});
     window.addEventListener("pageshow",event=>{if(event.persisted)checkForUpdates();});
-    window.addEventListener("online",()=>checkForUpdates());
+    window.addEventListener("online",()=>{checkForUpdates();setTimeout(checkForUpdates,500);});
     setInterval(()=>{if(document.visibilityState==="visible")checkForUpdates();},60000);
   }else if(!("serviceWorker" in navigator)){offline.textContent="浏览器不支持";}
   // QIYUN-PWA-UPDATES:END
