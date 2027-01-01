@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Qiyun PAPER ledger sync after the China market session
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:10:00 UTC
+Persistent=true
+RandomizedDelaySec=30
+Unit=qiyun-paper-sync.service
+
+[Install]
+WantedBy=timers.target
