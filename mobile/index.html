@@ -1370,6 +1370,45 @@
       }
       clearDataError();
       lastDashboard = data;
+      if (data.connected === false) {
+        const fresh = document.getElementById("freshness");
+        if (fresh) fresh.textContent = "数据新鲜度：暂无账户快照";
+        const dot = document.getElementById("fresh-dot");
+        if (dot) dot.className = "dot stale";
+        const clock = document.getElementById("engine-clock");
+        if (clock) clock.textContent = "等待导入经过校验的 PAPER 账户数据";
+        const live = document.getElementById("safety-live");
+        if (live) live.textContent = "LIVE PERMISSION FALSE";
+        const quoteSymbol = document.getElementById("quote-symbol");
+        const quoteLast = document.getElementById("quote-last");
+        const quoteChange = document.getElementById("quote-change");
+        const quoteClock = document.getElementById("quote-clock");
+        if (quoteSymbol) quoteSymbol.textContent = "暂无行情数据";
+        if (quoteLast) quoteLast.textContent = "—";
+        if (quoteChange) quoteChange.textContent = "—";
+        if (quoteClock) quoteClock.textContent = "—";
+        const quoteGrid = document.getElementById("quote-grid");
+        if (quoteGrid) quoteGrid.replaceChildren();
+        drawCandles([]);
+        drawSeries("equity-curve", [], "equity", "#75d6ad");
+        drawSeries("drawdown-curve", [], "drawdown", "#e0b15a");
+        const valuesNode = document.getElementById("account-values");
+        if (valuesNode) valuesNode.textContent = "尚未导入模拟账户快照";
+        for (const id of ["tile-account","tile-equity","tile-positions","tile-cash"]) {
+          const node = document.getElementById(id);
+          if (node) node.textContent = "—";
+        }
+        const riskRoot = document.getElementById("account-risk");
+        if (riskRoot) riskRoot.replaceChildren(createItem("尚未导入账户快照", "账户"), createItem("风险指标暂不可计算", "风险"));
+        const summary = document.getElementById("account-summary");
+        if (summary) summary.replaceChildren(createItem("尚无账户数据", "未连接"));
+        const gauges = document.getElementById("risk-gauges");
+        if (gauges) gauges.replaceChildren(createItem("导入账户数据后显示风险预算", "暂无数据"));
+        renderPositions([]);
+        renderList("exits", [], "当前没有退出意图", () => ["", ""]);
+        setLoadState("等待安全导入 PAPER 数据");
+        return;
+      }
       const stale = document.getElementById("stale-banner");
       if (stale) stale.hidden = data.freshness !== "stale";
       const reconnect = document.getElementById("reconnect-banner");
@@ -1392,8 +1431,8 @@
       const riskRoot = document.getElementById("account-risk");
       riskRoot.replaceChildren(
         createItem("现金 " + money(data.cash) + " 净值 " + money(data.equity), "账户"),
-        createItem("暴露 " + pctPoints(data.exposure) + " 回撤 " + pctPoints(data.drawdown), "风险"),
-        createItem("集中度 " + pctPoints(data.concentration), "风险")
+        createItem("暴露 " + (data.exposure == null ? "未提供" : pctPoints(data.exposure)) + " 回撤 " + (data.drawdown == null ? "未提供" : pctPoints(data.drawdown)), "风险"),
+        createItem("集中度 " + (data.concentration == null ? "未提供" : pctPoints(data.concentration)), "风险")
       );
       renderList("exits", data.exits || [], "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), statusLabel(row.status || "")]);
       const valuesNode = document.getElementById("account-values");
@@ -1448,7 +1487,8 @@
     if (gauges) {
       const limits = terminal.limit_utilisation || [];
       if (limits.length) gauges.replaceChildren(...limits.map((row) => gaugeItem(row.name, row.usage, row.limit)));
-      else gauges.replaceChildren(createItem("风险预算用量 " + pctPoints(data.risk_budget_usage), "上限 100%"));
+      else if (typeof data.risk_budget_usage === "number" && Number.isFinite(data.risk_budget_usage)) gauges.replaceChildren(createItem("风险预算用量 " + pctPoints(data.risk_budget_usage), "上限 100%"));
+      else gauges.replaceChildren(createItem("风险预算数据尚未提供", "暂无数据"));
     }
     const allocation = document.getElementById("allocation");
     if (allocation) {
