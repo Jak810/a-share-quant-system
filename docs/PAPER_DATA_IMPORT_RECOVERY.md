@@ -50,3 +50,10 @@ PYTHONPATH=backend python scripts/export_paper_package.py \
 ## 数据来源标识的边界
 
 当前 PaperEngine 使用生成式合成行情驱动 PAPER 测试。它会对实际参与日终快照的本地 bar 记录计算 SHA-256，并对当前阶段的规则交易日历计算摘要；来源明确标记为 `SIMULATED_SYNTHETIC_BARS` 和 `PHASE1_RULE_CALENDAR_NOT_EXCHANGE_CERTIFIED`。这些摘要证明导出内容的内部一致性，不代表授权行情、交易所官方交易日历或真实市场数据认证。接入经授权的国内行情与正式交易日历后，必须替换来源标识和证据采集器，再允许将数据标为正式市场数据。
+
+
+## 增量同步接口约束
+
+持续运行的 PAPER 节点应使用 `POST /api/sync`，而不是反复调用一次性 `/api/import`。每次导出最近最多 90 条日终快照，包内可包含云端已有的重叠日期；Worker 会逐条比对已有快照摘要，只追加严格更新的交易日。重复批次不会重复写入。账户创建元数据变化、历史快照内容变化、乱序或缺失历史日期均拒绝同步。
+
+同步调用必须在受控的中国 PAPER 节点上完成：先以手机后台密码获取短期 Bearer 会话，再通过 TLS 调用 Worker，并从节点侧密钥管理设施读取独立的 PAPER_DATA_KEY。不得从浏览器 PWA 调用该接口，也不得把数据密钥写入页面、Git 或日志。当前仍需为中国节点配置持久化运行目录、进程守护、密钥管理和网络可达性；Cloudflare Worker 不负责运行 PaperEngine。
