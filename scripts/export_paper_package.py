@@ -32,7 +32,7 @@ def main() -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
     temporary.write_text(
-        json.dumps(package, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\\n",
+        json.dumps(package, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n",
         encoding="utf-8",
     )
     temporary.replace(output)
