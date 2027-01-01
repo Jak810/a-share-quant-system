@@ -168,5 +168,52 @@ class SQLitePaperAccountTests(unittest.TestCase):
         self.assertAlmostEqual(snapshot.total_asset, 100045.0)
 
 
+    def test_export_package_contains_only_persisted_sessions_and_valid_digest(self):
+        import hashlib
+        import json
+
+        self.apply(DAY1, [fill("buy-1", DAY1, Side.BUY, 100, 10.0)],
+                   {"600000.SH": 10.0})
+        package = self.store.export_package("paper-main")
+        self.assertEqual(package["schema_version"], 1)
+        self.assertEqual(package["environment"], "PAPER")
+        self.assertEqual(package["account"]["account_id"], "paper-main")
+        self.assertEqual(len(package["sessions"]), 1)
+        self.assertEqual(package["sessions"][0]["positions"],
+                         [{"code": "600000.SH", "quantity": 100}])
+        unsigned = {key: package[key] for key in
+                    ("schema_version", "environment", "account", "sessions")}
+        encoded = json.dumps(
+            unsigned, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+        self.assertEqual(package["payload_sha256"], hashlib.sha256(encoded).hexdigest())
+        self.assertRegex(package["batch_id"], r"^[A-Za-z0-9_-]{8,80}$")
+        self.assertEqual(self.store.export_package("paper-main")["batch_id"],
+                         package["batch_id"])
+
+    def test_export_refuses_account_without_a_persisted_snapshot(self):
+        with self.assertRaisesRegex(ValueError, "尚无已持久化"):
+            self.store.export_package("paper-main")
+
+    def test_export_limits_sessions_to_worker_import_window(self):
+        for offset in range(95):
+            day = date(2026, 1, 5) + timedelta(days=offset)
+            if offset == 0:
+                self.apply(day, marks={})
+            else:
+                # The store accepts monotonically increasing dates; weekends are
+                # irrelevant to this storage-level boundary test.
+                self.store.apply_session(
+                    "paper-main", day, (), {}, data_source="test-bars",
+                    data_sha256=DATA_SHA, calendar_source="test-calendar",
+                    calendar_sha256=CAL_SHA,
+                )
+        package = self.store.export_package("paper-main")
+        self.assertEqual(len(package["sessions"]), 90)
+        self.assertEqual(package["sessions"][0]["session_date"],
+                         (date(2026, 1, 5) + timedelta(days=5)).isoformat())
+
+
 if __name__ == "__main__":
     unittest.main()
