@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -35,6 +36,7 @@ def main() -> int:
         json.dumps(package, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n",
         encoding="utf-8",
     )
+    os.chmod(temporary, 0o600)
     temporary.replace(output)
     print(json.dumps({
         "ok": True,
