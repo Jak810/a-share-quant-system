@@ -3,6 +3,7 @@ const INSTRUMENTS = [
   { symbol: "000001", exchange: "SZSE", asset_type: "stock", sina: "sz000001", tencent: "sz000001", eastmoney: "0.000001" },
   { symbol: "510300", exchange: "SSE", asset_type: "etf", sina: "sh510300", tencent: "sh510300", eastmoney: "1.510300" },
   { symbol: "159919", exchange: "SZSE", asset_type: "etf", sina: "sz159919", tencent: "sz159919", eastmoney: "0.159919" }
+  ,{ symbol: "920002", exchange: "BSE", asset_type: "stock", sina: "bj920002", tencent: "bj920002", eastmoney: "0.920002" }
 ];
 
 const SINA_CODES = INSTRUMENTS.map(item => item.sina).join(",");
