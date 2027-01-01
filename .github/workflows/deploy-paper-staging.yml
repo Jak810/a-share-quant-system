@@ -1,0 +1,152 @@
+name: Provision and deploy isolated PAPER staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: Type yes to create/update the isolated staging Worker, D1 and Pages site
+        required: true
+        type: string
+        default: 'no'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qiyun-paper-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    if: ${{ inputs.confirm_staging == 'yes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: cloudflare/worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      MOBILE_PASSWORD: ${{ secrets.QIYUN_STAGING_MOBILE_PASSWORD }}
+      PAPER_DATA_KEY: ${{ secrets.QIYUN_STAGING_PAPER_DATA_KEY }}
+      D1_NAME: qiyun-paper-staging
+      WORKER_NAME: qiyun-mobile-api-staging
+      PAGES_PROJECT: qiyun-mobile-staging
+      APP_ORIGIN: https://staging.qiyun-mobile-staging.pages.dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate isolated staging credentials
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$MOBILE_PASSWORD"
+          test "${#MOBILE_PASSWORD}" -ge 24
+          test -n "$PAPER_DATA_KEY"
+          test "${#PAPER_DATA_KEY}" -ge 32
+          test "$D1_NAME" = "qiyun-paper-staging"
+          test "$WORKER_NAME" = "qiyun-mobile-api-staging"
+          test "$PAGES_PROJECT" = "qiyun-mobile-staging"
+          test "$APP_ORIGIN" = "https://staging.qiyun-mobile-staging.pages.dev"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Provision separate staging D1 database and Pages project
+        id: provision
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4"
+          AUTH=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+
+          D1_JSON="$(curl --fail-with-body -sS "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=$D1_NAME" "${AUTH[@]}")"
+          D1_ID="$(printf '%s' "$D1_JSON" | jq -r --arg n "$D1_NAME" '.result[]? | select(.name == $n) | .uuid' | head -n1)"
+          if [ -z "$D1_ID" ]; then
+            CREATED="$(curl --fail-with-body -sS -X POST "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" "${AUTH[@]}" --data "$(jq -nc --arg n "$D1_NAME" '{name:$n}')")"
+            D1_ID="$(printf '%s' "$CREATED" | jq -r '.result.uuid // empty')"
+          fi
+          test -n "$D1_ID" || { echo "Could not provision isolated staging D1"; exit 1; }
+
+          PAGES_JSON="$(curl --fail-with-body -sS "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PAGES_PROJECT" "${AUTH[@]}")" || PAGES_JSON='{"success":false}'
+          if [ "$(printf '%s' "$PAGES_JSON" | jq -r '.success // false')" != "true" ]; then
+            curl --fail-with-body -sS -X POST "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects" "${AUTH[@]}" --data "$(jq -nc --arg n "$PAGES_PROJECT" '{name:$n,production_branch:"main"}')" >/dev/null
+          fi
+
+          echo "d1_id=$D1_ID" >> "$GITHUB_OUTPUT"
+          echo "Staging resources verified: D1=$D1_NAME; Pages=$PAGES_PROJECT"
+
+      - name: Generate staging-only Wrangler configuration
+        env:
+          STAGING_D1_ID: ${{ steps.provision.outputs.d1_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          source = Path("wrangler.toml").read_text()
+          source = source.replace('name = "qiyun-mobile-api"', 'name = "qiyun-mobile-api-staging"', 1)
+          source = source.replace('database_name = "qiyun-paper"', 'database_name = "qiyun-paper-staging"', 1)
+          source = source.replace('database_id = "8dc585c9-bba1-423d-b2f6-37242367be31"', f'database_id = "{os.environ["STAGING_D1_ID"]}"', 1)
+          source = source.replace('APP_ORIGIN = "https://jak810.github.io"', 'APP_ORIGIN = "https://staging.qiyun-mobile-staging.pages.dev"', 1)
+          assert 'name = "qiyun-mobile-api-staging"' in source
+          assert 'database_name = "qiyun-paper-staging"' in source
+          assert os.environ["STAGING_D1_ID"] in source
+          assert 'APP_ORIGIN = "https://staging.qiyun-mobile-staging.pages.dev"' in source
+          Path("wrangler.staging.generated.toml").write_text(source)
+          PY
+
+      - name: Apply migrations to staging D1 only
+        run: npx --yes wrangler@4.177.0 d1 migrations apply qiyun-paper-staging --remote --config wrangler.staging.generated.toml
+
+      - name: Set staging-only Worker secrets
+        run: |
+          set -euo pipefail
+          printf '%s' "$MOBILE_PASSWORD" | npx --yes wrangler@4.177.0 secret put MOBILE_PASSWORD --config wrangler.staging.generated.toml
+          printf '%s' "$PAPER_DATA_KEY" | npx --yes wrangler@4.177.0 secret put PAPER_DATA_KEY --config wrangler.staging.generated.toml
+
+      - name: Deploy staging Worker
+        run: npx --yes wrangler@4.177.0 deploy --config wrangler.staging.generated.toml
+
+      - name: Deploy staging mobile PWA
+        working-directory: .
+        run: npx --yes wrangler@4.177.0 pages deploy mobile --project-name qiyun-mobile-staging --branch staging
+
+      - name: Verify staging health, CORS and read-only access controls
+        working-directory: .
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4"
+          SUBDOMAIN_JSON="$(curl --fail-with-body -sS "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
+          SUBDOMAIN="$(printf '%s' "$SUBDOMAIN_JSON" | jq -r '.result.subdomain // empty')"
+          test -n "$SUBDOMAIN" || { echo "Could not resolve workers.dev subdomain"; exit 1; }
+          WORKER_URL="https://qiyun-mobile-api-staging.$SUBDOMAIN.workers.dev"
+          HEALTH="$(curl --fail-with-body -sS "$WORKER_URL/health")"
+          HEALTH="$HEALTH" python - <<'PY'
+          import json, os
+          d = json.loads(os.environ["HEALTH"])
+          assert d.get("ok") is True, d
+          assert d.get("mode") == "paper-read-only", d
+          assert d.get("live_permission") is False, d
+          assert d.get("approvals_enabled") is False, d
+          print("Staging health is PAPER-only and live permissions are disabled.")
+          PY
+          for path in /api/positions /api/orders /api/alerts /api/reports; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Origin: $APP_ORIGIN" -H 'X-Qiyun-Request: 1' "$WORKER_URL$path")"
+            test "$code" = "401" || { echo "Expected unauthenticated 401 for $path, got $code"; exit 1; }
+            foreign="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://foreign.invalid' -H 'X-Qiyun-Request: 1' "$WORKER_URL$path")"
+            test "$foreign" = "403" || { echo "Expected foreign-origin 403 for $path, got $foreign"; exit 1; }
+          done
+          {
+            echo "## Isolated PAPER staging deployment"
+            echo "- Mobile preview: $APP_ORIGIN"
+            echo "- Worker API: $WORKER_URL"
+            echo "- D1 database: $D1_NAME (separate from production)"
+            echo "- Safety: PAPER read-only; live permission disabled; approvals disabled"
+            echo "- Next: open the mobile preview on iPhone Safari and enter the Worker URL above."
+          } >> "$GITHUB_STEP_SUMMARY"
