@@ -147,7 +147,7 @@ async function importPaperPackage(pkg, env, mode) {
   ];
   for (const row of pkg.sessions) {
     const sessionDigest = await sha256(stableJson(row));
-    statements.push(env.DB.prepare("INSERT INTO paper_sessions(account_id,session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256,payload_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(pkg.account.account_id,row.session_date,row.cash,row.market_value,row.total_asset,row.realized_pnl,row.unrealized_pnl,JSON.stringify(row.positions),row.data_sha256,row.calendar_sha256,sessionDigest));
+    statements.push(env.DB.prepare("INSERT INTO paper_sessions(account_id,session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256,payload_sha256,data_source,calendar_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(pkg.account.account_id,row.session_date,row.cash,row.market_value,row.total_asset,row.realized_pnl,row.unrealized_pnl,JSON.stringify(row.positions),row.data_sha256,row.calendar_sha256,sessionDigest,row.data_source,row.calendar_source));
   }
   await env.DB.batch(statements);
   return {ok:true,idempotent:false,account_id:pkg.account.account_id,sessions:pkg.sessions.length,payload_sha256:digest};
