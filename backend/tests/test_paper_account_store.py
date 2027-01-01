@@ -198,6 +198,15 @@ class SQLitePaperAccountTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "尚无已持久化"):
             self.store.export_package("paper-main")
 
+    def test_export_refuses_legacy_placeholder_provenance(self):
+        self.store.apply_session(
+            "paper-main", DAY1, (), {},
+            data_source="SIMULATED/PAPER", data_sha256="a" * 64,
+            calendar_source="phase1-calendar", calendar_sha256="b" * 64,
+        )
+        with self.assertRaisesRegex(RuntimeError, "旧版PAPER快照缺少可验证"):
+            self.store.export_package("paper-main")
+
     def test_export_limits_sessions_to_worker_import_window(self):
         for offset in range(95):
             day = date(2026, 1, 5) + timedelta(days=offset)
