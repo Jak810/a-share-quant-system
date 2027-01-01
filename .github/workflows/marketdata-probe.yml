@@ -58,8 +58,6 @@ jobs:
           printf '%s' "$PROBE_TOKEN" | npx --yes wrangler@4.177.0 secret put PROBE_TOKEN --name "$WORKER_NAME"
 
           PROBE_URL="https://$WORKER_NAME.$CLOUDFLARE_ACCOUNT_ID.workers.dev/probe"
-          # Cloudflare workers.dev hostnames are account-routed; resolve the deployed URL from Wrangler output below if custom routing is used.
-          PROBE_URL="https://$WORKER_NAME.workers.dev/probe"
           curl --fail-with-body --silent --show-error --max-time 45 \
             -H "Authorization: Bearer $PROBE_TOKEN" \
             "$PROBE_URL" -o artifacts/marketdata-probe.json
