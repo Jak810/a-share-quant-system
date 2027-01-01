@@ -105,6 +105,9 @@ async function syncPaperPackage(pkg, env, mode) {
   const latest = await env.DB.prepare(
     "SELECT MAX(session_date) AS latest_date FROM paper_sessions WHERE account_id=?"
   ).bind(pkg.account.account_id).first();
+  if (latest?.latest_date && !pkg.sessions.some(row => row.session_date === latest.latest_date)) {
+    throw new Error("sync_anchor_missing");
+  }
   const statements = [
     env.DB.prepare("INSERT INTO paper_import_batches(batch_id,account_id,payload_sha256,imported_at) VALUES(?,?,?,?)")
       .bind(pkg.batch_id,pkg.account.account_id,digest,Math.floor(Date.now()/1000))
@@ -188,7 +191,7 @@ async function handle(request, env) {
     catch (error) {
       const code = error instanceof Error ? error.message : "sync_failed";
       const status = code === "data_key_rejected" ? 403 :
-        ["account_already_exists","batch_id_conflict","account_metadata_conflict","paper_session_conflict","out_of_order_session"].includes(code) ? 409 :
+        ["account_already_exists","batch_id_conflict","account_metadata_conflict","paper_session_conflict","out_of_order_session","sync_anchor_missing"].includes(code) ? 409 :
         code === "paper_data_key_not_configured" ? 503 : 400;
       return json({error:code},status,cors(request,env));
     }
