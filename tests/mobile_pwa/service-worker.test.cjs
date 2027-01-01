@@ -533,6 +533,7 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       assert.equal(await version(), "mobile-pr34-v3");
       await expectCached(deployed);
       const middlePage = page;
+      middlePage.on("pageerror", error => { pageErrors.push(error.message); });
 
       deployed = rollback;
       context = releaseContext; page = releasePage;
