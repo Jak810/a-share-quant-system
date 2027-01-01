@@ -153,7 +153,7 @@ jobs:
           assert d.get("approvals_enabled") is False, d
           print("Staging health is PAPER-only and live permissions are disabled.")
           PY
-          for path in /api/dashboard /api/exits /api/positions /api/orders /api/alerts /api/reports; do
+          for path in /api/dashboard /api/exits /api/sync /api/positions /api/orders /api/alerts /api/reports; do
             code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Origin: $APP_ORIGIN" -H 'X-Qiyun-Request: 1' "$WORKER_URL$path")"
             test "$code" = "401" || { echo "Expected unauthenticated 401 for $path, got $code"; exit 1; }
             foreign="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://foreign.invalid' -H 'X-Qiyun-Request: 1' "$WORKER_URL$path")"
