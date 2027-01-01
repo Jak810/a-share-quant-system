@@ -18,6 +18,7 @@ async function probe(name, url, headers, parser) {
       method: "GET",
       headers,
       redirect: "follow",
+      signal: AbortSignal.timeout(10000),
       cf: { cacheTtl: 0, cacheEverything: false }
     });
     const bytes = await response.arrayBuffer();
