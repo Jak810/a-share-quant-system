@@ -1,13 +1,12 @@
 const INSTRUMENTS = [
-  { symbol: "600000", exchange: "SSE", sina: "sh600000", tencent: "sh600000", eastmoney: "1.600000" },
-  { symbol: "000001", exchange: "SZSE", sina: "sz000001", tencent: "sz000001", eastmoney: "0.000001" },
-  { symbol: "510300", exchange: "SSE", sina: "sh510300", tencent: "sh510300", eastmoney: "1.510300" },
-  { symbol: "159919", exchange: "SZSE", sina: "sz159919", tencent: "sz159919", eastmoney: "0.159919" }
+  { symbol: "600000", exchange: "SSE", asset_type: "stock", sina: "sh600000", tencent: "sh600000", eastmoney: "1.600000" },
+  { symbol: "000001", exchange: "SZSE", asset_type: "stock", sina: "sz000001", tencent: "sz000001", eastmoney: "0.000001" },
+  { symbol: "510300", exchange: "SSE", asset_type: "etf", sina: "sh510300", tencent: "sh510300", eastmoney: "1.510300" },
+  { symbol: "159919", exchange: "SZSE", asset_type: "etf", sina: "sz159919", tencent: "sz159919", eastmoney: "0.159919" }
 ];
 
 const SINA_CODES = INSTRUMENTS.map(item => item.sina).join(",");
 const TENCENT_CODES = INSTRUMENTS.map(item => item.tencent).join(",");
-const EASTMONEY_CODES = INSTRUMENTS.map(item => item.eastmoney).join(",");
 const SINA_URL = `https://hq.sinajs.cn/list=${SINA_CODES}`;
 const TENCENT_URL = `https://qt.gtimg.cn/q=${TENCENT_CODES}`;
 
@@ -129,8 +128,8 @@ function parseEastmoney(body, instrument) {
     symbol: instrument.symbol,
     exchange: instrument.exchange,
     name: data.f58,
-    last: Number(data.f43) / 100,
-    previous_close: Number(data.f60) / 100
+    last: Number(data.f43) / (instrument.asset_type === "etf" ? 1000 : 100),
+    previous_close: Number(data.f60) / (instrument.asset_type === "etf" ? 1000 : 100)
   }];
 }
 
