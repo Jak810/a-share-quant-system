@@ -169,7 +169,12 @@ async function runProbe() {
   await new Promise(resolve => setTimeout(resolve, 1500));
   results.push(await probe("tencent", TENCENT_URL, common, parseTencent));
   await new Promise(resolve => setTimeout(resolve, 1500));
-  for (let index = 0; index < INSTRUMENTS.length; index++) {\n    const instrument = INSTRUMENTS[index];\n    const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${instrument.eastmoney}&fields=f43,f57,f58,f60`;\n    results.push(await probe(`eastmoney_${instrument.symbol}`, url, common, body => parseEastmoney(body, instrument)));\n    if (index < INSTRUMENTS.length - 1) await new Promise(resolve => setTimeout(resolve, 1500));\n  }
+  for (let index = 0; index < INSTRUMENTS.length; index++) {
+    const instrument = INSTRUMENTS[index];
+    const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${instrument.eastmoney}&fields=f43,f57,f58,f60`;
+    results.push(await probe(`eastmoney_${instrument.symbol}`, url, common, body => parseEastmoney(body, instrument)));
+    if (index < INSTRUMENTS.length - 1) await new Promise(resolve => setTimeout(resolve, 1500));
+  }
 
   const counts = Object.fromEntries(results.map(result => [
     result.source,
