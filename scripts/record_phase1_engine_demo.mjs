@@ -161,11 +161,14 @@ await page.mouse.up();
 await hold("拖动浏览K线历史区间", 3500);
 await scrollStable(page.locator("#kline"));
 box = await page.locator("#kline").boundingBox();
-await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.42);
+await page.locator("#kline").hover({
+  position: {x: Math.floor(box.width * 0.55), y: Math.floor(box.height * 0.42)},
+  timeout: 8000
+});
 await page.waitForFunction(() => {
   const readout = document.getElementById("chart-readout");
   return readout && !readout.hidden && readout.innerText.includes("收");
-});
+}, {timeout: 10000});
 await hold("十字光标浮层与均线 " + await page.locator("#chart-readout").innerText(), 3500);
 await shot("chart_crosshair");
 await page.click('[data-timeframe="1D"]');
