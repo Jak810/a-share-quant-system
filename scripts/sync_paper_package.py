@@ -54,7 +54,7 @@ def main() -> int:
     args = parser.parse_args()
 
     api = os.environ.get("QIYUN_PAPER_API_URL", "").rstrip("/")
-    origin = os.environ.get("QIYUN_PAPER_ORIGIN", "")
+    origin = os.environ.get("QIYUN_PAPER_ORIGIN", "").rstrip("/")
     password = os.environ.get("QIYUN_MOBILE_PASSWORD", "")
     data_key = os.environ.get("QIYUN_PAPER_DATA_KEY", "")
     api_parts = urlsplit(api)
