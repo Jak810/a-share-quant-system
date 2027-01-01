@@ -1,0 +1,26 @@
+[Unit]
+Description=Qiyun isolated synthetic PAPER engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qiyun
+Group=qiyun
+WorkingDirectory=/opt/qiyun/a-share-quant-system
+Environment=PYTHONUNBUFFERED=1
+Environment=QIYUN_ENGINE_DIR=/var/lib/qiyun/paper-engine
+Environment=QIYUN_ENGINE_LOG=/var/log/qiyun/paper-engine.jsonl
+Environment=QIYUN_DEMO_PORT=8788
+ExecStart=/usr/bin/python3 /opt/qiyun/a-share-quant-system/scripts/phase1_paper_server.py
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/qiyun/paper-engine /var/log/qiyun
+
+[Install]
+WantedBy=multi-user.target
