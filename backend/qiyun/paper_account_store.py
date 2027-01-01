@@ -398,6 +398,17 @@ class SQLitePaperAccount:
                 raise RuntimeError("PAPER快照包含非有限数值，拒绝导出")
             if abs(total_asset - cash - market_value) > 0.02:
                 raise RuntimeError("PAPER快照资产合计不平，拒绝导出")
+            data_source = row["data_source"]
+            calendar_source = row["calendar_source"]
+            if (not isinstance(data_source, str) or not data_source.strip()
+                    or not isinstance(calendar_source, str) or not calendar_source.strip()
+                    or data_source in {"UNSPECIFIED", "SIMULATED/PAPER"}
+                    or calendar_source in {"UNSPECIFIED", "phase1-calendar"}
+                    or row["data_sha256"] == "a" * 64
+                    or row["calendar_sha256"] == "b" * 64):
+                raise RuntimeError("旧版PAPER快照缺少可验证的数据来源摘要，拒绝导出")
+            self._digest(row["data_sha256"], "行情数据摘要")
+            self._digest(row["calendar_sha256"], "交易日历摘要")
             # All exported monetary fields are CNY fen precision. This also
             # keeps Python's JSON number spelling compatible with Worker JSON.stringify.
             sessions.append({
@@ -410,8 +421,8 @@ class SQLitePaperAccount:
                 "positions": positions,
                 "data_sha256": row["data_sha256"],
                 "calendar_sha256": row["calendar_sha256"],
-                "data_source": row["data_source"],
-                "calendar_source": row["calendar_source"],
+                "data_source": data_source,
+                "calendar_source": calendar_source,
             })
         unsigned = {
             "schema_version": 1,
