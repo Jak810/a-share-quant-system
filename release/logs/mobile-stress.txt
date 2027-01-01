@@ -1,0 +1,745 @@
+stress: QIYUN_STRESS=1 random API delay 0-449ms and CPU throttle rate 4
+command: QIYUN_STRESS=1 PLAYWRIGHT_MODULE=/tmp/pwa-tests/node_modules/playwright node --test tests/mobile_pwa/mobile-ui.test.cjs
+command: QIYUN_STRESS=1 PLAYWRIGHT_MODULE=/tmp/pwa-tests/node_modules/playwright node --test tests/mobile_pwa/service-worker.test.cjs
+UI RUN 1
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (455.236584ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (2285.51781ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1005.464657ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1042.253906ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1223.590063ms)
+✔ unconnected dashboard stays labelled and does not invent account values (327.156954ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6642.013926
+UI RUN 1 PASS
+UI RUN 2
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (471.334308ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1958.798451ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1261.102966ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1089.056023ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1192.306284ms)
+✔ unconnected dashboard stays labelled and does not invent account values (325.429708ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6594.98409
+UI RUN 2 PASS
+UI RUN 3
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (479.903719ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1619.498647ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1431.254121ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1527.643536ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1274.336868ms)
+✔ unconnected dashboard stays labelled and does not invent account values (342.935776ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6986.261178
+UI RUN 3 PASS
+UI RUN 4
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (446.329599ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1451.666468ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1202.502142ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1522.536197ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1124.451606ms)
+✔ unconnected dashboard stays labelled and does not invent account values (307.20079ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6348.26457
+UI RUN 4 PASS
+UI RUN 5
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (422.155617ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1549.27568ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1239.247533ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1458.586043ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1489.843514ms)
+✔ unconnected dashboard stays labelled and does not invent account values (315.803087ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6766.686143
+UI RUN 5 PASS
+UI RUN 6
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (496.612943ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1304.271801ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1207.826137ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1393.701897ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1109.417616ms)
+✔ unconnected dashboard stays labelled and does not invent account values (300.845915ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6119.180629
+UI RUN 6 PASS
+UI RUN 7
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (448.447022ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1903.940292ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1192.951799ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1402.516713ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1390.186301ms)
+✔ unconnected dashboard stays labelled and does not invent account values (298.836826ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6928.088165
+UI RUN 7 PASS
+UI RUN 8
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (454.197079ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1636.783944ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1210.051058ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1259.830641ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1041.497916ms)
+✔ unconnected dashboard stays labelled and does not invent account values (302.325628ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6205.444204
+UI RUN 8 PASS
+UI RUN 9
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (422.127074ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1402.386897ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1009.87692ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1343.468672ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1268.811371ms)
+✔ unconnected dashboard stays labelled and does not invent account values (308.736371ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6052.555615
+UI RUN 9 PASS
+UI RUN 10
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (415.986929ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1666.286045ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1207.075469ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1331.298726ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1473.062176ms)
+✔ unconnected dashboard stays labelled and does not invent account values (308.463862ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6688.273189
+UI RUN 10 PASS
+UI RUN 11
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (442.053213ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (2040.655024ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1055.036675ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1310.24991ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1321.51314ms)
+✔ unconnected dashboard stays labelled and does not invent account values (318.190774ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6777.188167
+UI RUN 11 PASS
+UI RUN 12
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (441.313847ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1846.094077ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1037.197867ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1343.34208ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1705.701499ms)
+✔ unconnected dashboard stays labelled and does not invent account values (304.247426ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6970.435245
+UI RUN 12 PASS
+UI RUN 13
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (442.929426ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1800.034171ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1505.831468ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1260.091055ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1490.629383ms)
+✔ unconnected dashboard stays labelled and does not invent account values (311.643561ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7104.61482
+UI RUN 13 PASS
+UI RUN 14
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (429.22609ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1485.150869ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1226.668805ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (893.095996ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1188.642297ms)
+✔ unconnected dashboard stays labelled and does not invent account values (294.267384ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5810.077437
+UI RUN 14 PASS
+UI RUN 15
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (417.225968ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1319.474857ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1393.534256ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1125.369489ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1340.810452ms)
+✔ unconnected dashboard stays labelled and does not invent account values (309.81246ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6195.123465
+UI RUN 15 PASS
+UI RUN 16
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (455.13588ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1503.181131ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1543.45324ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1026.682159ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1524.945921ms)
+✔ unconnected dashboard stays labelled and does not invent account values (312.589116ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6674.384705
+UI RUN 16 PASS
+UI RUN 17
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (419.015429ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1990.818862ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1203.677948ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1232.12172ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1071.352901ms)
+✔ unconnected dashboard stays labelled and does not invent account values (308.089968ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6517.36073
+UI RUN 17 PASS
+UI RUN 18
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (444.829387ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (2000.905445ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1198.522639ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1014.428741ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1225.76694ms)
+✔ unconnected dashboard stays labelled and does not invent account values (319.790524ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6492.809945
+UI RUN 18 PASS
+UI RUN 19
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (441.583519ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1893.081576ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1421.821309ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1177.872732ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1258.56517ms)
+✔ unconnected dashboard stays labelled and does not invent account values (320.520444ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6806.062165
+UI RUN 19 PASS
+UI RUN 20
+✔ F4: mobile approvals form and submission handler are disabled and absent in UI (458.615502ms)
+✔ F2: login succeeds and stays logged in when new control panel endpoints return 404 (old backend) (1601.805229ms)
+✔ F2: partial panel failure isolates only the failing panel while healthy panels still render (1304.743018ms)
+✔ F5: malicious XSS payloads in all panel fields and errors are rendered as plain text with zero execution (1410.67543ms)
+✔ dashboard renders labelled SIMULATED views for market, strategies, signals, risk, cash, fills and research (1306.975687ms)
+✔ unconnected dashboard stays labelled and does not invent account values (337.90153ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6727.065871
+UI RUN 20 PASS
+SW RUN 1
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1472.227442ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4752.871975ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (3161.565324ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (2847.57685ms)
+✔ offline: serves the last online shell and assets, then recovers online (1605.428419ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1194.53625ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5101.398943ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (5525.45751ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (2021.337053ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1057.906066ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29230.00315
+SW RUN 1 PASS
+SW RUN 2
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1349.736682ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4529.797689ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2567.846288ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (4079.689619ms)
+✔ offline: serves the last online shell and assets, then recovers online (1711.596573ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2292.349303ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5249.37611ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6358.511564ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (2333.57719ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (739.266317ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31582.859197
+SW RUN 2 PASS
+SW RUN 3
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1163.129908ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (3982.507511ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2817.085448ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3540.931433ms)
+✔ offline: serves the last online shell and assets, then recovers online (2160.384699ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2025.056149ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5483.192747ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6612.22845ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1974.862706ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (668.917762ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31046.677364
+SW RUN 3 PASS
+SW RUN 4
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (933.227074ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4813.433239ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (3427.130073ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (4284.012255ms)
+✔ offline: serves the last online shell and assets, then recovers online (2174.195962ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1704.102858ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5202.222325ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6004.909549ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1342.170594ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (967.449978ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31382.462667
+SW RUN 4 PASS
+SW RUN 5
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1154.716703ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4771.922163ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2667.598133ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (4397.105294ms)
+✔ offline: serves the last online shell and assets, then recovers online (2143.834099ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1305.574901ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5158.035636ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (5704.039412ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1778.223016ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1013.554153ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30411.21735
+SW RUN 5 PASS
+SW RUN 6
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1403.488497ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4291.129015ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (1928.479042ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3424.610773ms)
+✔ offline: serves the last online shell and assets, then recovers online (2077.665881ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2377.449726ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5909.652719ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (4628.205142ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1848.633589ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (811.512906ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29203.913577
+SW RUN 6 PASS
+SW RUN 7
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1218.423431ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4380.617163ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (3290.788603ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3485.84105ms)
+✔ offline: serves the last online shell and assets, then recovers online (2005.609333ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2024.199161ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5388.356211ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (7226.339289ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1799.752197ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1128.516343ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32349.311187
+SW RUN 7 PASS
+SW RUN 8
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1299.989306ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4306.79677ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2411.12728ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3079.538111ms)
+✔ offline: serves the last online shell and assets, then recovers online (2071.570774ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1327.741592ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5090.248616ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (7468.657434ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (2053.246243ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (930.578967ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30406.241635
+SW RUN 8 PASS
+SW RUN 9
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1120.486162ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4728.04166ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (1987.939108ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3841.984093ms)
+✔ offline: serves the last online shell and assets, then recovers online (2271.325444ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1976.957561ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5379.487172ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (5522.092331ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (2213.349535ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (692.703171ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30213.769454
+SW RUN 9 PASS
+SW RUN 10
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1052.718933ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4704.55912ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2678.437224ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3800.984223ms)
+✔ offline: serves the last online shell and assets, then recovers online (2140.811361ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2002.490571ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5846.287424ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6454.49959ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1981.872995ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (809.24458ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32039.532849
+SW RUN 10 PASS
+SW RUN 11
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1380.425833ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4246.752863ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (3789.967303ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (4386.380071ms)
+✔ offline: serves the last online shell and assets, then recovers online (1883.503843ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1637.998992ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5148.580756ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (5856.664876ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1868.032144ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1117.981582ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31638.673366
+SW RUN 11 PASS
+SW RUN 12
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1127.694988ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4275.872913ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2899.022012ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3582.420287ms)
+✔ offline: serves the last online shell and assets, then recovers online (2373.015676ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1713.582193ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5225.805352ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (5316.332151ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1479.728593ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1230.92297ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29569.936502
+SW RUN 12 PASS
+SW RUN 13
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1390.393779ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4467.127481ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2932.16144ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3244.690991ms)
+✔ offline: serves the last online shell and assets, then recovers online (1998.554688ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1800.535997ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5174.83924ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6184.096921ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1193.500118ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (959.221961ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29696.640082
+SW RUN 13 PASS
+SW RUN 14
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1276.717062ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4303.0362ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2691.717882ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3640.532879ms)
+✔ offline: serves the last online shell and assets, then recovers online (1790.426175ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2285.234155ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5357.079603ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6946.869932ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1836.896815ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1323.68759ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31781.738852
+SW RUN 14 PASS
+SW RUN 15
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1298.771332ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4599.892487ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2446.816947ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (4232.806365ms)
+✔ offline: serves the last online shell and assets, then recovers online (1903.214585ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2064.424243ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5291.468091ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6732.321393ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1696.906086ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (948.139033ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 31868.70015
+SW RUN 15 PASS
+SW RUN 16
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (978.73812ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4271.983749ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2761.476493ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (4061.91396ms)
+✔ offline: serves the last online shell and assets, then recovers online (1685.061729ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2017.10501ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5395.918547ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6707.324733ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1179.982607ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1180.586363ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30559.365105
+SW RUN 16 PASS
+SW RUN 17
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1201.948508ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4678.949447ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2388.862735ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3201.642008ms)
+✔ offline: serves the last online shell and assets, then recovers online (1547.87784ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1839.172466ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5778.384089ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6088.348304ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (2100.266106ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (764.099114ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30124.224612
+SW RUN 17 PASS
+SW RUN 18
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (835.667695ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4259.231427ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2424.541171ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3158.751273ms)
+✔ offline: serves the last online shell and assets, then recovers online (1692.088483ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1869.203726ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5748.972578ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (7039.874216ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1144.636ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1249.656144ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29847.799362
+SW RUN 18 PASS
+SW RUN 19
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1353.511971ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4509.24706ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2114.081208ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3523.155379ms)
+✔ offline: serves the last online shell and assets, then recovers online (1750.268041ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (1260.308505ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5077.142821ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (6030.891312ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (2103.120519ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (1031.905025ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 29123.456329
+SW RUN 19 PASS
+SW RUN 20
+# Browser: chromium 159.0.8154.112 (not iPhone Safari)
+✔ first install: precaches only the public shell and shows the build without login (1260.107598ms)
+✔ legacy migration: qiyun-mobile-v1 users receive the release and lose only old Qiyun caches (4076.04851ms)
+✔ deployment: returning users get new HTML and assets despite HTTP max-age=600 (2653.097286ms)
+✔ update detection: an open page prompts for content and worker updates without losing its state (3930.525348ms)
+✔ offline: serves the last online shell and assets, then recovers online (2261.792139ms)
+✔ connection failure: cached shell and assets stay marked offline after navigation (2479.271949ms)
+✔ server errors: 404 is not cached; 503 and timeout fall back to the saved shell (5794.257316ms)
+✔ rollback: restores previous content, retains the new worker, and reaches users with different caches (5124.708667ms)
+✔ privacy: API, authenticated, and unknown requests are never cached (1985.063506ms)
+✔ offline without a saved shell: returns 503 instead of private or unrelated content (867.600941ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30993.680994
+SW RUN 20 PASS
+UI failures: 0 / 20
+SW failures: 0 / 20

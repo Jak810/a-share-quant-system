@@ -6,6 +6,10 @@ on:
     paths:
       - "cloudflare/worker/**"
       - "mobile/index.html"
+      - "mobile/sw.js"
+      - "scripts/check_mobile_paper_safety.py"
+      - "scripts/verify_mobile_backend.sh"
+      - "tests/mobile_pwa/worker.test.cjs"
       - "docs/FREE_MOBILE_BACKEND.md"
       - ".github/workflows/cloudflare-mobile-backend.yml"
   push:
@@ -60,3 +64,8 @@ jobs:
           assert db.execute("SELECT attempts FROM mobile_login_attempts WHERE ip_hash='ip-hash'").fetchone()[0] == 2
           print("D1 migrations and schema smoke tests passed")
           PY
+      - name: Run PAPER-only safety gate and Worker unit tests
+        run: |
+          python3 scripts/check_mobile_paper_safety.py
+          bash -n scripts/verify_mobile_backend.sh
+          node --test tests/mobile_pwa/worker.test.cjs

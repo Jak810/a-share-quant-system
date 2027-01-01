@@ -3,64 +3,345 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#101827">
+  <meta name="theme-color" content="#0a0f17">
   <meta name="description" content="启运 A 股量化系统手机管理面板（免费 PWA）">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>启运量化 · 手机端</title>
   <style>
-    :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--line:#26354b;--muted:#91a0b7;--text:#edf3fb;--blue:#77a9ff;--amber:#f3c879;--green:#75d6ad}
-    *{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#111d30 0,#0b1220 250px);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
-    main{max-width:760px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;padding:22px 2px 16px}.brand{font-size:21px;font-weight:750;letter-spacing:.3px}.sub{color:var(--muted);font-size:12px;margin-top:5px}.pill{font-size:11px;color:var(--amber);border:1px solid #735b30;border-radius:30px;padding:6px 9px;white-space:nowrap}
-    .hero{padding:19px;border:1px solid #31445e;border-radius:20px;background:linear-gradient(135deg,#1b2b43,#152033);box-shadow:0 12px 32px #0003}.hero h1{font-size:18px;margin:0 0 8px}.hero p{color:#b6c4d8;line-height:1.55;margin:0;font-size:13px}.section{margin:23px 0 10px;font-size:14px;color:#c6d2e3;font-weight:650}
-    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:15px;min-height:105px}.k{font-size:12px;color:var(--muted)}.v{font-size:18px;font-weight:700;margin-top:12px}.hint{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.45}
-    .list{background:var(--panel);border:1px solid var(--line);border-radius:15px;overflow:hidden}.item{display:flex;justify-content:space-between;gap:12px;padding:14px 15px;border-bottom:1px solid var(--line);font-size:13px}.item:last-child{border:0}.state{color:var(--amber);white-space:nowrap}
-    .actions{display:flex;gap:9px;margin-top:14px}.btn{border:1px solid #49658b;background:#213957;color:#f4f8ff;border-radius:12px;padding:11px 14px;font-weight:650;font-size:13px}.btn.secondary{background:#172337;border-color:var(--line);color:#c9d5e5}
-    .note{font-size:12px;color:var(--muted);line-height:1.6;margin:18px 2px}.foot{text-align:center;color:#64748b;font-size:11px;margin:25px 0 8px}a{color:var(--blue)}
-    .connect{margin-top:18px;padding:17px;background:var(--panel);border:1px solid var(--line);border-radius:16px}.connect label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px}.connect input{width:100%;padding:12px;border:1px solid #40516b;border-radius:10px;background:#0b1423;color:var(--text);font-size:14px}.connect .btn{margin-top:12px}.connect-status{font-size:12px;color:var(--amber);margin-top:10px;line-height:1.5}.account-values{font-size:13px;line-height:1.8;margin-top:10px;white-space:pre-line}
-    @media(min-width:600px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    :root{color-scheme:dark;--bg:#0a0f17;--panel:#111a24;--panel-2:#16202c;--line:#243140;--muted:#8b97a8;--text:#eef3f8;--blue:#6ea8ff;--amber:#e0b15a;--up:#f04444;--down:#1fbf75;--ok:#3dcc8a;--warn:#e0b15a;--bad:#f04444;--ma5:#6ea8ff;--ma10:#e0b15a}
+    body.green-up{--up:#1fbf75;--down:#f04444}
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","SF Pro Text","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+    body{padding:calc(10px + env(safe-area-inset-top)) 14px calc(92px + env(safe-area-inset-bottom))}
+    .up{color:var(--up)}.down{color:var(--down)}.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+    .flash-up{animation:flashUp .7s ease}.flash-down{animation:flashDown .7s ease}
+    @keyframes flashUp{from{background:color-mix(in srgb,var(--up) 28%,transparent)}to{background:transparent}}
+    @keyframes flashDown{from{background:color-mix(in srgb,var(--down) 28%,transparent)}to{background:transparent}}
+    @keyframes tabIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+    @keyframes sheetIn{from{transform:translateY(16px);opacity:.4}to{transform:none;opacity:1}}
+    @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+    @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+    main{max-width:760px;margin:auto}
+    .statusbar{position:sticky;top:0;z-index:15;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 0 8px;background:#0a0f17f2;backdrop-filter:blur(12px)}
+    .brand-block{flex:1 0 168px;min-width:168px}
+    .brand{font-size:12px;font-weight:760;letter-spacing:.04em;white-space:nowrap}
+    .brand span{color:var(--muted);font-weight:650;letter-spacing:.12em;margin-left:6px}
+    .paper-badge{font-size:10px;font-weight:760;color:#8ee0b4;background:#143024;border:1px solid #245c40;border-radius:999px;padding:4px 9px;letter-spacing:.06em}
+    .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;animation:pulse 1.6s ease-in-out infinite}
+    .dot.stale,.dot.offline{background:var(--bad);animation:none}
+    .icon-btn,.btn,button{min-height:44px;min-width:44px}
+    #logout,#open-settings{white-space:nowrap;padding:6px 8px;min-height:34px;min-width:34px;font-size:12px}
+    .page-kicker{margin:10px 0 2px;font-size:22px;font-weight:760;letter-spacing:.04em}
+    .page-sub,.hint,.note,.readout{color:var(--muted);font-size:12px}
+    .page-sub{margin:0 0 12px}
+    .paper-banner{margin:6px 0;padding:7px 10px;border-radius:12px;background:#2a2112;border:1px solid #735b30;color:#f3d7a1;font-size:11px;font-weight:650}
+    .connect{padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:8px 0}
+    .connect label{display:block;font-size:11px;color:var(--muted);margin:8px 0 4px}
+    .connect input,#market-filter{width:100%;min-height:44px;padding:10px 12px;border:1px solid #314255;border-radius:12px;background:#0d1520;color:var(--text);font-size:15px}
+    .actions,.chart-tools,.filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .btn{border:1px solid #314860;background:#1a2a3c;color:#f4f8ff;border-radius:12px;padding:10px 12px;font-weight:650;font-size:13px}
+    .btn.secondary{background:#141d28;border-color:var(--line);color:#c9d5e5}
+    .btn[aria-pressed="true"],.chart-tools button[aria-pressed="true"],.filters button[aria-pressed="true"]{background:#24384e;color:#fff;border-color:#3d5a78}
+    .connect-status{font-size:12px;color:var(--amber);margin-top:8px}
+    .account-values{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    .module[hidden]{display:none}
+    .module.enter{animation:tabIn .24s ease-out}
+    .section{margin:16px 0 8px;font-size:11px;color:#c6d2e3;font-weight:740;letter-spacing:.12em;text-transform:uppercase}
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+    .hero-card{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin-bottom:12px}
+    .hero-card .k,.quote-k{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+    .hero .nav,.last{font-size:32px;font-weight:760;letter-spacing:-.6px;line-height:1.1}
+    .hero-side{text-align:right;color:var(--blue);font-size:11px;font-weight:700;letter-spacing:.08em}
+    .hero-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+    .hero-row .v{font-size:14px;font-weight:700}
+    .quote-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px;grid-column:1/-1}
+    .quote-grid div{background:var(--panel-2);border-radius:10px;padding:6px 8px}
+    .quote-grid .k{display:block;font-size:11px;color:var(--muted)}
+    .list{display:grid;gap:8px}
+    .item{display:flex;justify-content:space-between;gap:10px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;font-size:13px;min-height:44px;align-items:center}
+    .item[hidden]{display:none}
+    .state{color:var(--amber);white-space:nowrap;font-size:11px;font-weight:700}
+    .watch{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%}
+    .watch b{font-size:15px}.watch .px{font-size:20px;font-weight:750;text-align:right}
+    .chart-card{margin:12px 0;padding:12px}
+    .chart-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+    .chart-wrap{position:relative;margin:8px 0 0}
+    canvas{width:100%;height:280px;background:#0d1520;border:1px solid var(--line);border-radius:12px;touch-action:none;display:block}
+    #kline{height:228px;border:0;background:transparent;border-radius:0}
+    #volume-bars{height:92px;border:0;background:transparent}
+    #equity-curve,#drawdown-curve{height:132px}
+    #alloc-security{height:168px;border:0;background:transparent}
+    #alloc-strategy{display:none}
+    .legend{display:flex;gap:12px;font-size:11px;color:#d5deea;margin-top:8px}
+    .legend i{display:inline-block;width:12px;height:3px;margin-right:4px;vertical-align:middle;border-radius:2px}
+    .chart-readout{position:absolute;left:8px;top:36px;min-width:148px;padding:8px 10px;border-radius:12px;background:#101827f2;border:1px solid #3a4c66;color:#f3e6c4;font-size:11px;line-height:1.35;pointer-events:none;z-index:3;box-shadow:0 8px 18px #0008}
+    .chart-readout[hidden]{display:none}
+    .ohlc{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-top:4px}
+    .ohlc span{color:#d5deea}
+    #chart-scale{font-size:11px;color:#d5deea;font-weight:650;margin-top:6px}
+    .meter{height:10px;background:#1b2636;border-radius:99px;overflow:hidden;margin-top:8px}
+    .meter>i{display:block;height:100%;border-radius:99px;transition:width .35s ease}
+    .meter.ok>i{background:var(--ok)}.meter.warn>i{background:var(--warn)}.meter.bad>i{background:var(--bad)}
+    .gauge{padding:4px 0 10px}
+    .gauge .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px}
+    .gauge .row span:first-child{white-space:nowrap}
+    .gauge .row .num{text-align:right;font-size:11px;color:#d5deea}
+    .pill{display:inline-flex;align-items:center;max-width:100%;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:740;background:#24344a;letter-spacing:.02em;line-height:1.3;white-space:normal}
+    .pill.genuine{background:#1d3b2c;color:#8ee0b4}.pill.approx{background:#3a3018;color:#f0d089}.pill.blocked{background:#3a1d22;color:#ffb4b4}
+    .pill.partial{background:#3a3018;color:#f0d089}.pill.filled{background:#143024;color:#8ee0b4}.pill.rejected,.pill.cancelled{background:#3a1d22;color:#ffb4b4}
+    #strategies{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .strat-card{display:block;padding:12px 10px 12px 12px;border-left:4px solid #6ea8ff;min-height:124px;align-items:stretch}
+    .strat-card .name{font-size:12px;font-weight:700}
+    .strat-card .family{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+    .strat-metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+    .strat-metrics b{display:block;font-size:20px;font-weight:760}
+    .strat-metrics span{display:block;color:var(--muted);font-size:10px}
+    .order-card{display:block;padding:12px}
+    .order-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+    .order-title{font-size:15px;font-weight:760;letter-spacing:.02em}
+    .progress{height:10px;background:#1b2636;border-radius:99px;overflow:hidden;margin-top:8px}
+    .progress>i{display:block;height:100%;border-radius:99px;background:#e0b15a;transition:width .35s ease}
+    .order.sell .progress>i,.progress.done>i{background:var(--ok)}
+    .progress.reject>i{background:#5a3038;width:8%!important}
+    .stepper{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:10px;position:relative}
+    .stepper:before{content:"";position:absolute;left:8%;right:8%;top:5px;height:2px;background:#31445c}
+    .node{position:relative;text-align:center;font-size:10px;color:var(--muted)}
+    .node i{display:block;width:10px;height:10px;border-radius:50%;background:#31445c;margin:0 auto 4px;position:relative;z-index:1}
+    .node.on i{background:#e0b15a}.node.done i{background:var(--ok)}.node.bad i{background:var(--bad)}
+    .timeline{display:grid;gap:0;margin-top:8px;padding-left:8px}
+    .timeline .step{display:grid;grid-template-columns:64px 1fr;gap:8px;padding:6px 0 6px 12px;border-left:2px solid #31445c;font-size:12px}
+    .pos-table{width:100%;border-collapse:collapse;font-size:12px}
+    .alloc-wrap{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center}
+    .alloc-legend{display:grid;gap:8px}
+    .alloc-legend div{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+    .alloc-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+    .feed .item{align-items:flex-start}
+    .sev{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:760;flex:none}
+    .sev.info{background:#1a3148;color:#9ec4ff}.sev.warn{background:#3a3018;color:#f0d089}.sev.bad{background:#3a1d22;color:#ffb4b4}
+    .safety{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:12px}
+    .safety b{color:var(--ok);letter-spacing:.04em;font-size:12px}
+    .tabs{position:fixed;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));display:flex;gap:4px;padding:8px 6px;background:#111a24f2;border:1px solid var(--line);border-radius:18px;z-index:20}
+    .tabs button{flex:1;border:0;background:transparent;color:var(--muted);font-weight:700;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px}
+    .tabs button[aria-pressed="true"]{color:var(--text)}
+    .tabs button[aria-pressed="true"] .tab-dot{background:var(--blue)}
+    .tabs button[data-tab="account"][aria-pressed="true"] .tab-dot{background:var(--ok)}
+    .tabs button[data-tab="strategies"][aria-pressed="true"] .tab-dot{background:#c084fc}
+    .tabs button[data-tab="trading"][aria-pressed="true"] .tab-dot{background:var(--amber)}
+    .tab-dot{width:7px;height:7px;border-radius:50%;border:1.5px solid currentColor;background:transparent}
+    .sheet{position:fixed;inset:0;background:#0008;z-index:30;display:flex;align-items:flex-end}
+    .sheet[hidden]{display:none}
+    .sheet .panel{width:100%;max-height:78vh;overflow:auto;background:#101722;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:sheetIn .22s ease}
+    .foot{text-align:center;color:#64748b;font-size:11px;margin:16px 0 8px}
+    a{color:var(--blue)}
+    body.connected .connect{display:none}
+    .diag{font-size:11px;color:var(--muted);margin:4px 0}
+    #build-status{font-size:11px;color:var(--muted)}
+    .breadth-row{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:4px}
+    .footer-note{margin:12px 0 4px;padding:8px 10px;border-radius:10px;background:#141d28;color:var(--muted);font-size:11px;text-align:center}
   </style>
 </head>
 <body>
 <main>
-  <header class="top"><div><div class="brand">启运量化</div><div class="sub">A 股智能研究与模拟交易 · 手机管理端</div></div><span class="pill">免费 PWA · PAPER</span></header>
-  <section class="hero">
-    <h1>欢迎使用手机管理面板</h1>
-    <p>这是部署第一阶段的可安装应用外壳。页面可离线打开；当前尚未连接行情、账户或交易服务，不会显示伪造的资金、持仓或信号。</p>
-    <div class="actions"><button class="btn" id="install" hidden>安装到主屏幕</button><button class="btn secondary" id="refresh">刷新页面</button></div>
-  </section>
+  <header class="statusbar">
+    <div class="brand-block">
+      <div class="brand">QIYUN <span>QUANT TERMINAL</span></div>
+    </div>
+    <span class="paper-badge">PAPER · SIMULATED</span>
+    <span class="dot" id="fresh-dot" aria-hidden="true"></span>
+    <button class="btn secondary" id="logout" hidden>退出</button>
+    <button class="btn secondary" id="open-settings" type="button" aria-label="设置">设置</button>
+  </header>
+  <p class="paper-banner" id="sim-banner">SIMULATED/PAPER：模拟数据，不是真实成交，也不授予实盘权限。</p>
   <section class="connect" aria-label="模拟后台连接">
     <strong>连接模拟后台</strong>
-    <p class="hint">后台尚未部署时，此处无法登录。只接受 HTTPS Worker 地址；密码仅用于本次登录请求，不会保存在浏览器存储中。</p>
-    <label for="api-url">Worker HTTPS 地址</label>
-    <input id="api-url" type="url" inputmode="url" placeholder="https://你的Worker地址.workers.dev" autocomplete="url">
-    <label for="api-password">模拟后台密码</label>
-    <input id="api-password" type="password" autocomplete="current-password" maxlength="256">
-    <div class="actions"><button class="btn" id="login">登录并读取模拟账户</button><button class="btn secondary" id="logout" hidden>退出</button></div>
-    <div class="connect-status" id="connect-status" role="status" aria-live="polite">未连接。请勿在此输入券商密码或真实账户凭据。</div>
+    <div class="connect-fields">
+      <p class="hint">接受 HTTPS Worker 地址，或本机 127.0.0.1 演示地址。密码只用于本次登录，不写入浏览器存储。</p>
+      <label for="api-url">Worker HTTPS 地址</label>
+      <input id="api-url" type="url" inputmode="url" placeholder="https://你的Worker地址.workers.dev" autocomplete="url">
+      <label for="api-password">模拟后台密码</label>
+      <input id="api-password" type="password" autocomplete="current-password" maxlength="256">
+    </div>
+    <div class="actions">
+      <button class="btn" id="login">登录并读取模拟账户</button>
+      <button class="btn secondary" id="refresh">刷新页面</button>
+      <button class="btn" id="install" hidden>安装到主屏幕</button>
+    </div>
     <div class="account-values" id="account-values"></div>
   </section>
-  <div class="section">账户概览</div>
-  <section class="grid" aria-label="账户概览">
-    <div class="tile"><div class="k">模拟账户</div><div class="v">未连接</div><div class="hint">等待后台服务部署</div></div>
-    <div class="tile"><div class="k">账户净值</div><div class="v">—</div><div class="hint">无实时或模拟数据</div></div>
-    <div class="tile"><div class="k">当前持仓</div><div class="v">—</div><div class="hint">未读取账户账本</div></div>
-    <div class="tile"><div class="k">今日盈亏</div><div class="v">—</div><div class="hint">未计算</div></div>
+  <div class="connect-status" id="connect-status" role="status" aria-live="polite">未连接。请勿在此输入券商密码或真实账户凭据。</div>
+  <p class="note" id="offline-banner" hidden>离线状态：无法连接后台，继续显示已缓存的公开页面，不展示伪造账户。</p>
+  <p class="note" id="stale-banner" hidden>数据陈旧 / stale：行情源断开，显示的是上次成功读取的 SIMULATED/PAPER 状态。</p>
+  <p class="note" id="reconnect-banner" hidden>正在重新连接 SIMULATED/PAPER 后台</p>
+  <p class="note" id="data-error" hidden>数据错误：后台响应无法使用，未写入伪造数值。</p>
+  <p class="page-sub" id="freshness">数据新鲜度：尚未读取</p>
+  <div class="note" id="update-notice" role="status" hidden>有新版本可用 <button class="btn secondary" id="update-reload" type="button">重新加载</button></div>
+
+  <section class="module" data-module="market" id="module-market">
+    <div class="page-kicker">MARKET</div>
+    <div class="card hero-card" id="quote-header">
+      <div>
+        <div class="quote-k" id="quote-symbol">600000</div>
+        <div class="last num" id="quote-last">—</div>
+        <div class="num" id="quote-change">—</div>
+      </div>
+      <div class="hero-side"><div>LIVE SIM</div><div class="num" id="quote-clock">—</div></div>
+      <div class="quote-grid" id="quote-grid"></div>
+    </div>
+    <label class="note" for="market-filter">筛选代码</label>
+    <input id="market-filter" type="search" placeholder="例如 600000 或 510300" autocomplete="off">
+    <div class="card chart-card">
+      <div class="chart-head"><div class="section" style="margin:0">PRICE ACTION</div></div>
+      <div class="chart-tools" id="timeframes" role="toolbar" aria-label="K线周期">
+        <button class="btn secondary" type="button" data-timeframe="1m" aria-pressed="true">1m</button>
+        <button class="btn secondary" type="button" data-timeframe="5m" aria-pressed="false">5m</button>
+        <button class="btn secondary" type="button" data-timeframe="15m" aria-pressed="false">15m</button>
+        <button class="btn secondary" type="button" data-timeframe="1h" aria-pressed="false">1h</button>
+        <button class="btn secondary" type="button" data-timeframe="1D" aria-pressed="false">1D</button>
+        <button class="btn secondary" type="button" id="chart-zoom-in">放大</button>
+        <button class="btn secondary" type="button" id="chart-zoom-out">缩小</button>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="kline" width="720" height="496" aria-label="SIMULATED K线"></canvas>
+        <div class="chart-readout" id="chart-readout" hidden>十字光标：尚未选择K线</div>
+      </div>
+      <div class="legend" id="ma-legend"><span><i style="background:#6ea8ff"></i>MA5</span><span><i style="background:#e0b15a"></i>MA10</span><span>收盘</span></div>
+      <div id="chart-scale">显示 36 根K线</div>
+    </div>
+    <div class="card chart-card">
+      <div class="section" style="margin:0 0 6px">VOLUME</div>
+      <canvas id="volume-bars" width="720" height="184" aria-label="所选标的成交量"></canvas>
+      <div class="breadth-row"><span id="volume-label">所选标的成交量 · 后台未提供市场宽度</span><span id="watch-breadth"></span></div>
+    </div>
+    <div class="section">自选</div>
+    <section class="list" id="market"><div class="item"><span>SIMULATED 行情尚未读取</span><span class="state">PAPER</span></div></section>
   </section>
-  <div class="section">系统服务状态</div>
-  <section class="list">
-    <div class="item"><span>手机端页面 / 离线缓存</span><span class="state" id="offline">检测中</span></div>
-    <div class="item"><span>A 股行情服务</span><span class="state">未接入</span></div>
-    <div class="item"><span>SQLite 模拟账户后台</span><span class="state">代码已合并 · 待部署</span></div>
-    <div class="item"><span>策略信号 / 回测接口</span><span class="state">未接入</span></div>
-    <div class="item"><span>ntfy 手机推送</span><span class="state">代码已合并 · 待配置</span></div>
-    <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
+
+  <section class="module" data-module="account" id="module-account" hidden>
+    <div class="page-kicker">PORTFOLIO &amp; RISK</div>
+    <div class="card hero" id="account-hero">
+      <div class="quote-k">PAPER ACCOUNT EQUITY</div>
+      <div class="hero-side" style="float:right"><div>TODAY</div><div class="num" id="account-updated">UPDATED —</div></div>
+      <div class="nav num" id="tile-equity">—</div>
+      <div class="num" id="hero-daily-line">—</div>
+      <div class="hero-row">
+        <div><div class="k">当日盈亏</div><div class="v num" id="hero-daily">—</div></div>
+        <div><div class="k">未实现</div><div class="v num" id="hero-unreal">—</div></div>
+        <div><div class="k">已实现</div><div class="v num" id="hero-real">—</div></div>
+      </div>
+      <div class="hint">模拟账户 <span id="tile-account">未连接</span> · 持仓 <span id="tile-positions">—</span> · 现金 <span id="tile-cash">—</span></div>
+    </div>
+    <section class="list" id="account-summary"><div class="item"><span>尚未读取账户摘要</span><span class="state">SIMULATED/PAPER</span></div></section>
+    <div class="card chart-card">
+      <div class="section" style="margin:0 0 8px">PORTFOLIO ALLOCATION</div>
+      <div class="alloc-wrap">
+        <canvas id="alloc-security" width="336" height="336" aria-label="证券配置"></canvas>
+        <div class="alloc-legend" id="alloc-legend"><div>尚未读取配置</div></div>
+      </div>
+      <canvas id="alloc-strategy" width="720" height="336" aria-label="策略配置"></canvas>
+      <section class="list" id="allocation"><div class="item"><span>尚未读取配置</span><span class="state">配置</span></div></section>
+    </div>
+    <div class="card chart-card" id="risk-monitor">
+      <div class="section" style="margin:0 0 8px">RISK MONITOR</div>
+      <section class="list" id="risk-gauges"><div class="item"><span>尚未读取风险预算</span><span class="state">限额</span></div></section>
+    </div>
+    <div class="section">净值曲线</div>
+    <canvas id="equity-curve" width="720" height="296" aria-label="SIMULATED 净值曲线"></canvas>
+    <div class="section">持仓</div>
+    <section class="list" id="positions"><div class="item"><span>尚未读取持仓</span><span class="state">PAPER</span></div></section>
+    <section class="card" id="position-detail"><div class="item"><span>点选持仓查看成本、可卖数量和盈亏</span><span class="state">明细</span></div></section>
+    <div class="section">回撤</div>
+    <canvas id="drawdown-curve" width="720" height="296" aria-label="SIMULATED 回撤"></canvas>
+    <section class="list" id="account-risk"><div class="item"><span>尚未读取账户风险</span><span class="state">风险</span></div></section>
+    <section class="list" id="risk"><div class="item"><span>SIMULATED 风险尚未读取</span><span class="state">限额</span></div></section>
+    <section class="list" id="cash"><div class="item"><span>尚未读取模拟现金</span><span class="state">现金</span></div></section>
   </section>
-  <div class="section">安全边界</div>
-  <p class="note">本页面不接受券商密码、API 密钥或真实账户凭据。这里只用于独立 PAPER 后台的身份认证和只读展示；所有交易能力均保持关闭。登录令牌只保存在当前页面内存中，刷新页面后需要重新登录。</p>
-  <p class="note">iPhone 安装方法：在 Safari 打开本页面，点“分享”→“添加到主屏幕”。若未出现安装按钮，这是 iOS 的正常表现，可直接使用上述 Safari 菜单。</p>
-  <footer class="foot">启运 A 股量化系统 · 手机端第一阶段 · <a href="https://github.com/Jak810/a-share-quant-system">项目仓库</a></footer>
+
+  <section class="module" data-module="strategies" id="module-strategies" hidden>
+    <div class="page-kicker">STRATEGIES</div>
+    <div class="card hero-card">
+      <div>
+        <div class="quote-k">RESEARCH UNIVERSE</div>
+        <div class="nav" style="font-size:24px">8 Strategy Families</div>
+      </div>
+      <div class="hero-side" style="color:var(--ok)">PAPER ONLY</div>
+    </div>
+    <div class="filters" id="strategy-filters" role="toolbar" aria-label="策略筛选">
+      <button class="btn secondary" type="button" data-strategy-filter="all" aria-pressed="true">全部</button>
+      <button class="btn secondary" type="button" data-strategy-filter="running" aria-pressed="false">运行</button>
+      <button class="btn secondary" type="button" data-strategy-filter="blocked" aria-pressed="false">阻断</button>
+    </div>
+    <section class="list" id="strategies"><div class="item"><span>SIMULATED 策略尚未读取</span><span class="state">研究</span></div></section>
+    <p class="footer-note">PAPER 回测指标，基于合成数据，不是业绩声明。</p>
+    <section class="card" id="strategy-detail"><div class="item"><span>点选策略查看回测与配置</span><span class="state">明细</span></div></section>
+    <div class="section">信号</div>
+    <section class="list" id="signals"><div class="item"><span>SIMULATED 信号尚未读取</span><span class="state">PAPER</span></div></section>
+    <div class="section">研究</div>
+    <section class="list" id="research"><div class="item"><span>尚未读取研究记录；准入需人工批准，不授予实盘</span><span class="state">研究</span></div></section>
+    <section class="list" id="reports"><div class="item"><span>尚未读取报告</span><span class="state">研究</span></div></section>
+  </section>
+
+  <section class="module" data-module="trading" id="module-trading" hidden>
+    <div class="page-kicker">ORDER LIFECYCLE</div>
+    <div class="card hero-card">
+      <div>
+        <div class="quote-k">PAPER ORDER MONITOR</div>
+        <div class="nav" style="font-size:24px">Order execution</div>
+      </div>
+      <div class="hero-side" id="order-count">—</div>
+    </div>
+    <div class="filters" id="order-filters" role="toolbar" aria-label="订单筛选">
+      <button class="btn secondary" type="button" data-order-filter="all" aria-pressed="true">全部</button>
+      <button class="btn secondary" type="button" data-order-filter="FILLED" aria-pressed="false">成交</button>
+      <button class="btn secondary" type="button" data-order-filter="CANCELLED" aria-pressed="false">撤单</button>
+      <button class="btn secondary" type="button" data-order-filter="REJECTED" aria-pressed="false">拒绝</button>
+    </div>
+    <section class="list" id="orders"><div class="item"><span>尚未读取订单</span><span class="state">只读</span></div></section>
+    <section class="card" id="order-timeline"><div class="item"><span>点选订单查看生命周期</span><span class="state">时间线</span></div></section>
+    <div class="card safety" id="safety-gate">
+      <div>
+        <div class="quote-k">SAFETY GATE</div>
+        <b id="safety-live">LIVE PERMISSION FALSE</b>
+      </div>
+      <span class="hint" id="safety-broker">BROKER DISCONNECTED</span>
+    </div>
+    <div class="section">退出意图与重试</div>
+    <section class="list" id="exits"><div class="item"><span>尚未读取退出意图</span><span class="state">退出</span></div></section>
+    <section class="list" id="exit-retries"><div class="item"><span>尚未读取退出重试</span><span class="state">重试</span></div></section>
+    <div class="section">成交与通知</div>
+    <section class="list" id="fills"><div class="item"><span>尚未读取模拟成交</span><span class="state">成交</span></div></section>
+    <section class="list" id="notifications"><div class="item"><span>尚未读取通知</span><span class="state">after_seq</span></div></section>
+    <div class="section">告警</div>
+    <section class="list feed" id="alerts"><div class="item"><span>尚未读取告警</span><span class="state">监控</span></div></section>
+    <section class="list" id="detail"><div class="item"><span>点选行情、订单或策略查看明细</span><span class="state">明细</span></div></section>
+  </section>
+
+
 </main>
+<div class="sheet" id="settings-sheet" hidden>
+  <div class="panel">
+    <div class="section">设置与诊断</div>
+    <p class="diag" id="approvals-disabled">手机审批已关闭 · 实盘权限保持关闭</p>
+    <div class="section">系统服务状态</div>
+    <section class="list">
+      <div class="item"><span>手机端页面 / 离线缓存</span><span class="state" id="offline">检测中</span></div>
+      <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
+    </section>
+    <p class="note">本页面不接受券商密码、API 密钥或真实账户凭据。登录令牌只保存在当前页面内存中。iPhone 安装：Safari 分享 → 添加到主屏幕。真实 iPhone 验证尚未完成。</p>
+    <div class="note" id="build-status">前端版本 / Frontend build: <span id="build-version" data-build="mobile-pr34-v12">mobile-pr34-v12</span></div>
+    <p class="note" id="settings-connect"></p>
+    <div class="diag" id="engine-clock">引擎步进：尚未读取</div>
+    <div class="diag" id="load-state">加载状态：尚未读取</div>
+    <button class="btn secondary" id="color-toggle" type="button">涨跌颜色：红涨绿跌</button>
+    <button class="btn secondary" id="close-settings" type="button">关闭</button>
+  </div>
+</div>
+<nav class="tabs" role="tablist" aria-label="终端模块">
+  <button type="button" data-tab="market" aria-pressed="true"><span class="tab-dot"></span>Market</button>
+  <button type="button" data-tab="account" aria-pressed="false"><span class="tab-dot"></span>Portfolio</button>
+  <button type="button" data-tab="strategies" aria-pressed="false"><span class="tab-dot"></span>Strategies</button>
+  <button type="button" data-tab="trading" aria-pressed="false"><span class="tab-dot"></span>Trading</button>
+</nav>
 <script>
   let installPrompt;
   const installButton=document.getElementById("install");
@@ -68,9 +349,89 @@
   installButton.addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;installButton.hidden=true;});
   document.getElementById("refresh").addEventListener("click",()=>location.reload());
   const offline=document.getElementById("offline");
+  // QIYUN-PWA-UPDATES:START
   if("serviceWorker" in navigator && location.protocol.startsWith("http")){
-    navigator.serviceWorker.register("./sw.js").then(()=>offline.textContent="已启用").catch(()=>offline.textContent="不可用");
-  }else{offline.textContent="浏览器不支持";}
+    const buildVersion=document.getElementById("build-version").dataset.build;
+    const updateNotice=document.getElementById("update-notice");
+    let registration=null;
+    let initialServerPage=null;
+    let checking=false;
+    let pendingCheck=false;
+    let updateChain=Promise.resolve();
+    const showUpdate=()=>{updateNotice.hidden=false;};
+    document.getElementById("update-reload").addEventListener("click",()=>location.reload());
+    function requestWorkerUpdate(){
+      updateChain=updateChain.then(async()=>{
+        if(!navigator.onLine || !registration)return;
+        try{await registration.update();}catch(_){}
+        if(registration.waiting){
+          try{registration.waiting.postMessage({type:"QIYUN_SKIP_WAITING"});}catch(_){}
+        }
+        const started=Date.now();
+        while(Date.now()-started<4000 && (registration.installing || registration.waiting)){
+          if(registration.waiting){
+            try{registration.waiting.postMessage({type:"QIYUN_SKIP_WAITING"});}catch(_){}
+          }
+          await new Promise(resolve=>setTimeout(resolve,50));
+        }
+      }).catch(()=>{});
+      return updateChain;
+    }
+    async function checkForUpdates(){
+      if(!navigator.onLine)return;
+      if(checking){pendingCheck=true;return;}
+      if(!registration){
+        try{registration=await navigator.serviceWorker.getRegistration();}catch(_){}
+        if(!registration){
+          try{registration=await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});}
+          catch(_){offline.textContent="不可用";return;}
+        }
+        if(registration)offline.textContent="已启用";
+      }
+      if(!registration)return;
+      checking=true;
+      pendingCheck=false;
+      try{
+        await requestWorkerUpdate();
+        try{
+          const response=await fetch("./index.html",{cache:"no-store",credentials:"same-origin"});
+          if(response.ok){
+            const text=await response.text();
+            const parsed=new DOMParser().parseFromString(text,"text/html");
+            const marker=parsed.getElementById("build-version");
+            if(!marker || marker.dataset.build!==buildVersion)showUpdate();
+            if(initialServerPage===null)initialServerPage=text;
+            else if(text!==initialServerPage)showUpdate();
+          }
+        }catch(_){}
+      }finally{
+        checking=false;
+        if(pendingCheck){pendingCheck=false;checkForUpdates();}
+      }
+    }
+    const hadController=!!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadController)showUpdate();});
+    navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(reg=>{
+      registration=reg;
+      offline.textContent="已启用";
+      reg.addEventListener("updatefound",()=>{
+        const worker=reg.installing;
+        if(!worker)return;
+        worker.addEventListener("statechange",()=>{
+          if(worker.state==="installed"){
+            try{worker.postMessage({type:"QIYUN_SKIP_WAITING"});}catch(_){}
+            if(navigator.serviceWorker.controller)showUpdate();
+          }
+        });
+      });
+      checkForUpdates();
+    }).catch(()=>offline.textContent="不可用");
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForUpdates();});
+    window.addEventListener("pageshow",event=>{if(event.persisted)checkForUpdates();});
+    window.addEventListener("online",()=>{checkForUpdates();setTimeout(checkForUpdates,500);});
+    setInterval(()=>{if(document.visibilityState==="visible")checkForUpdates();},60000);
+  }else if(!("serviceWorker" in navigator)){offline.textContent="浏览器不支持";}
+  // QIYUN-PWA-UPDATES:END
 
   let sessionToken = null;
   let apiBase = "";
@@ -78,11 +439,15 @@
   const values = document.getElementById("account-values");
   const loginButton = document.getElementById("login");
   const logoutButton = document.getElementById("logout");
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tickerState = {};
   function setStatus(message) { status.textContent = message; }
   function normalizeApiBase(raw) {
     const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" || !parsed.hostname.endsWith(".workers.dev") || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
-      throw new Error("请输入 Cloudflare workers.dev 的 HTTPS 根地址。");
+    const localDemo = parsed.protocol === "http:" && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+    const hosted = parsed.protocol === "https:" && parsed.hostname.endsWith(".workers.dev");
+    if ((!localDemo && !hosted) || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      throw new Error("请输入 Cloudflare workers.dev 的 HTTPS 根地址，或本机 127.0.0.1 演示地址。");
     }
     return parsed.origin;
   }
@@ -98,6 +463,78 @@
     const data = await response.json().catch(()=>({}));
     if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
     return data;
+  }
+  function money(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    return number.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+  function px(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    return number.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 3});
+  }
+  function pctPoints(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    return (number * 100).toFixed(2) + "%";
+  }
+  function clockTime(stamp) {
+    const text = String(stamp || "");
+    const match = text.match(/T(\d{2}:\d{2}:\d{2})/);
+    return match ? match[1] : text;
+  }
+  const FAMILY_LABELS = {multi_factor:"多因子", statistical_arbitrage:"统计套利", machine_learning:"机器学习", trend_momentum:"趋势与动量", volatility:"波动率策略", portfolio_optimization:"投资组合优化", market_microstructure:"市场微观结构", adaptive_reinforcement:"自适应与强化学习"};
+  function displayFamily(value) { const key=String(value||""); return FAMILY_LABELS[key] || key.replace(/_/g," "); }
+  function displayCapability(value) {
+    const key=String(value||"");
+    const labels={genuine:"独立算法",approximation:"近似实现",LONG_ONLY_APPROXIMATION:"仅做多近似",blocked_on_data:"数据未接入 · 暂不可用",blocked:"暂不可用"};
+    return labels[key] || key.replace(/_/g," ");
+  }
+  function displayStatus(value) {
+    const key=String(value||"");
+    const labels={active:"运行中",running:"运行中",research_only:"仅研究",paper_only:"仅模拟",blocked:"已阻断",disabled:"未启用",candidate:"候选策略",completed:"已完成",ready:"已就绪",genuine:"独立算法",approximation:"近似实现",long_only_approximation:"仅做多近似",blocked_on_data:"数据未接入",no_new_order:"无新委托",no_order:"无委托"};
+    return labels[key.toLowerCase()] || key.replace(/_/g," ");
+  }
+  function displaySide(value) {
+    const key=String(value||"").toUpperCase();
+    return ({BUY:"买入",SELL:"卖出",HOLD:"持有",LONG:"做多",NO_NEW_ORDER:"无新委托",NO_ORDER:"无委托"})[key] || key.replace(/_/g," ");
+  }
+  function displayStage(value) {
+    const key=String(value||"").toUpperCase();
+    const labels={CREATED:"已创建",RISK_CHECK:"风控检查",SUBMITTED:"已提交",PARTIAL:"部分成交",PARTIALLY_FILLED:"部分成交",FILLED:"全部成交",CANCELLED:"已撤销",REJECTED:"已拒绝",BLOCKED:"执行受阻"};
+    return labels[key] || key.replace(/_/g," ");
+  }
+  function reasonText(detail) {
+    const text=String(detail||"");
+    const reasons=[["total_exposure_limit","总持仓暴露将超过 50% 上限"],["single_name_limit","单只证券持仓将超过 25% 上限"],["limit_down_sell_blocked","跌停限制，当前无法卖出；退出意图继续保留"],["limit_up_buy_blocked","涨停限制，当前无法买入"],["suspended","证券停牌，暂不可交易"],["t_plus_one","T+1 规则限制，尚有持仓不可卖出"],["t1","T+1 规则限制，尚有持仓不可卖出"],["exchange_reject","模拟撮合或交易规则拒绝了订单"],["session_end","交易时段已结束"],["partial_fill","订单部分成交"],["filled","订单已成交"]];
+    const match=reasons.find(([code])=>text.toLowerCase().includes(code));
+    return match ? match[1] : text.replace(/_/g," ");
+  }
+  function toneClass(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number === 0) return "";
+    return number > 0 ? "up" : "down";
+  }
+  function upColor() { return getComputedStyle(document.body).getPropertyValue("--up").trim() || "#f04444"; }
+  function downColor() { return getComputedStyle(document.body).getPropertyValue("--down").trim() || "#1fbf75"; }
+  function tickNumber(id, value, format) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    const next = Number(value);
+    const prev = tickerState[id];
+    tickerState[id] = next;
+    if (!Number.isFinite(next)) { node.textContent = "—"; return; }
+    if (reduceMotion || !Number.isFinite(prev) || prev === next) { node.textContent = format(next); return; }
+    const started = performance.now();
+    const from = prev;
+    function frame(now) {
+      const t = Math.min(1, (now - started) / 280);
+      const eased = 1 - Math.pow(1 - t, 3);
+      node.textContent = format(from + (next - from) * eased);
+      if (t < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
   }
   loginButton.addEventListener("click", async () => {
     const passwordInput = document.getElementById("api-password");
@@ -117,25 +554,1065 @@
       } else {
         const item = overview.latest;
         setStatus("已连接 PAPER 只读后台 · 数据日期：" + item.session_date);
-        values.textContent = "账户编号：" + overview.account_id + "\n现金：" + item.cash + "\n市值：" + item.market_value + "\n总资产：" + item.total_asset + "\n持仓数量：" + (Array.isArray(item.positions) ? item.positions.length : "未知");
+        values.textContent = "账户编号：" + overview.account_id + "\n现金：" + money(item.cash) + "\n市值：" + money(item.market_value) + "\n总资产：" + money(item.total_asset) + "\n持仓数量：" + (Array.isArray(item.positions) ? item.positions.length : "未知");
+        document.body.classList.add("connected");
+        logoutButton.hidden = false;
       }
       logoutButton.hidden = false;
     } catch (error) {
       try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
       sessionToken = null;
+      document.body.classList.remove("connected");
       setStatus("连接失败：" + (error instanceof Error ? error.message : "未知错误"));
     } finally {
       loginButton.disabled = false;
+    }
+    if (sessionToken) {
+      await loadControlPanels();
+      startPolling();
     }
   });
   logoutButton.addEventListener("click", async () => {
     try { if (sessionToken) await api("/api/logout", {method:"POST"}); } catch (_) {}
     sessionToken = null;
+    stopPolling();
     values.textContent = "";
     logoutButton.hidden = true;
+    document.body.classList.remove("connected");
+    resetControlPanels();
     setStatus("已退出；页面内存中的会话令牌已清除。");
   });
-
+  document.getElementById("open-settings").addEventListener("click", () => {
+    document.getElementById("settings-connect").textContent = status.textContent;
+    document.getElementById("settings-sheet").hidden = false;
+  });
+  document.getElementById("close-settings").addEventListener("click", () => {
+    document.getElementById("settings-sheet").hidden = true;
+  });
+  document.getElementById("color-toggle").addEventListener("click", () => {
+    const green = document.body.classList.toggle("green-up");
+    document.getElementById("color-toggle").textContent = green ? "涨跌颜色：绿涨红跌" : "涨跌颜色：红涨绿跌";
+    if (lastDashboard) {
+      drawCandles(chartBarsFromDashboard(lastDashboard));
+      renderQuoteHeader(lastDashboard.quotes || []);
+    }
+  });
+  function createItem(labelText, stateText) {
+    const item = document.createElement("div");
+    item.className = "item";
+    const label = document.createElement("span");
+    label.textContent = String(labelText ?? "");
+    const state = document.createElement("span");
+    state.className = "state";
+    state.textContent = String(stateText ?? "");
+    item.append(label, state);
+    return item;
+  }
+  function renderList(id, rows, emptyText, toItem) {
+    const root = document.getElementById(id);
+    if (!root) return;
+    if (!rows || !rows.length) {
+      root.replaceChildren(createItem(emptyText, "无记录"));
+      return;
+    }
+    root.replaceChildren(...rows.map((row) => {
+      const pair = toItem(row);
+      return createItem(pair[0], pair[1]);
+    }));
+  }
+  function renderPanelError(id, error) {
+    const root = document.getElementById(id);
+    const detail = error instanceof Error ? error.message : "未知错误";
+    root.replaceChildren(createItem("面板暂不可用：" + detail, "错误"));
+  }
+  function resetControlPanels() {
+    selectedPosition = null;
+    const positionDetail = document.getElementById("position-detail");
+    if (positionDetail) positionDetail.replaceChildren(createItem("点选持仓查看成本、可卖数量和盈亏", "明细"));
+    document.getElementById("positions").replaceChildren(createItem("尚未读取持仓", "PAPER"));
+    document.getElementById("orders").replaceChildren(createItem("尚未读取订单", "只读"));
+    document.getElementById("alerts").replaceChildren(createItem("尚未读取告警", "监控"));
+    document.getElementById("reports").replaceChildren(createItem("尚未读取报告", "研究"));
+    document.getElementById("market").replaceChildren(createItem("SIMULATED 行情尚未读取", "PAPER"));
+    document.getElementById("strategies").replaceChildren(createItem("SIMULATED 策略尚未读取", "研究"));
+    document.getElementById("signals").replaceChildren(createItem("SIMULATED 信号尚未读取", "PAPER"));
+    document.getElementById("risk").replaceChildren(createItem("SIMULATED 风险尚未读取", "限额"));
+    document.getElementById("notifications").replaceChildren(createItem("尚未读取通知", "after_seq"));
+    document.getElementById("cash").replaceChildren(createItem("尚未读取模拟现金", "现金"));
+    document.getElementById("fills").replaceChildren(createItem("尚未读取模拟成交", "成交"));
+  }
+  async function loadPanel(id, path, field, emptyText, toItem) {
+    try {
+      const data = await api(path);
+      renderList(id, data[field] || [], emptyText, toItem);
+    } catch (error) {
+      renderPanelError(id, error);
+    }
+  }
+  const lastPrices = {};
+  function renderQuoteHeader(rows) {
+    const quote = (rows || []).find((row) => row.code === chartState.code) || (rows || [])[0];
+    if (!quote) return;
+    const change = Number(quote.change_pct);
+    const bars = chartBarsFromDashboard(lastDashboard);
+    const lastBar = bars.length ? bars[bars.length - 1] : null;
+    const prev = Number.isFinite(change) && change !== -100 ? Number(quote.price) / (1 + change / 100) : null;
+    document.getElementById("quote-symbol").textContent = (quote.code || "") + " · " + (quote.name || "SIMULATED");
+    const last = document.getElementById("quote-last");
+    const previous = lastPrices[quote.code];
+    tickNumber("quote-last", quote.price, px);
+    last.className = "last num " + toneClass(change);
+    if (previous != null && Number(quote.price) !== previous) {
+      last.classList.remove("flash-up", "flash-down");
+      last.classList.add(Number(quote.price) > previous ? "flash-up" : "flash-down");
+    }
+    const chg = document.getElementById("quote-change");
+    const delta = prev == null ? null : Number(quote.price) - prev;
+    chg.textContent = (delta == null ? "—" : ((delta > 0 ? "+" : "") + px(delta))) + "  " + (Number.isFinite(change) ? ((change > 0 ? "+" : "") + change.toFixed(2) + "%") : "—");
+    chg.className = "num " + toneClass(change);
+    const clock = document.getElementById("quote-clock");
+    if (clock) clock.textContent = clockTime(quote.exchange_timestamp);
+    const grid = document.getElementById("quote-grid");
+    const cells = [
+      ["今开", lastBar ? px(lastBar.open) : "—"],
+      ["最高", lastBar ? px(lastBar.high) : "—"],
+      ["最低", lastBar ? px(lastBar.low) : "—"],
+      ["昨收", prev == null ? "—" : px(prev)],
+      ["成交量", quote.volume == null ? "—" : Number(quote.volume).toLocaleString("zh-CN")],
+      ["成交额", "未提供"]
+    ];
+    grid.replaceChildren(...cells.map(([name, value]) => {
+      const cell = document.createElement("div");
+      const k = document.createElement("span");
+      k.className = "k";
+      k.textContent = name;
+      const v = document.createElement("span");
+      v.className = "num";
+      v.textContent = value;
+      cell.append(k, v);
+      return cell;
+    }));
+  }
+  function renderQuotes(rows) {
+    const root = document.getElementById("market");
+    if (!rows || !rows.length) {
+      root.replaceChildren(createItem("当前没有模拟行情", "无记录"));
+      return;
+    }
+    root.replaceChildren(...rows.map((row) => {
+      const item = document.createElement("div");
+      item.className = "item";
+      item.dataset.code = row.code || "";
+      const change = Number(row.change_pct);
+      const previous = lastPrices[row.code];
+      if (previous != null && Number(row.price) !== previous) item.classList.add(Number(row.price) > previous ? "flash-up" : "flash-down");
+      lastPrices[row.code] = Number(row.price);
+      const label = document.createElement("span");
+      label.className = "watch";
+      const name = document.createElement("b");
+      name.textContent = (row.code || "") + " " + (row.name || "");
+      const meta = document.createElement("span");
+      meta.className = "hint";
+      meta.textContent = "量 " + (row.volume == null ? "—" : Number(row.volume).toLocaleString("zh-CN")) + " · " + px(row.price) + " · " + clockTime(row.exchange_timestamp);
+      const price = document.createElement("span");
+      price.className = "px num " + toneClass(change);
+      price.textContent = px(row.price);
+      const chg = document.createElement("span");
+      chg.className = "num " + toneClass(change);
+      chg.textContent = (change > 0 ? "+" : "") + (Number.isFinite(change) ? change.toFixed(2) : "—") + "%";
+      label.append(name, price, meta, chg);
+      item.append(label);
+      return item;
+    }));
+    renderQuoteHeader(rows);
+    renderWatchBreadth(rows);
+    applyMarketFilter();
+  }
+  function renderWatchBreadth(rows) {
+    const node = document.getElementById("watch-breadth");
+    if (!node) return;
+    const valid = (rows || []).filter((row) => Number.isFinite(Number(row.change_pct)));
+    if (!valid.length) { node.textContent = ""; return; }
+    const up = valid.filter((row) => Number(row.change_pct) > 0).length;
+    const down = valid.filter((row) => Number(row.change_pct) < 0).length;
+    node.textContent = "自选上涨 " + up + " · 下跌 " + down;
+  }
+  let selectedOrderId = null;
+  function setLoadState(text) {
+    const node = document.getElementById("load-state");
+    if (node) node.textContent = "加载状态：" + text;
+  }
+  function showDataError(message) {
+    const node = document.getElementById("data-error");
+    if (!node) return;
+    node.hidden = false;
+    node.textContent = "数据错误：" + message + "。未写入伪造数值。";
+  }
+  function clearDataError() {
+    const node = document.getElementById("data-error");
+    if (node) node.hidden = true;
+  }
+  function validDashboard(data) {
+    return Boolean(data && data.label === "SIMULATED/PAPER" && data.live_permission === false && Array.isArray(data.quotes) && Array.isArray(data.orders) && data.terminal);
+  }
+  function statusLabel(status) {
+    const text=String(status||"").toUpperCase();
+    const labels={CREATED:"已创建",SUBMITTED:"已提交",PARTIAL:"部分成交",FILLED:"已成交",CANCELLED:"已撤销",REJECTED:"已拒绝",BLOCKED:"执行受阻",UNKNOWN:"状态待核实"};
+    return labels[text] || text.replace(/_/g," ");
+  }
+  function lifecycleNodes(order) {
+    const timeline = ((lastDashboard && lastDashboard.terminal && lastDashboard.terminal.order_timelines) || {})[order.order_id] || [];
+    const stages = new Set(timeline.map((row) => row.stage));
+    const rejected = order.status === "REJECTED" || stages.has("REJECTED");
+    const filled = order.status === "FILLED" || stages.has("FILLED");
+    const submitted = stages.has("SUBMITTED") || filled || order.status === "PARTIAL" || order.status === "CANCELLED";
+    const risk = stages.has("RISK_CHECK") || submitted || rejected;
+    const created = stages.has("CREATED") || risk || Boolean(order.order_id);
+    return [
+      ["创建", created ? "done" : ""],
+      ["风控", rejected ? "bad" : risk ? "done" : ""],
+      ["提交", rejected ? "" : submitted ? "done" : ""],
+      ["成交", filled ? "done" : order.status === "PARTIAL" ? "on" : ""]
+    ];
+  }
+  function renderOrders(rows) {
+    const root = document.getElementById("orders");
+    const count = document.getElementById("order-count");
+    if (count) count.textContent = "订单记录 " + (rows && rows.length ? rows.length : 0) + " 条";
+    if (!rows || !rows.length) {
+      root.replaceChildren(createItem("当前没有模拟订单", "无记录"));
+      return;
+    }
+    root.replaceChildren(...rows.map((row) => {
+      const item = document.createElement("div");
+      item.className = "item order order-card " + (row.side === "sell" ? "sell" : "buy");
+      item.dataset.orderId = row.order_id || "";
+      const body = document.createElement("div");
+      body.style.flex = "1";
+      const top = document.createElement("div");
+      top.className = "order-top";
+      const title = document.createElement("div");
+      title.className = "order-title";
+      title.textContent = displaySide(row.side || "") + " " + (row.code || "");
+      const pill = document.createElement("span");
+      const status = String(row.status || "");
+      pill.className = "pill " + (status === "PARTIAL" ? "partial" : status === "FILLED" ? "filled" : status === "REJECTED" || status === "CANCELLED" ? "rejected" : "");
+      pill.textContent = statusLabel(status);
+      item.dataset.status = status;
+      top.append(title, pill);
+      const meta = document.createElement("div");
+      meta.className = "hint num";
+      const qty = Number(row.quantity) || 0;
+      const filled = Number(row.filled) || 0;
+      meta.textContent = (row.order_id || "") + " · 已成交 " + filled + " / " + (row.quantity ?? "—");
+      const reason = document.createElement("div");
+      reason.className = "hint";
+      const timeline = ((lastDashboard && lastDashboard.terminal && lastDashboard.terminal.order_timelines) || {})[row.order_id] || [];
+      const reject = timeline.find((event) => String(event.detail || "").includes("limit") || event.stage === "REJECTED");
+      reason.textContent = status === "REJECTED" ? ("拒绝原因 · " + reasonText(reject && reject.detail)) : "";
+      const bar = document.createElement("div");
+      bar.className = "progress" + (status === "FILLED" ? " done" : "") + (status === "REJECTED" ? " reject" : "");
+      const fill = document.createElement("i");
+      fill.style.width = (qty ? Math.round(filled / qty * 100) : 0) + "%";
+      bar.append(fill);
+      const stepper = document.createElement("div");
+      stepper.className = "stepper";
+      for (const [name, tone] of lifecycleNodes(row)) {
+        const node = document.createElement("div");
+        node.className = "node" + (tone ? " " + tone : "");
+        const dot = document.createElement("i");
+        const label = document.createElement("span");
+        label.textContent = name;
+        node.append(dot, label);
+        stepper.append(node);
+      }
+      body.append(top, meta, reason, bar, stepper);
+      item.append(body);
+      return item;
+    }));
+  }
+  function renderOrderTimeline(orderId) {
+    const root = document.getElementById("order-timeline");
+    if (!root || !lastDashboard || !lastDashboard.terminal) return;
+    const timeline = (lastDashboard.terminal.order_timelines || {})[orderId] || [];
+    if (!timeline.length) {
+      root.replaceChildren(createItem("当前没有订单时间线", "无记录"));
+      return;
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "timeline";
+    for (const row of timeline) {
+      const step = document.createElement("div");
+      step.className = "step";
+      const time = document.createElement("span");
+      time.className = "num";
+      time.textContent = clockTime(row.created_at);
+      const detail = document.createElement("span");
+      const human = document.createElement("span");
+      human.textContent = displayStage(row.stage) + (row.detail ? " · " + reasonText(row.detail) : "");
+      detail.append(human);
+      step.append(time, detail);
+      wrap.append(step);
+    }
+    root.replaceChildren(wrap);
+  }
+  function capabilityClass(value) {
+    const text = String(value || "");
+    if (text.includes("blocked")) return "blocked";
+    if (text.includes("approx") || text.includes("APPROX") || text.includes("LONG_ONLY")) return "approx";
+    return "genuine";
+  }
+  function metricFrom(row, name) {
+    if (row[name] != null && row[name] !== "") return row[name];
+    const match = String(row.backtest || "").match(new RegExp(name + "=(-?[0-9.]+)"));
+    return match ? match[1] : null;
+  }
+  function backtestSummary(row) {
+    const text = String(row.backtest || "");
+    if (!text || text === "waiting_for_bars") return "回测等待K线";
+    if (text === "running") return "回测进行中";
+    if (text === "complete no_trades") return "回测完成 · 无成交";
+    if (text.includes("blocked")) return "回测阻断";
+    if (text.startsWith("complete")) {
+      const trades = metricFrom(row, "trades");
+      return "回测完成" + (trades == null ? "" : " · 成交 " + trades);
+    }
+    return "回测 " + displayStatus(row.status || "未完成");
+  }
+  const FAMILY_COLORS = ["#6ea8ff", "#c084fc", "#1fbf75", "#e0b15a", "#f04444", "#67e8f9", "#a78bfa", "#34d399"];
+  function renderStrategies(rows) {
+    const root = document.getElementById("strategies");
+    if (!rows || !rows.length) {
+      root.replaceChildren(createItem("当前没有策略记录", "无记录"));
+      return;
+    }
+    root.replaceChildren(...rows.map((row, index) => {
+      const item = document.createElement("div");
+      item.className = "item strat-card";
+      item.dataset.family = row.family || "";
+      item.dataset.capability = String(row.capability || row.status || "").toLowerCase();
+      item.style.borderLeftColor = FAMILY_COLORS[index % FAMILY_COLORS.length];
+      const body = document.createElement("div");
+      body.style.flex = "1";
+      const title = document.createElement("div");
+      title.className = "name";
+      title.textContent = displayFamily(row.family);
+      const family = document.createElement("span");
+      family.className = "family";
+      family.textContent = displayStatus(row.status) + " · 信号 " + displaySide(row.signal || "无");
+      const pill = document.createElement("span");
+      pill.className = "pill " + capabilityClass(row.capability || row.status);
+      pill.textContent = displayCapability(row.capability || row.status || "");
+      pill.style.marginTop = "6px";
+      const metrics = document.createElement("div");
+      metrics.className = "strat-metrics";
+      const win = metricFrom(row, "win_rate");
+      const ret = document.createElement("div");
+      const retValue = document.createElement("b");
+      retValue.className = "num " + toneClass(row.net_return);
+      retValue.textContent = row.net_return == null ? "—" : pctPoints(row.net_return);
+      const retLabel = document.createElement("span");
+      retLabel.textContent = "净收益";
+      ret.append(retValue, retLabel);
+      const winBox = document.createElement("div");
+      const winValue = document.createElement("b");
+      winValue.className = "num";
+      winValue.textContent = win == null ? "—" : pctPoints(win);
+      const winLabel = document.createElement("span");
+      winLabel.textContent = "胜率";
+      winBox.append(winValue, winLabel);
+      metrics.append(ret, winBox);
+      const summary = document.createElement("div");
+      summary.className = "hint";
+      summary.textContent = backtestSummary(row);
+      body.append(title, family, pill, metrics, summary);
+      item.append(body);
+      return item;
+    }));
+  }
+  function renderAlerts(rows) {
+    const root = document.getElementById("alerts");
+    if (!rows || !rows.length) {
+      root.replaceChildren(createItem("当前没有告警", "无记录"));
+      return;
+    }
+    root.replaceChildren(...rows.map((row) => {
+      const item = document.createElement("div");
+      item.className = "item";
+      const severity = String(row.severity || "INFO").toUpperCase();
+      const icon = document.createElement("span");
+      icon.className = "sev " + (severity.includes("ERROR") || severity.includes("CRIT") || severity.includes("BLOCK") ? "bad" : severity.includes("WARN") ? "warn" : "info");
+      icon.textContent = severity.includes("WARN") || severity.includes("ERROR") || severity.includes("BLOCK") ? "!" : "i";
+      const body = document.createElement("span");
+      body.style.flex = "1";
+      const message = document.createElement("div");
+      message.textContent = row.message ?? "";
+      const meta = document.createElement("div");
+      meta.className = "hint";
+      meta.textContent = severity + (row.created_at ? " · " + clockTime(row.created_at) : "");
+      body.append(message, meta);
+      item.append(icon, body);
+      return item;
+    }));
+  }
+  let selectedPosition = null;
+  function renderPositions(rows) {
+    const root = document.getElementById("positions");
+    const detailed = (lastDashboard && lastDashboard.terminal && lastDashboard.terminal.positions) || [];
+    const source = detailed.length ? detailed : rows;
+    if (!source || !source.length) {
+      root.replaceChildren(createItem("当前没有模拟持仓", "无记录"));
+      return;
+    }
+    root.replaceChildren(...source.map((row) => {
+      const item = document.createElement("div");
+      item.className = "item";
+      const body = document.createElement("div");
+      body.style.flex = "1";
+      const title = document.createElement("div");
+      title.textContent = (row.code || "") + " 数量 " + (row.quantity ?? "");
+      const meta = document.createElement("div");
+      meta.className = "hint num";
+      meta.textContent = "可卖 " + (row.sellable ?? "—") + " · 成本 " + px(row.avg_cost) + " · 现价 " + px(row.last) + " · 盈亏 " + money(row.unrealized_pnl) + " · 权重 " + (row.weight == null ? "—" : pctPoints(row.weight));
+      body.append(title, meta);
+      item.append(body);
+      return item;
+    }));
+  }
+  async function loadControlPanels() {
+    if (!lastDashboard) setLoadState("加载中");
+    await Promise.all([
+      api("/api/positions").then((data) => renderPositions(data.positions || [])).catch((error) => renderPanelError("positions", error)),
+      api("/api/orders").then((data) => renderOrders(data.orders || [])).catch((error) => renderPanelError("orders", error)),
+      api("/api/alerts").then((data) => renderAlerts(data.alerts || [])).catch((error) => renderPanelError("alerts", error)),
+      loadPanel("reports", "/api/reports", "reports", "当前没有报告", (row) => [row.title ?? "", "PAPER"]),
+      loadPanel("research", "/api/research", "research", "当前没有研究记录", (row) => [row.title ?? "", row.label || "SIMULATED/PAPER"]),
+      api("/api/market").then((data) => renderQuotes(data.quotes || [])).catch((error) => renderPanelError("market", error)),
+      loadDashboardCharts(),
+      api("/api/strategies").then((data) => renderStrategies(data.strategies || [])).catch((error) => renderPanelError("strategies", error)),
+      loadPanel("exits", "/api/exits", "exits", "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), statusLabel(row.status || "")]),
+      loadPanel("signals", "/api/signals", "signals", "当前没有模拟信号", (row) => [(row.code ?? "") + " " + displayFamily(row.family), displaySide(row.side || "")]),
+      api("/api/risk").then((data) => {
+        const rows = data.risk || [];
+        const duplicate = rows.length === 1 && rows[0].summary === "exposure";
+        const root = document.getElementById("risk");
+        if (duplicate) { root.replaceChildren(); root.hidden = true; return; }
+        root.hidden = false;
+        renderList("risk", rows, "当前没有风险记录", (row) => {
+          const usage = typeof row.usage === "number" ? pctPoints(row.usage) : (row.usage || "");
+          const limit = typeof row.limit === "number" ? pctPoints(row.limit) : (row.limit || "");
+          return [(row.summary || "") + (usage ? " 用量 " + usage : "") + (limit ? " / 上限 " + limit : ""), "限额"];
+        });
+      }).catch((error) => renderPanelError("risk", error)),
+      loadPanel("cash", "/api/cash", "cash", "当前没有模拟现金", (row) => ["现金 " + money(row.cash) + " 持仓市值 " + money(row.market_value), "现金"]),
+      loadPanel("fills", "/api/fills", "fills", "当前没有模拟成交", (row) => [(row.code ?? "") + " " + (row.side ?? "") + " " + (row.quantity ?? "") + " · SIMULATED/PAPER", row.side || ""]),
+      loadPanel("notifications", "/api/notifications?after_seq=0", "notifications", "当前没有通知", (row) => [row.body ?? "", "seq " + (row.seq ?? "")])
+    ]);
+    if (lastDashboard) renderTerminal(lastDashboard);
+    applyStrategyFilter();
+    applyOrderFilter();
+    bindDetailClicks();
+    if (selectedOrderId) renderOrderTimeline(selectedOrderId);
+    const failed = document.getElementById("data-error") && !document.getElementById("data-error").hidden;
+    if (!failed) setLoadState(lastDashboard ? "已同步引擎步进 " + lastDashboard.step : "读取结束");
+    if (!navigator.onLine) showOffline();
+  }
+  let pollTimer = null;
+  let lastDashboard = null;
+  function stopPolling() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(() => { if (sessionToken && navigator.onLine) loadControlPanels(); }, 2000);
+  }
+  function fitCanvas(canvas) {
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.max(1, Math.floor(canvas.clientWidth * ratio));
+    const height = Math.max(1, Math.floor(canvas.clientHeight * ratio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return {ctx, width: canvas.clientWidth, height: canvas.clientHeight};
+  }
+  function drawSeries(canvasId, points, valueKey, color) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const {ctx, width, height} = fitCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+    if (width < 48 || height < 32 || !points || !points.length) return;
+    const series = points.map((row) => Number(row[valueKey]));
+    const min = Math.min(...series);
+    const max = Math.max(...series);
+    const span = max - min || 1;
+    ctx.strokeStyle = "#243044";
+    ctx.beginPath();
+    ctx.moveTo(36, 8);
+    ctx.lineTo(36, height - 16);
+    ctx.lineTo(width - 6, height - 16);
+    ctx.stroke();
+    ctx.fillStyle = "#8b97a8";
+    ctx.font = "10px sans-serif";
+    ctx.fillText(max.toFixed(2), 2, 12);
+    ctx.fillText(min.toFixed(2), 2, height - 18);
+    ctx.strokeStyle = color || "#75d6ad";
+    ctx.beginPath();
+    series.forEach((value, index) => {
+      const x = 40 + (index / Math.max(series.length - 1, 1)) * (width - 48);
+      const y = height - 18 - ((value - min) / span) * (height - 28);
+      if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+  let donutProgress = 1;
+  let donutKey = "";
+  function drawDonut(canvasId, rows, key) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const {ctx, width, height} = fitCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+    if (width < 80 || height < 40) return;
+    const colors = ["#6ea8ff", "#1fbf75", "#e0b15a", "#c084fc", "#f04444", "#67e8f9"];
+    const total = (rows || []).reduce((sum, row) => sum + Math.max(0, Number(row.weight) || 0), 0) || 1;
+    const nextKey = JSON.stringify((rows || []).map((row) => [row[key], row.weight]));
+    if (nextKey !== donutKey && !reduceMotion) {
+      donutKey = nextKey;
+      donutProgress = 0;
+      const started = performance.now();
+      const step = (now) => {
+        donutProgress = Math.min(1, (now - started) / 420);
+        drawDonut(canvasId, rows, key);
+        if (donutProgress < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      return;
+    }
+    donutKey = nextKey;
+    let angle = -Math.PI / 2;
+    const cx = width / 2, cy = height / 2, radius = Math.min(width, height) / 2 - 8;
+    (rows || []).forEach((row, index) => {
+      const slice = Math.max(0, Number(row.weight) || 0) / total * Math.PI * 2 * donutProgress;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.fillStyle = colors[index % colors.length];
+      ctx.arc(cx, cy, radius, angle, angle + slice);
+      ctx.closePath();
+      ctx.fill();
+      angle += slice;
+    });
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "#eef3f8";
+    ctx.font = "700 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(String((rows || []).length), cx, cy - 2);
+    ctx.fillStyle = "#8b97a8";
+    ctx.font = "10px sans-serif";
+    ctx.fillText("ASSETS", cx, cy + 14);
+    ctx.textAlign = "left";
+    const legend = document.getElementById("alloc-legend");
+    if (legend) {
+      legend.replaceChildren(...(rows || []).map((row, index) => {
+        const line = document.createElement("div");
+        const name = document.createElement("span");
+        const dot = document.createElement("i");
+        dot.style.background = colors[index % colors.length];
+        name.append(dot, document.createTextNode(row[key] || ""));
+        const pct = document.createElement("span");
+        pct.className = "num";
+        pct.textContent = pctPoints(row.weight);
+        line.append(name, pct);
+        return line;
+      }));
+    }
+  }
+  const chartState = {timeframe: "1m", code: "600000", offset: 0, count: 36, crosshair: null, bars: []};
+  let chartFrame = 0;
+  let lastBarKey = "";
+  function visibleBars() {
+    const bars = chartState.bars || [];
+    const count = Math.max(8, Math.min(chartState.count, bars.length || 8));
+    const end = Math.max(count, bars.length - chartState.offset);
+    return bars.slice(Math.max(0, end - count), end);
+  }
+  function movingAverage(values, windowSize, index) {
+    const slice = values.slice(Math.max(0, index - windowSize + 1), index + 1);
+    return slice.reduce((sum, value) => sum + value, 0) / slice.length;
+  }
+  function drawVolume(bars) {
+    const canvas = document.getElementById("volume-bars");
+    if (!canvas) return;
+    const {ctx, width, height} = fitCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+    const shown = bars || [];
+    if (!shown.length) return;
+    const volumeMax = Math.max(...shown.map((row) => Number(row.volume) || 0), 1);
+    const slot = width / shown.length;
+    shown.forEach((row, index) => {
+      const up = Number(row.close) >= Number(row.open);
+      const volH = ((Number(row.volume) || 0) / volumeMax) * (height - 8);
+      ctx.fillStyle = up ? upColor() : downColor();
+      ctx.fillRect(index * slot + 1, height - volH, Math.max(2, slot - 2), volH);
+    });
+  }
+  function paintCandles(shown, progress) {
+    const canvas = document.getElementById("kline");
+    if (!canvas) return;
+    const {ctx, width: cssW, height: cssH} = fitCanvas(canvas);
+    ctx.clearRect(0, 0, cssW, cssH);
+    const scale = document.getElementById("chart-scale");
+    if (scale) scale.textContent = "显示 " + shown.length + " 根K线 · 偏移 " + chartState.offset + (shown[0] ? " · 自 " + shown[0].ts : "");
+    if (!shown.length) return;
+    const highs = shown.map((row) => Number(row.high));
+    const lows = shown.map((row) => Number(row.low));
+    const min = Math.min(...lows);
+    const max = Math.max(...highs);
+    const span = max - min || 1;
+    const priceBottom = cssH - 8;
+    const left = 46;
+    const width = Math.max(3, Math.floor((cssW - left - 8) / shown.length) - 2);
+    ctx.strokeStyle = "#243044";
+    ctx.fillStyle = "#8b97a8";
+    ctx.font = "10px sans-serif";
+    for (let i = 0; i < 4; i++) {
+      const y = 10 + i * ((priceBottom - 18) / 3);
+      const value = max - (span * i / 3);
+      ctx.beginPath();
+      ctx.moveTo(left, y);
+      ctx.lineTo(cssW - 6, y);
+      ctx.stroke();
+      ctx.fillText(value.toFixed(2), 4, y + 3);
+    }
+    const closes = shown.map((row) => Number(row.close));
+    function strokeMa(windowSize, color) {
+      ctx.beginPath();
+      shown.forEach((row, index) => {
+        const ma = movingAverage(closes, windowSize, index);
+        const x = left + index * (width + 2) + width / 2;
+        const y = 8 + (1 - (ma - min) / span) * (priceBottom - 16);
+        if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+    strokeMa(5, "#6ea8ff");
+    strokeMa(10, "#e0b15a");
+    shown.forEach((row, index) => {
+      const last = index === shown.length - 1;
+      const grow = last ? progress : 1;
+      const x = left + index * (width + 2);
+      const yHigh = 8 + (1 - (Number(row.high) - min) / span) * (priceBottom - 16);
+      const yLow = 8 + (1 - (Number(row.low) - min) / span) * (priceBottom - 16);
+      const yOpen = 8 + (1 - (Number(row.open) - min) / span) * (priceBottom - 16);
+      const yClose = 8 + (1 - (Number(row.close) - min) / span) * (priceBottom - 16);
+      const mid = (yOpen + yClose) / 2;
+      const top = mid + (Math.min(yOpen, yClose) - mid) * grow;
+      const bot = mid + (Math.max(yOpen, yClose) - mid) * grow;
+      const up = Number(row.close) >= Number(row.open);
+      ctx.strokeStyle = up ? upColor() : downColor();
+      ctx.beginPath();
+      ctx.moveTo(x + width / 2, yHigh);
+      ctx.lineTo(x + width / 2, yLow);
+      ctx.stroke();
+      ctx.fillStyle = up ? upColor() : downColor();
+      ctx.fillRect(x, top, width, Math.max(2, bot - top));
+    });
+    if (chartState.crosshair != null && shown[chartState.crosshair]) {
+      const row = shown[chartState.crosshair];
+      const x = left + chartState.crosshair * (width + 2) + width / 2;
+      const y = 8 + (1 - (Number(row.close) - min) / span) * (priceBottom - 16);
+      ctx.strokeStyle = "#d5deea";
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, cssH);
+      ctx.stroke();
+      ctx.fillStyle = "#6ea8ff";
+      ctx.beginPath();
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      const readout = document.getElementById("chart-readout");
+      if (readout) {
+        readout.hidden = false;
+        const title = document.createElement("div");
+        title.textContent = "十字光标 " + chartState.code + " " + chartState.timeframe + " " + clockTime(row.ts);
+        const grid = document.createElement("div");
+        grid.className = "ohlc";
+        [["开", px(row.open)], ["高", px(row.high)], ["低", px(row.low)], ["收", px(row.close)], ["量", Number(row.volume || 0).toLocaleString("zh-CN")]].forEach(([name, value]) => {
+          const cell = document.createElement("span");
+          cell.textContent = name + " " + value;
+          grid.append(cell);
+        });
+        readout.replaceChildren(title, grid);
+        const tipW = readout.offsetWidth || 168;
+        const tipH = readout.offsetHeight || 72;
+        let tipLeft = x + 12;
+        if (tipLeft + tipW > cssW - 8) tipLeft = x - tipW - 12;
+        let tipTop = y - tipH - 10;
+        if (tipTop < 8) tipTop = Math.min(cssH - tipH - 8, y + 12);
+        readout.style.left = Math.max(8, tipLeft) + "px";
+        readout.style.top = Math.max(8, tipTop) + "px";
+      }
+    } else {
+      const readout = document.getElementById("chart-readout");
+      if (readout) readout.hidden = true;
+    }
+  }
+  function drawCandles(bars) {
+    chartState.bars = bars || [];
+    const shown = visibleBars();
+    drawVolume(shown);
+    const last = shown.length ? shown[shown.length - 1] : null;
+    const key = last ? [last.ts, last.open, last.high, last.low, last.close, last.volume].join(":") : "";
+    if (!reduceMotion && last && lastBarKey && key !== lastBarKey && chartState.crosshair == null) {
+      lastBarKey = key;
+      const started = performance.now();
+      const token = ++chartFrame;
+      const step = (now) => {
+        if (token !== chartFrame) return;
+        const progress = Math.min(1, (now - started) / 280);
+        paintCandles(visibleBars(), progress);
+        if (progress < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      return;
+    }
+    lastBarKey = key;
+    paintCandles(shown, 1);
+  }
+  function chartBarsFromDashboard(data) {
+    const terminalBars = data && data.terminal && data.terminal.bars && data.terminal.bars[chartState.code];
+    if (terminalBars && terminalBars[chartState.timeframe]) return terminalBars[chartState.timeframe];
+    return (data && data.bars && (data.bars[chartState.code] || data.bars["600000"])) || [];
+  }
+  function bindChart() {
+    const canvas = document.getElementById("kline");
+    if (!canvas || canvas.dataset.bound) return;
+    canvas.dataset.bound = "1";
+    let dragX = null;
+    let dragTravel = 0;
+    const locate = (clientX) => {
+      const rect = canvas.getBoundingClientRect();
+      const shown = visibleBars();
+      if (!shown.length) return;
+      const ratio = Math.max(0, Math.min(0.999, (clientX - rect.left) / rect.width));
+      chartState.crosshair = Math.floor(ratio * shown.length);
+      paintCandles(shown, 1);
+    };
+    canvas.addEventListener("pointerdown", (event) => { dragX = event.clientX; dragTravel = 0; locate(event.clientX); });
+    canvas.addEventListener("pointermove", (event) => {
+      if (dragX == null) { locate(event.clientX); return; }
+      const delta = event.clientX - dragX;
+      dragTravel += delta;
+      dragX = event.clientX;
+      if (Math.abs(dragTravel) > 12) {
+        chartState.offset = Math.max(0, Math.min((chartState.bars.length || 1) - 1, chartState.offset + (dragTravel < 0 ? 1 : -1)));
+        dragTravel = 0;
+        drawCandles(chartState.bars);
+      } else locate(event.clientX);
+    });
+    canvas.addEventListener("pointerup", () => { dragX = null; dragTravel = 0; });
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      chartState.count = Math.max(8, Math.min(80, chartState.count + (event.deltaY > 0 ? 4 : -4)));
+      drawCandles(chartState.bars);
+    }, {passive: false});
+    let pinch = null;
+    canvas.addEventListener("touchstart", (event) => {
+      if (event.touches.length === 2) pinch = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+    }, {passive: true});
+    canvas.addEventListener("touchmove", (event) => {
+      if (event.touches.length === 2 && pinch) {
+        const next = Math.hypot(event.touches[0].clientX - event.touches[1].clientX, event.touches[0].clientY - event.touches[1].clientY);
+        chartState.count = Math.max(8, Math.min(80, chartState.count + (next < pinch ? 2 : -2)));
+        pinch = next;
+        drawCandles(chartState.bars);
+      }
+    }, {passive: true});
+  }
+  function gaugeItem(name, usage, limit) {
+    const item = document.createElement("div");
+    item.className = "gauge";
+    const ratio = Math.max(0, Number(limit) ? Number(usage) / Number(limit) : 0);
+    const tone = ratio >= 1 ? "bad" : ratio >= 0.8 ? "warn" : "ok";
+    const row = document.createElement("div");
+    row.className = "row";
+    const label = document.createElement("span");
+    label.textContent = name;
+    const value = document.createElement("span");
+    value.className = "num";
+    value.textContent = "用量 " + pctPoints(usage) + " / 上限 " + pctPoints(limit);
+    row.append(label, value);
+    const meter = document.createElement("div");
+    meter.className = "meter " + tone;
+    const fill = document.createElement("i");
+    fill.style.width = "0%";
+    meter.append(fill);
+    item.append(row, meter);
+    requestAnimationFrame(() => { fill.style.width = Math.round(Math.min(1, ratio) * 100) + "%"; });
+    return item;
+  }
+  async function loadDashboardCharts() {
+    try {
+      const data = await api("/api/dashboard");
+      if (!validDashboard(data)) {
+        showDataError("dashboard 响应缺少 SIMULATED/PAPER 引擎字段");
+        setLoadState("响应无效，保留上次状态");
+        return;
+      }
+      clearDataError();
+      lastDashboard = data;
+      const stale = document.getElementById("stale-banner");
+      if (stale) stale.hidden = data.freshness !== "stale";
+      const reconnect = document.getElementById("reconnect-banner");
+      if (reconnect) reconnect.hidden = true;
+      const clock = document.getElementById("engine-clock");
+      const quote = (data.quotes || [])[0] || {};
+      if (clock) clock.textContent = "引擎步进 " + data.step + " · 行情时间 " + (quote.exchange_timestamp || "无") + " · 会话 " + (data.session_date || "");
+      const fresh = document.getElementById("freshness");
+      if (navigator.onLine) fresh.textContent = "数据新鲜度：" + (data.freshness || "unknown") + " · " + (data.label || "SIMULATED/PAPER") + " · step " + (data.step ?? "");
+      const dot = document.getElementById("fresh-dot");
+      if (dot) dot.className = "dot" + (data.freshness === "fresh" ? "" : " stale");
+      const live = document.getElementById("safety-live");
+      if (live) live.textContent = data.live_permission === false ? "LIVE PERMISSION FALSE" : "LIVE PERMISSION TRUE";
+      bindChart();
+      drawCandles(chartBarsFromDashboard(data));
+      renderQuoteHeader(data.quotes || []);
+      drawSeries("equity-curve", data.equity_curve || [], "equity", "#75d6ad");
+      drawSeries("drawdown-curve", (data.terminal && data.terminal.drawdown_curve) || data.equity_curve || [], data.terminal ? "drawdown" : "equity", "#e0b15a");
+      renderTerminal(data);
+      const riskRoot = document.getElementById("account-risk");
+      riskRoot.replaceChildren(
+        createItem("现金 " + money(data.cash) + " 净值 " + money(data.equity), "账户"),
+        createItem("暴露 " + pctPoints(data.exposure) + " 回撤 " + pctPoints(data.drawdown), "风险"),
+        createItem("集中度 " + pctPoints(data.concentration), "风险")
+      );
+      renderList("exits", data.exits || [], "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), statusLabel(row.status || "")]);
+      const valuesNode = document.getElementById("account-values");
+      if (valuesNode && sessionToken) {
+        valuesNode.textContent = "账户编号：china-paper\n现金：" + money(data.cash) + "\n市值：" + money(data.market_value) + "\n总资产：" + money(data.equity) + "\n持仓数量：" + ((data.positions || []).length);
+      }
+      applyMarketFilter();
+      const tileAccount = document.getElementById("tile-account");
+      const tileEquity = document.getElementById("tile-equity");
+      const tilePositions = document.getElementById("tile-positions");
+      const tileCash = document.getElementById("tile-cash");
+      const updated = document.getElementById("account-updated");
+      if (tileAccount) tileAccount.textContent = "china-paper";
+      if (tileEquity) tickNumber("tile-equity", data.equity, (value) => "¥" + money(value));
+      if (tilePositions) tilePositions.textContent = String((data.terminal && data.terminal.positions || data.positions || []).length);
+      if (tileCash) tileCash.textContent = money(data.cash);
+      if (updated) updated.textContent = "UPDATED " + clockTime(quote.exchange_timestamp);
+      bindDetailClicks();
+    } catch (error) {
+      document.getElementById("freshness").textContent = "数据新鲜度：读取失败，保留上次状态";
+      showDataError(error instanceof Error ? error.message : "dashboard 读取失败");
+      setLoadState("读取失败，保留上次状态");
+    }
+  }
+  function renderTerminal(data) {
+    const terminal = data.terminal || {};
+    const account = terminal.account || {};
+    const summary = document.getElementById("account-summary");
+    if (summary && account.net_liquidation != null) {
+      summary.replaceChildren(
+        createItem("净清算 " + money(account.net_liquidation) + " 现金 " + money(account.cash), "账户"),
+        createItem("购买力 " + money(account.buying_power) + " 已实现 " + money(account.realized_pnl), "账户"),
+        createItem("未实现 " + money(account.unrealized_pnl) + " 当日盈亏 " + money(account.daily_pnl), "账户")
+      );
+      const daily = document.getElementById("hero-daily");
+      const dailyLine = document.getElementById("hero-daily-line");
+      const unreal = document.getElementById("hero-unreal");
+      const real = document.getElementById("hero-real");
+      const dailyPct = account.net_liquidation ? Number(account.daily_pnl) / (Number(account.net_liquidation) - Number(account.daily_pnl) || 1) : 0;
+      if (daily) {
+        daily.textContent = money(account.daily_pnl);
+        daily.className = "v num " + toneClass(account.daily_pnl);
+      }
+      if (dailyLine) {
+        dailyLine.textContent = (Number(account.daily_pnl) > 0 ? "+" : "") + "¥" + money(account.daily_pnl) + "  (" + (dailyPct > 0 ? "+" : "") + (dailyPct * 100).toFixed(2) + "%)";
+        dailyLine.className = "num " + toneClass(account.daily_pnl);
+      }
+      if (unreal) unreal.textContent = money(account.unrealized_pnl);
+      if (real) real.textContent = money(account.realized_pnl);
+    }
+    const gauges = document.getElementById("risk-gauges");
+    if (gauges) {
+      const limits = terminal.limit_utilisation || [];
+      if (limits.length) gauges.replaceChildren(...limits.map((row) => gaugeItem(row.name, row.usage, row.limit)));
+      else gauges.replaceChildren(createItem("风险预算用量 " + pctPoints(data.risk_budget_usage), "上限 100%"));
+    }
+    const allocation = document.getElementById("allocation");
+    if (allocation) {
+      const securities = terminal.allocation_by_security || [];
+      const strategies = terminal.allocation_by_strategy || [];
+      const cashWeight = account.net_liquidation ? Math.max(0, Number(account.cash) / Number(account.net_liquidation)) : 0;
+      const donutRows = securities.concat(cashWeight ? [{code: "现金", weight: cashWeight}] : []);
+      drawDonut("alloc-security", donutRows, "code");
+      const rows = [].concat(securities, strategies);
+      renderList("allocation", rows, "当前没有配置", (row) => [(row.code || displayFamily(row.family) || "") + " 权重 " + pctPoints(row.weight) + " 市值 " + money(row.market_value ?? row.orders ?? ""), "配置"]);
+    }
+    const retries = document.getElementById("exit-retries");
+    if (retries) renderList("exit-retries", terminal.exit_retries || [], "当前没有退出重试", (row) => [(row.intent_id || "") + " " + (row.order_id || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "") + " " + reasonText(row.reason || ""), statusLabel(row.status || "") + " " + clockTime(row.submitted_at)]);
+    if ((terminal.positions || []).length) renderPositions(terminal.positions);
+    const showPosition = (code) => {
+      const detail = document.getElementById("position-detail");
+      if (!detail) return;
+      const row = (terminal.positions || []).find((entry) => entry.code === code);
+      if (!row) { detail.replaceChildren(createItem(code + " 当前无持仓", "明细")); return; }
+      detail.replaceChildren(
+        createItem(row.code + " 数量 " + row.quantity + " 可卖 " + row.sellable, "T+1"),
+        createItem("成本 " + px(row.avg_cost) + " 现价 " + px(row.last), "明细"),
+        createItem("市值 " + money(row.market_value) + " 盈亏 " + money(row.unrealized_pnl) + " 权重 " + pctPoints(row.weight), "明细")
+      );
+    };
+    for (const item of document.querySelectorAll("#positions .item")) {
+      item.onclick = () => {
+        const text = item.textContent || "";
+        const row = (terminal.positions || []).find((entry) => text.includes(entry.code));
+        if (!row) { document.getElementById("position-detail").replaceChildren(createItem(text, "明细")); return; }
+        selectedPosition = row.code;
+        showPosition(row.code);
+      };
+    }
+    // Keep an open detail panel in step with each poll.
+    if (selectedPosition) showPosition(selectedPosition);
+  }
+  function bindDetailClicks() {
+    for (const id of ["market", "orders", "strategies", "exits"]) {
+      for (const item of document.querySelectorAll("#" + id + " .item")) {
+        item.onclick = () => {
+          const detail = document.getElementById("detail");
+          if (detail) detail.replaceChildren(createItem(item.textContent, "SIMULATED/PAPER"));
+          if (id === "orders") {
+            const orders = (lastDashboard && lastDashboard.orders) || [];
+            const match = orders.find((row) => row.order_id && item.textContent.includes(row.order_id));
+            selectedOrderId = match ? match.order_id : selectedOrderId;
+            if (selectedOrderId) renderOrderTimeline(selectedOrderId);
+          }
+          if (id === "strategies") {
+            const root = document.getElementById("strategy-detail");
+            const family = item.dataset.family || (item.textContent || "").split(" · ")[0];
+            const row = ((lastDashboard && lastDashboard.strategies) || []).find((entry) => entry.family === family);
+            if (root) {
+              if (!row) root.replaceChildren(createItem(item.textContent, "SIMULATED/PAPER"));
+              else root.replaceChildren(
+                createItem(displayFamily(row.family) + " · " + displayCapability(row.capability || "") + " · " + displayStatus(row.status || ""), row.label || "SIMULATED/PAPER"),
+                createItem("信号 " + displaySide(row.signal || "无") + " · 排名 #" + (row.rank || ""), "SIMULATED/PAPER"),
+                createItem(backtestSummary(row) + (row.net_return == null ? "" : " · 净收益 " + pctPoints(row.net_return)), "SIMULATED/PAPER")
+              );
+            }
+          }
+          if (id === "market") {
+            const code = item.dataset.code || (item.textContent.includes("510300") ? "510300" : "600000");
+            chartState.code = code;
+            chartState.crosshair = null;
+            if (lastDashboard) {
+              drawCandles(chartBarsFromDashboard(lastDashboard));
+              renderQuoteHeader(lastDashboard.quotes || []);
+            }
+          }
+        };
+      }
+    }
+  }
+  function applyMarketFilter() {
+    const needle = (document.getElementById("market-filter").value || "").trim();
+    for (const item of document.querySelectorAll("#market .item")) {
+      item.hidden = Boolean(needle) && !item.textContent.includes(needle);
+    }
+  }
+  let strategyFilter = "all";
+  function applyStrategyFilter() {
+    for (const item of document.querySelectorAll("#strategies .item")) {
+      const text = item.textContent || "";
+      const blocked = String(item.dataset.capability || "").includes("blocked");
+      item.hidden = strategyFilter === "blocked" ? !blocked : strategyFilter === "running" ? blocked || text.includes("尚未") : false;
+    }
+  }
+  let orderFilter = "all";
+  function applyOrderFilter() {
+    for (const item of document.querySelectorAll("#orders .item")) {
+      item.hidden = orderFilter !== "all" && item.dataset.status !== orderFilter;
+    }
+  }
+  document.getElementById("market-filter").addEventListener("input", applyMarketFilter);
+  for (const button of document.querySelectorAll("[data-strategy-filter]")) {
+    button.addEventListener("click", () => {
+      strategyFilter = button.dataset.strategyFilter;
+      for (const other of document.querySelectorAll("[data-strategy-filter]")) other.setAttribute("aria-pressed", other === button ? "true" : "false");
+      applyStrategyFilter();
+    });
+  }
+  for (const button of document.querySelectorAll("[data-order-filter]")) {
+    button.addEventListener("click", () => {
+      orderFilter = button.dataset.orderFilter;
+      for (const other of document.querySelectorAll("[data-order-filter]")) other.setAttribute("aria-pressed", other === button ? "true" : "false");
+      applyOrderFilter();
+    });
+  }
+  function activateTab(name) {
+    for (const other of document.querySelectorAll("[data-tab]")) other.setAttribute("aria-pressed", other.dataset.tab === name ? "true" : "false");
+    for (const module of document.querySelectorAll(".module")) {
+      const on = module.dataset.module === name;
+      module.hidden = !on;
+      module.classList.toggle("enter", on && !reduceMotion);
+    }
+    if (name === "market" && lastDashboard) drawCandles(chartBarsFromDashboard(lastDashboard));
+    if (name === "account" && lastDashboard) {
+      drawSeries("equity-curve", lastDashboard.equity_curve || [], "equity", "#75d6ad");
+      drawSeries("drawdown-curve", (lastDashboard.terminal && lastDashboard.terminal.drawdown_curve) || [], "drawdown", "#e0b15a");
+      renderTerminal(lastDashboard);
+    }
+    window.scrollTo(0, 0);
+  }
+  for (const button of document.querySelectorAll("[data-tab]")) {
+    button.addEventListener("click", () => activateTab(button.dataset.tab));
+  }
+  for (const button of document.querySelectorAll("[data-timeframe]")) {
+    button.addEventListener("click", () => {
+      chartState.timeframe = button.dataset.timeframe;
+      chartState.offset = 0;
+      chartState.crosshair = null;
+      for (const other of document.querySelectorAll("[data-timeframe]")) other.setAttribute("aria-pressed", other === button ? "true" : "false");
+      if (lastDashboard) drawCandles(chartBarsFromDashboard(lastDashboard));
+      const readout = document.getElementById("chart-readout");
+      if (readout) {
+        readout.hidden = true;
+        readout.textContent = "十字光标：已切换 " + chartState.timeframe + "，点选K线读取OHLCV";
+      }
+    });
+  }
+  const zoomIn = document.getElementById("chart-zoom-in");
+  const zoomOut = document.getElementById("chart-zoom-out");
+  if (zoomIn) zoomIn.addEventListener("click", () => { chartState.count = Math.max(8, chartState.count - 12); if (chartState.bars.length) drawCandles(chartState.bars); });
+  if (zoomOut) zoomOut.addEventListener("click", () => { chartState.count = Math.min(80, chartState.count + 12); if (chartState.bars.length) drawCandles(chartState.bars); });
+  function showOffline() {
+    const banner = document.getElementById("offline-banner");
+    if (banner) banner.hidden = navigator.onLine;
+    const fresh = document.getElementById("freshness");
+    if (fresh && !navigator.onLine) fresh.textContent = "数据新鲜度：离线，显示的是上次成功读取的 SIMULATED/PAPER 状态";
+    const dot = document.getElementById("fresh-dot");
+    if (dot && !navigator.onLine) dot.className = "dot offline";
+    const reconnect = document.getElementById("reconnect-banner");
+    if (reconnect) reconnect.hidden = navigator.onLine;
+    if (!navigator.onLine && reconnect) reconnect.hidden = true;
+    if (navigator.onLine && sessionToken) {
+      if (reconnect) reconnect.hidden = false;
+      loadControlPanels();
+    }
+  }
+  window.addEventListener("online", showOffline);
+  window.addEventListener("offline", showOffline);
+  showOffline();
 </script>
 </body>
 </html>

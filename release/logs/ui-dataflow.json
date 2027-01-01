@@ -1,0 +1,147 @@
+[
+  {
+    "step": "loading",
+    "api": {
+      "load_state": "加载中"
+    },
+    "ui": {
+      "load_state": "加载状态：加载中"
+    }
+  },
+  {
+    "step": "initial-bar",
+    "api": {
+      "step": 1,
+      "price": 11.85,
+      "close": 11.85,
+      "bars": 80,
+      "ts": "2027-01-01T03:39:13.445715+08:00"
+    },
+    "ui": {
+      "market": "600000 SIMULATED stock\n11.85\n量 100,010 · 11.85 · 03:39:13\n+0.25%\n510300 SIMULATED ETF\n12.69\n量 100,010 · 12.69 · 03:39:13\n+0.24%",
+      "clock": "引擎步进 1 · 行情时间 2027-01-01T03:39:13.445715+08:00 · 会话 2026-12-31"
+    }
+  },
+  {
+    "step": "new-bar",
+    "api": {
+      "step": 2,
+      "price": 11.88,
+      "close": 11.88,
+      "ts": "2027-01-01T03:39:14.706800+08:00"
+    },
+    "ui": {
+      "market": "600000 SIMULATED stock\n11.88\n量 100,020 · 11.88 · 03:39:14\n+0.25%\n510300 SIMULATED ETF\n12.72\n量 100,020 · 12.72 · 03:39:14\n+0.24%",
+      "clock": "引擎步进 2 · 行情时间 2027-01-01T03:39:14.706800+08:00 · 会话 2026-12-31"
+    }
+  },
+  {
+    "step": "fill-cancel-retry",
+    "api": {
+      "filled": "retry-8-exit-600000-8-portfolio_optimization-1600-18-25",
+      "cancelled": "ord-8-machine_learning-sell-23",
+      "retry": "ord-8-portfolio_optimization-sell-19",
+      "retry_status": "PARTIAL",
+      "fill_stage": [
+        "CREATED",
+        "RISK_CHECK",
+        "SUBMITTED",
+        "FILLED"
+      ]
+    },
+    "ui": {
+      "orders": "SELL 600000\nCOMPLETED · FILLED\nretry-8-exit-600000-8-portfolio_optimization-1600-18-25 · 200 / 200 filled\nCreated\nRisk check\nSubmitted\nFilled\nSELL 600000\nCANCELLED · CANCELLED\nord-8-machine_learning-sell-23 · 200 / 400 filled\nCreated\nRisk check\nSubmitted\nFilled\nSELL 600000\nCANCELLED · CANCELLED\nord-8-adaptive_reinforcement-sell-21 · 400 / 800 filled\nCreated\nRisk check\nSubmitted\nFilled\nSELL 600000\nCANCELLED · CANCELLED\nord-8-portfolio_optimization-sell-19 · 800 / 1600 filled\nCreated\nRisk check\nSubmitted\nFilled\nSELL 510300\nCOMPLETED · FILLED\nretry-6-exit-510300-5-machine_learning-1500-7-17 · 1500 / 1500 filled\nCreated\nRisk check\nSubmitted\nFilled\nBUY 600000\nREJECTED · REJECTED\nord-6-portfolio_optimization-buy-13 · 0 / 1600 filled\nRejected · 总暴露超过 50% 上限\nCreated\nRisk check\nSubmitted\nFilled\nBUY 510300\nREJECTED · REJECTED\nord-6-machine_learning-buy-15 · 0 / 1600 filled\nRejected · 总暴露超过 50% 上限\nCreated\nRisk check\nSubmitted\nFilled\nBUY 600000\nREJECTED · REJECTED\nord-5-portfolio_optimization-buy-5 · 0 / 1600 filled\nRejected · 总暴露超过 50% 上限\nCreated\nRisk check\nSubmitted\nFilled\nBUY 510300\nREJECTED · REJECTED\nord-4-trend_momentum-buy-3 · 0 / 1500 filled\nRejected · 总暴露超过 50% 上限\nCreated\nRisk check\nSubmitted\nFilled\nBUY 600000\nCOMPLETED · FILLED\nord-1-portfolio_optimization-buy-2 · 1600 / 1600 filled\nCreated\nRisk check\nSubmitted\nFilled\nBUY 510300\nCOMPLETED · FILLED\nord-1-machine_learning-buy-1 · 1500 / 1500 filled\nCreated\nRisk check\nSubmitted\nFilled",
+      "timeline": "03:39:24\nCREATED · sell 600000 200\nsell 600000 200\n03:39:24\nRISK_CHECK · SIMULATED/PAPER risk sized 200\nSIMULATED/PAPER risk sized 200\n03:39:24\nSUBMITTED · PAPER\nPAPER\n03:39:25\nFILLED · 200 @ 11.93\n200 @ 11.93",
+      "retries": "exit-600000-8-portfolio_optimization-1600-18 ord-8-portfolio_optimization-sell-19 800/1600 partial\nPARTIAL 19:39:24\nexit-600000-8-portfolio_optimization-1600-18 ord-8-adaptive_reinforcement-sell-21 400/800 partial\nPARTIAL 19:39:24\nexit-600000-8-portfolio_optimization-1600-18 ord-8-machine_learning-sell-23 200/400 partial\nPARTIAL 19:39:24\nexit-600000-8-portfolio_optimization-1600-18 retry-8-exit-600000-8-portfolio_optimization-1600-18-25 200/200 filled\nFILLED 19:39:24\nexit-510300-5-machine_learning-1500-7 retry-6-exit-510300-5-machine_learning-1500-7-17 1500/1500 filled\nFILLED 19:39:22\nexit-510300-5-machine_learning-1500-7 block-exit-510300-5-machine_learning-1500-7-20270101T033919302429-8 0/1500 t_plus_one\nBLOCKED 19:39:19\nexit-510300-5-machine_learning-1500-7 block-exit-510300-5-machine_learning-1500-7-20270101T033919302429-10 0/1500 t_plus_one\nBLOCKED 19:39:19"
+    }
+  },
+  {
+    "step": "position",
+    "api": {
+      "code": "510300",
+      "quantity": 1500,
+      "sellable": 0,
+      "avg_cost": 12.55,
+      "cash": 81165.29332
+    },
+    "ui": {
+      "detail": "510300 数量 1500 可卖 0\nT+1\n成本 12.55 现价 12.55\n明细\n市值 18,825.00 盈亏 0.00 权重 18.83%\n明细",
+      "summary": "净清算 99,990.29 现金 81,165.29\n账户\n购买力 81,165.29 已实现 -9.71\n账户\n未实现 0.00 当日盈亏 -203.93\n账户",
+      "cash": "现金 81,165.29 持仓市值 18,825.00\n现金"
+    }
+  },
+  {
+    "step": "strategy-status",
+    "api": {
+      "family": "trend_momentum",
+      "status": "genuine",
+      "signal": "no_new_order",
+      "backtest": "complete net_return=-0.0002 trades=18 win_rate=1.0000 max_drawdown=0.0015",
+      "rank": 5
+    },
+    "ui": {
+      "strategies": "portfolio_optimization\ngenuine · 信号 sell 600000\ngenuine / factor neutrality approximation\n5.11%\n净收益\n96.77%\n胜率\n回测完成 · 成交 45\nvolatility\ngenuine · 信号 no_new_order\ngenuine / VRP blocked\n0.12%\n净收益\n0.00%\n胜率\n回测完成 · 成交 2 · blocked\nadaptive_reinforcement\ngenuine · 信号 no_new_order\ngenuine / RL approximation\n0.08%\n净收益\n100.00%\n胜率\n回测完成 · 成交 18\nmachine_learning\ngenuine · 信号 no_new_order\ngenuine\n0.01%\n净收益\n100.00%\n胜率\n回测完成 · 成交 18\ntrend_momentum\ngenuine · 信号 no_new_order\ngenuine\n-0.02%\n净收益\n100.00%\n胜率\n回测完成 · 成交 18\nmulti_factor\ngenuine · 信号 no_new_order\ngenuine / value blocked_on_data\n-0.10%\n净收益\n100.00%\n胜率\n回测完成 · 成交 17 · blocked\nmarket_microstructure\nblocked_on_data · 信号 blocked_on_data\nblocked_on_data\n—\n净收益\n—\n胜率\n回测阻断 · blocked\nstatistical_arbitrage\nlong_only_approximation · 信号 no_order\nLONG_ONLY_APPROXIMATION\n—\n净收益\n—\n胜率\n回测完成 · 无成交 · LONG_ONLY"
+    }
+  },
+  {
+    "step": "stale",
+    "api": {
+      "freshness": "stale",
+      "step": 10,
+      "price": 11.79
+    },
+    "ui": {
+      "freshness": "数据新鲜度：stale · SIMULATED/PAPER · step 10",
+      "market": "600000 SIMULATED stock\n11.79\n量 100,100 · 11.79 · 03:39:30\n-0.59%\n510300 SIMULATED ETF\n12.59\n量 100,100 · 12.59 · 03:39:30\n+0.32%"
+    }
+  },
+  {
+    "step": "reconnect-feed",
+    "api": {
+      "freshness": "fresh",
+      "step": 11
+    },
+    "ui": {
+      "clock": "引擎步进 11 · 行情时间 2027-01-01T03:39:37.740390+08:00 · 会话 2027-01-04"
+    }
+  },
+  {
+    "step": "offline",
+    "api": {
+      "navigator": "offline"
+    },
+    "ui": {
+      "banner": "离线状态：无法连接后台，继续显示已缓存的公开页面，不展示伪造账户。",
+      "freshness": "数据新鲜度：离线，显示的是上次成功读取的 SIMULATED/PAPER 状态"
+    }
+  },
+  {
+    "step": "browser-reconnect",
+    "api": {
+      "freshness": "fresh"
+    },
+    "ui": {
+      "freshness": "数据新鲜度：fresh · SIMULATED/PAPER · step 11"
+    }
+  },
+  {
+    "step": "backend-500",
+    "api": {
+      "orders": "orders_unavailable"
+    },
+    "ui": {
+      "orders": "面板暂不可用：orders_unavailable\n错误"
+    }
+  },
+  {
+    "step": "malformed-dashboard",
+    "api": {
+      "body": "{"
+    },
+    "ui": {
+      "error": "数据错误：dashboard 响应缺少 SIMULATED/PAPER 引擎字段。未写入伪造数值。",
+      "market": "600000 SIMULATED stock11.73量 100,110 · 11.73 · 03:39:37-0.51%510300 SIMULATED ETF12.63量 100,110 · 12.63 · 03:39:37+0.32%",
+      "previous": "600000 SIMULATED stock11.73量 100,110 · 11.73 · 03:39:37-0.51%510300 SIMULATED ETF12.63量 100,110 · 12.63 · 03:39:37+0.32%"
+    }
+  }
+]

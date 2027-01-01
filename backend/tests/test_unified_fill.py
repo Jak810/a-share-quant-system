@@ -1735,6 +1735,23 @@ os._exit(73)
             )
         self.assertEqual(self.c.audit_account("acct")["status"], "PASS")
 
+    def test_share_split_posts_atomically_and_audits_adjusted_lots(self):
+        self.post()
+        event, approvals = self._make_paper_cash_event(
+            event_id="split-1", source_event_id="split-source-1",
+            event_type="SPLIT", cash_delta="0", instrument="600000.SH",
+            terms={"numerator": 2, "denominator": 1},
+        )
+        result = self._post_paper_cash_event(event, approvals)
+        self.assertEqual(result["status"], "POSTED")
+        snapshot = self.c.accounting.snapshot("acct")
+        self.assertEqual(snapshot.positions, {"600000.SH": 200})
+        audit = self.c.audit_account("acct")
+        self.assertEqual(audit["status"], "PASS", audit)
+        replay = self._post_paper_cash_event(event, approvals)
+        self.assertEqual(replay["status"], "IDEMPOTENT_REPLAY")
+        self.assertEqual(self.c.accounting.snapshot("acct").positions, {"600000.SH": 200})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,13 @@
+✔ Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints (23.364444ms)
+✔ Worker rejects foreign origin (403) and unauthenticated requests (401) (3.703663ms)
+✔ Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false (9.079944ms)
+✔ Worker read-only endpoints return expected arrays and live_permission:false (5.614923ms)
+✔ F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets (369.163405ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 467.056276

@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "启运 A 股量化系统",
+  "short_name": "启运量化",
+  "description": "启运 A 股量化系统手机管理面板",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#101827",
+  "icons": [
+    {"src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

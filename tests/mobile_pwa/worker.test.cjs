@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+// Unit tests for cloudflare/worker/src/index.js and scripts/verify_mobile_backend.sh.
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const {pathToFileURL} = require("node:url");
+const {execFile} = require("node:child_process");
+const {promisify} = require("node:util");
+const execFileAsync = promisify(execFile);
+const {DatabaseSync} = require("node:sqlite");
+const {test, before} = require("node:test");
+
+const ROOT = path.resolve(__dirname, "../..");
+const APP_ORIGIN = "https://jak810.github.io";
+const TEST_PASSWORD = "test-mobile-secret-password-2026";
+const TEST_DATA_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef";
+
+let worker;
+
+function createMockD1() {
+  const db = new DatabaseSync(":memory:");
+  const migDir = path.join(ROOT, "cloudflare", "worker", "migrations");
+  for (const file of fs.readdirSync(migDir).filter(f => f.endsWith(".sql")).sort()) {
+    db.exec(fs.readFileSync(path.join(migDir, file), "utf8"));
+  }
+  return {
+    _db: db,
+    prepare(sql) {
+      let params = [];
+      const stmt = {
+        bind(...args) { params = args; return stmt; },
+        async first() { return db.prepare(sql).get(...params) || null; },
+        async all() { return {results: db.prepare(sql).all(...params)}; },
+        async run() { return db.prepare(sql).run(...params); }
+      };
+      return stmt;
+    },
+    async batch(statements) {
+      for (const s of statements) await s.run();
+    }
+  };
+}
+
+function makeEnv(db) {
+  return {
+    DB: db,
+    APP_ORIGIN,
+    MOBILE_PASSWORD: TEST_PASSWORD,
+    PAPER_DATA_KEY: TEST_DATA_KEY
+  };
+}
+
+async function call(env, method, pathname, {origin = APP_ORIGIN, token = null, body = null, reqHeader = "1", ip = "203.0.113.10"} = {}) {
+  const headers = new Headers();
+  if (origin) headers.set("Origin", origin);
+  if (reqHeader) headers.set("X-Qiyun-Request", reqHeader);
+  if (token) headers.set("Authorization", "Bearer " + token);
+  if (ip) headers.set("CF-Connecting-IP", ip);
+  if (body !== null) headers.set("Content-Type", "application/json");
+  const req = new Request("https://qiyun-mobile-api.example.workers.dev" + pathname, {
+    method,
+    headers,
+    body: body !== null ? JSON.stringify(body) : undefined
+  });
+  const res = await worker.fetch(req, env);
+  return {status: res.status, json: await res.json().catch(() => null), headers: res.headers};
+}
+
+before(async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "cloudflare", "worker", "src", "index.js")).href);
+  worker = mod.default;
+});
+
+test("Worker /health reports paper-read-only, live_permission:false, approvals_enabled:false, and endpoints", async () => {
+  const env = makeEnv(createMockD1());
+  const res = await call(env, "GET", "/health", {origin: null, reqHeader: null});
+  assert.equal(res.status, 200);
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.mode, "paper-read-only");
+  assert.equal(res.json.live_permission, false);
+  assert.equal(res.json.approvals_enabled, false);
+  for (const ep of ["/api/positions", "/api/orders", "/api/alerts", "/api/reports"]) {
+    assert.ok(res.json.endpoints.includes(ep), "missing endpoint " + ep);
+  }
+  assert.equal(res.json.endpoints.includes("/api/approvals"), false);
+});
+
+test("Worker rejects foreign origin (403) and unauthenticated requests (401)", async () => {
+  const env = makeEnv(createMockD1());
+  for (const p of ["/api/positions", "/api/orders", "/api/alerts", "/api/reports", "/api/approvals"]) {
+    const foreign = await call(env, "GET", p, {origin: "https://evil.example"});
+    assert.equal(foreign.status, 403);
+    const unauth = await call(env, "GET", p);
+    assert.equal(unauth.status, 401);
+  }
+});
+
+test("Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false", async () => {
+  const db = createMockD1();
+  const env = makeEnv(db);
+  const login = await call(env, "POST", "/api/login", {body: {password: TEST_PASSWORD}});
+  assert.equal(login.status, 200);
+  const token = login.json.token;
+
+  const digest = "a".repeat(64);
+  for (const attempt of [
+    ["GET", "/api/approvals?request_sha256=" + digest, null],
+    ["POST", "/api/approvals", {request_sha256: digest, approver_id: "owner-1"}],
+    ["POST", "/api/approvals", {request_sha256: digest, approver_id: "owner-2", enable_live: true, live: true}]
+  ]) {
+    const res = await call(env, attempt[0], attempt[1], {token, body: attempt[2]});
+    assert.equal(res.status, 403);
+    assert.equal(res.json.error, "mobile_approvals_disabled");
+    assert.equal(res.json.approvals_enabled, false);
+    assert.equal(res.json.live_permission, false);
+    assert.equal(res.json.dual_approval_complete, undefined);
+  }
+  const count = db._db.prepare("SELECT COUNT(*) AS n FROM paper_approvals").get().n;
+  assert.equal(count, 0, "paper_approvals must remain empty when disabled");
+});
+
+test("Worker read-only endpoints return expected arrays and live_permission:false", async () => {
+  const db = createMockD1();
+  const env = makeEnv(db);
+  const login = await call(env, "POST", "/api/login", {body: {password: TEST_PASSWORD}});
+  const token = login.json.token;
+
+  const pos = await call(env, "GET", "/api/positions", {token});
+  assert.equal(pos.status, 200);
+  assert.deepEqual(pos.json.positions, []);
+  assert.equal(pos.json.live_permission, false);
+
+  const ord = await call(env, "GET", "/api/orders", {token});
+  assert.equal(ord.status, 200);
+  assert.deepEqual(ord.json.orders, []);
+  assert.equal(ord.json.live_permission, false);
+
+  const alt = await call(env, "GET", "/api/alerts", {token});
+  assert.equal(alt.status, 200);
+  assert.deepEqual(alt.json.alerts, []);
+  assert.equal(alt.json.live_permission, false);
+
+  const rep = await call(env, "GET", "/api/reports", {token});
+  assert.equal(rep.status, 200);
+  assert.deepEqual(rep.json.reports, []);
+  assert.equal(rep.json.live_permission, false);
+
+  const strategies = await call(env, "GET", "/api/strategies", {token});
+  assert.equal(strategies.status, 200);
+  assert.equal(strategies.json.strategies.length, 8);
+  assert.equal(strategies.json.live_permission, false);
+  assert.ok(strategies.json.strategies.every(row => row.label === "SIMULATED/PAPER" && row.capability));
+
+  const cash = await call(env, "GET", "/api/cash", {token});
+  assert.equal(cash.status, 200);
+  assert.deepEqual(cash.json.cash, []);
+  assert.equal(cash.json.live_permission, false);
+
+  const fills = await call(env, "GET", "/api/fills", {token});
+  assert.equal(fills.status, 200);
+  assert.deepEqual(fills.json.fills, []);
+
+  const research = await call(env, "GET", "/api/research", {token});
+  assert.equal(research.status, 200);
+  assert.deepEqual(research.json.research, []);
+
+  const out = await call(env, "POST", "/api/logout", {token});
+  assert.equal(out.status, 200);
+  const after = await call(env, "GET", "/api/positions", {token});
+  assert.equal(after.status, 401);
+});
+
+test("F6: scripts/verify_mobile_backend.sh passes against local Worker wrapper and never prints secrets", async () => {
+  const db = createMockD1();
+  const env = makeEnv(db);
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = chunks.length ? Buffer.concat(chunks) : undefined;
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
+    }
+    headers.set("CF-Connecting-IP", "203.0.113.20");
+    const wReq = new Request("https://local.workers.dev" + req.url, {method: req.method, headers, body});
+    const wRes = await worker.fetch(wReq, env);
+    const outHeaders = {};
+    wRes.headers.forEach((v, k) => { outHeaders[k] = v; });
+    res.writeHead(wRes.status, outHeaders);
+    res.end(Buffer.from(await wRes.arrayBuffer()));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const port = server.address().port;
+    const {stdout: output} = await execFileAsync("bash", [path.join(ROOT, "scripts", "verify_mobile_backend.sh")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        QIYUN_MOBILE_API_URL: "http://127.0.0.1:" + port,
+        QIYUN_MOBILE_PASSWORD: TEST_PASSWORD,
+        QIYUN_ALLOW_LOCALHOST_TEST: "1"
+      }
+    });
+    assert.ok(output.includes("ALL MOBILE BACKEND VERIFICATION CHECKS PASSED"));
+    assert.equal(output.includes(TEST_PASSWORD), false, "password must never appear in output");
+    assert.equal(/[a-f0-9]{64}/.test(output), false, "session token must never appear in output");
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

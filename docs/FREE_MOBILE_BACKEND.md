@@ -58,3 +58,29 @@ Cloudflare Workers 运行 JavaScript/兼容运行时，不是常驻 Python 主�
 不要把 Token 发到聊天、Issue、PR 或代码文件中。部署工作流不会要求 GitHub 保存 PAPER 登录密码；Worker 部署后，应在 Cloudflare Dashboard 的 Worker Settings → Variables and Secrets 中单独添加 Secret `MOBILE_PASSWORD`（至少 12 位强随机密码），并确认普通变量 `APP_ORIGIN` 为 `https://jak810.github.io`。
 
 工作流使用固定版本 Wrangler 4.177.0。首次部署前需先在 Dashboard 创建同名 `qiyun-mobile-api` Worker；官方权限模型下，新建 Worker 需要 Workers 产品级 Admin，而部署已有 Worker 只需该 Worker 的 Editor，因此先创建再给 CI 最小权限。D1 migration 需要 D1 Edit。工作流只部署只读 PAPER API 和表结构，不导入账户数据，不启动定时任务，也不接券商。完成后仍须执行健康检查、Safari 登录/登出、限速、CORS、未授权访问及恢复演练；在此之前页面不得视为已连接。
+
+
+## 独立 PAPER staging 环境（与生产资源隔离）
+
+仓库另提供 `.github/workflows/deploy-paper-staging.yml`。它只允许手动触发，并要求输入 `confirm_staging=yes`。工作流会幂等创建/复用独立 Cloudflare D1 数据库 `qiyun-paper-staging` 和 Pages 项目 `qiyun-mobile-staging`，部署独立 Worker `qiyun-mobile-api-staging`，应用全部 D1 migrations，部署手机 PWA 预览版，并执行健康、CORS、未认证访问和 PAPER-only 检查。它不读取或修改生产 D1，不部署生产 Worker，也不启用实盘或审批。
+
+### 首次运行前的 GitHub 配置
+
+在仓库 Settings → Secrets and variables → Actions 中配置以下 **staging 专用** secrets：
+
+- `CLOUDFLARE_STAGING_API_TOKEN`：Cloudflare API Token，需具备该账户的 D1 Edit、Workers Scripts Edit、Pages Edit，以及读取 Workers 子域名所需的只读权限。不要复用生产 token；不要授予不必要的账户管理员权限。
+- `CLOUDFLARE_ACCOUNT_ID`：Cloudflare Account ID。
+- `QIYUN_STAGING_MOBILE_PASSWORD`：至少 24 个字符的独立随机密码。
+- `QIYUN_STAGING_PAPER_DATA_KEY`：至少 32 个字符的独立随机密钥。
+
+密码和密钥只放在 GitHub Secrets，绝不能发到聊天或提交到仓库。首次运行时，工作流会创建独立 D1 和 Pages 项目；若 Cloudflare 账户策略禁止自动创建资源，应按工作流日志提示授予最小必要权限后重试，不要改用生产资源。
+
+### 运行与验收
+
+1. 打开 GitHub Actions → **Provision and deploy isolated PAPER staging**。
+2. 选择包含该工作流的分支（当前 PR #34 分支），输入 `yes` 后手动运行。
+3. 必须等部署和自动安全检查全部通过；工作流摘要会给出 staging 手机预览地址和 Worker URL。
+4. 在 iPhone Safari 打开 staging 手机预览，填入摘要中的 Worker URL 和 staging 密码，验证登录、退出、空库状态、数据读取、断网/恢复与安装到主屏幕。
+5. 只有完成真实 iPhone 验收及数据备份/恢复演练后，才可评估是否进入正式环境。
+
+注意：staging 初始 D1 是空库，不会凭空生成真实行情或模拟账户数据；页面应显示未连接/无数据，而不是伪造净值。Cloudflare 免费额度不构成 SLA。当前部署仍是 PAPER 只读展示，不代表交易系统已具备真实行情、券商接入或实盘能力。

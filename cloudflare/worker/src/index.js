@@ -102,7 +102,7 @@ async function importPaperPackage(pkg, env, mode) {
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") { if (!originAllowed(request, env)) return new Response(null, { status: 403 }); return new Response(null, { status: 204, headers: cors(request, env) }); }
-  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only" });
+  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
   if (!requireBrowserRequest(request, env)) return json({ error: "origin_or_request_rejected" }, 403, cors(request, env));
   if (url.pathname === "/api/login" && request.method === "POST") {
     const now = Math.floor(Date.now() / 1000);
@@ -164,6 +164,78 @@ async function handle(request, env) {
     const accountId = url.searchParams.get("account_id"); if (!accountId || accountId.length > 64) return json({ error: "account_id_required" }, 400, cors(request, env));
     const rows = await env.DB.prepare("SELECT session_date, cash, market_value, total_asset, realized_pnl, unrealized_pnl FROM paper_sessions WHERE account_id=? ORDER BY session_date DESC LIMIT 90").bind(accountId).all();
     return json({ sessions: rows.results || [] }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/positions" && request.method === "GET") {
+    const latest = await env.DB.prepare("SELECT account_id, session_date, positions_json FROM paper_sessions ORDER BY session_date DESC LIMIT 1").first();
+    if (!latest) return json({ connected: false, positions: [], live_permission: false }, 200, cors(request, env));
+    return json({ connected: true, account_id: latest.account_id, session_date: latest.session_date, positions: JSON.parse(latest.positions_json), live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/orders" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT order_id, account_id, code, side, quantity, status, updated_at FROM paper_orders ORDER BY updated_at DESC LIMIT 100").all();
+    return json({ orders: rows.results || [], live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/alerts" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT alert_id, severity, message, created_at FROM paper_alerts ORDER BY created_at DESC LIMIT 100").all();
+    return json({ alerts: rows.results || [], live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/reports" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT report_id, title, body, created_at FROM paper_reports ORDER BY created_at DESC LIMIT 50").all();
+    return json({ reports: rows.results || [], live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/market" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT code, price, exchange_timestamp, received_timestamp, label FROM paper_market ORDER BY code LIMIT 100").all();
+    return json({ quotes: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/strategies" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT strategy_id, family, status, label FROM paper_strategies ORDER BY strategy_id LIMIT 50").all();
+    const catalog = [
+      ["multi_factor", "genuine/blocked_on_data"],
+      ["statistical_arbitrage", "approximation"],
+      ["machine_learning", "genuine"],
+      ["trend_momentum", "genuine"],
+      ["volatility", "genuine/blocked"],
+      ["portfolio_optimization", "genuine/approximation"],
+      ["market_microstructure", "blocked_on_data"],
+      ["adaptive_reinforcement", "genuine/approximation"]
+    ].map(([family, capability]) => ({strategy_id: family, family, status: "CATALOG", capability, label: "SIMULATED/PAPER"}));
+    return json({ strategies: (rows.results && rows.results.length) ? rows.results : catalog, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/signals" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT signal_id, code, family, label, created_at FROM paper_signals ORDER BY created_at DESC LIMIT 100").all();
+    return json({ signals: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/risk" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT risk_id, summary, label FROM paper_risk ORDER BY risk_id LIMIT 50").all();
+    return json({ risk: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/notifications" && request.method === "GET") {
+    const after = Number(url.searchParams.get("after_seq") || "0");
+    if (!Number.isInteger(after) || after < 0) return json({ error: "after_seq_invalid" }, 400, cors(request, env));
+    const rows = await env.DB.prepare("SELECT seq, notification_id, body, label, created_at FROM paper_notifications WHERE seq > ? ORDER BY seq LIMIT 200").bind(after).all();
+    return json({ notifications: rows.results || [], label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/research" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT report_id, title, body, created_at FROM paper_reports ORDER BY created_at DESC LIMIT 50").all();
+    const research = (rows.results || []).map((row) => ({...row, label: "SIMULATED/PAPER"}));
+    return json({ research, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/cash" && request.method === "GET") {
+    const latest = await env.DB.prepare("SELECT cash, market_value, total_asset FROM paper_sessions ORDER BY session_date DESC LIMIT 1").first();
+    const cash = latest ? [{cash: latest.cash, market_value: latest.market_value, total_asset: latest.total_asset, label: "SIMULATED/PAPER"}] : [];
+    return json({ cash, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/fills" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT order_id, code, side, quantity, status, updated_at FROM paper_orders WHERE status IN ('FILLED','PARTIAL') ORDER BY updated_at DESC LIMIT 100").all();
+    const fills = (rows.results || []).map((row) => ({...row, label: "SIMULATED/PAPER"}));
+    return json({ fills, label: "SIMULATED/PAPER", live_permission: false }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/approvals") {
+    return json({
+      error: "mobile_approvals_disabled",
+      reason: "Mobile approvals are temporarily disabled for this release until bound to distinct per-user identities.",
+      approvals_enabled: false,
+      live_permission: false
+    }, 403, cors(request, env));
   }
   return json({ error: "not_found" }, 404, cors(request, env));
 }

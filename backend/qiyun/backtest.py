@@ -1,19 +1,39 @@
 """Event-driven, research-only A-share backtest primitives.
 
 Daily-bar contract: a signal generated from a session's completed bar can only
-fill at the next available session's open. Exchange limit/suspension flags and
-all fees are explicit inputs. This module never connects to a broker and is
-not production execution code.
+fill at the next available session. The default fill model uses the next
+session open and is a simplified simulation, not call-auction accurate
+execution. Call-auction mode requires per-order allocation evidence and never
+infers fills from daily OHLC. Exchange limit/suspension flags and all fees are
+explicit inputs. This module never connects to a broker and is not production
+execution code.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
 from math import isfinite
 from pathlib import Path
-from typing import Iterable
+import tempfile
+from typing import Iterable, Mapping, Sequence
 
+from .auction import AuctionStatus, SessionSpec
+from .auction_backtest import (
+    CALL_AUCTION_EVIDENCE,
+    SIMPLIFIED_DAILY_OPEN,
+    AuctionFillEvidence,
+    index_auction_evidence,
+    require_auction_evidence,
+    resolve_auction_fill,
+)
+from .exit_intent import (
+    CANCEL_POSITION_CLOSED,
+    ExitIntentStore,
+    ORDER_BLOCKED,
+    ORDER_FILLED,
+    ORDER_PARTIAL,
+)
 from .ledger import Fill, PaperLedger, Side
 
 
@@ -248,6 +268,10 @@ class BacktestReport:
     trades: tuple[BacktestTrade, ...]
     closed_trade_count: int
     realized_pnl: float
+    execution_model: str = SIMPLIFIED_DAILY_OPEN
+    pending_buy_count: int = 0
+    pending_sell_count: int = 0
+    price_only_realized_pnl: float = 0.0
 
 
 @dataclass
@@ -258,10 +282,49 @@ class EventBacktester:
     def run(
         self, bars: Iterable[HistoricalBar], orders: Iterable[BacktestOrder],
         corporate_actions: Iterable[BacktestCorporateAction] = (),
+        *,
+        execution_model: str = SIMPLIFIED_DAILY_OPEN,
+        auction_evidence: Sequence[AuctionFillEvidence] | Mapping[tuple[str, date], AuctionFillEvidence] | None = None,
+        session_specs: Mapping[tuple[str, date], SessionSpec] | None = None,
+        exit_intent_database: str | Path | None = None,
+        session_fill_caps: Mapping[tuple[str, date], int] | None = None,
+        account_id: str = "backtest",
     ) -> BacktestReport:
         bars = sorted(bars, key=lambda b: (b.timestamp, b.code))
         orders = list(orders)
         corporate_actions = list(corporate_actions)
+        if execution_model not in {SIMPLIFIED_DAILY_OPEN, CALL_AUCTION_EVIDENCE}:
+            raise ValueError("execution_model必须为simplified_daily_open或call_auction_evidence")
+        auction_index = index_auction_evidence(auction_evidence)
+        if execution_model == SIMPLIFIED_DAILY_OPEN and auction_index:
+            raise ValueError("简化开盘价模型不得混入集合竞价分配证据")
+        if execution_model == CALL_AUCTION_EVIDENCE and not auction_index:
+            raise ValueError("集合竞价模式必须提供逐订单分配证据，禁止用日线开盘价代替")
+        if session_specs is not None and not isinstance(session_specs, Mapping):
+            raise TypeError("session_specs必须为映射")
+        if session_fill_caps is not None:
+            if not isinstance(session_fill_caps, Mapping):
+                raise TypeError("session_fill_caps必须为映射")
+            for key, cap in session_fill_caps.items():
+                if (not isinstance(key, tuple) or len(key) != 2
+                        or not isinstance(key[0], str) or type(key[1]) is not date
+                        or isinstance(cap, bool) or not isinstance(cap, int) or cap < 0):
+                    raise ValueError("session_fill_caps必须使用(code, date)->非负整数")
+        if not isinstance(account_id, str) or not account_id.strip():
+            raise ValueError("account_id不能为空")
+        owns_intent_db = exit_intent_database is None
+        if owns_intent_db:
+            handle = tempfile.NamedTemporaryFile(prefix="qiyun-exit-intent-", suffix=".sqlite", delete=False)
+            handle.close()
+            exit_intent_database = handle.name
+        intent_store = ExitIntentStore(exit_intent_database)
+        attempt_seq = 0
+
+        def next_attempt(base: str) -> str:
+            nonlocal attempt_seq
+            attempt_seq += 1
+            return f"{base}:{attempt_seq}"
+        self.exit_intent_database = intent_store.database
         if not bars:
             raise ValueError("历史行情不能为空")
         if not isfinite(self.initial_cash) or self.initial_cash <= 0:
@@ -272,7 +335,7 @@ class EventBacktester:
             self.fees.validate_dates(bar.timestamp.date() for bar in bars)
         if any(not isinstance(action, BacktestCorporateAction) for action in corporate_actions):
             raise ValueError("公司行为必须使用BacktestCorporateAction")
-        action_ids = [action.action_id for action in corporate_actions]
+        action_ids = [(action.code, action.action_id) for action in corporate_actions]
         action_sessions = [(action.code, action.effective_date) for action in corporate_actions]
         if len(set(action_ids)) != len(action_ids):
             raise ValueError("duplicate corporate action id")
@@ -291,6 +354,7 @@ class EventBacktester:
         schedule: dict[tuple[str, datetime], list[BacktestOrder]] = {}
         rejected: dict[str, int] = {}
         pending_sells: dict[str, list[BacktestOrder]] = {}
+        pending_buys: dict[str, list[BacktestOrder]] = {}
 
         def reject(reason: str, count: int = 1) -> None:
             rejected[reason] = rejected.get(reason, 0) + count
@@ -306,6 +370,30 @@ class EventBacktester:
                 continue
             first = min(candidates, key=lambda b: b.timestamp)
             schedule.setdefault((first.code, first.timestamp), []).append(order)
+            if order.side == Side.SELL:
+                intent_store.create_intent(
+                    intent_id=order.order_id, account_id=account_id,
+                    instrument=order.code, strategy_id=order.source,
+                    exit_reason=order.source, quantity=order.quantity,
+                    created_at=order.signal_at, source_order_id=order.order_id,
+                    order_details={"quantity": order.quantity, "side": "sell"},
+                )
+
+        recovered_at = bars[0].timestamp if bars[0].timestamp.tzinfo else datetime.now(timezone.utc)
+        for intent in intent_store.recover_active_intents(recovered_at=recovered_at):
+            if intent.account_id != account_id or intent.remaining_quantity <= 0:
+                continue
+            already = any(
+                order.order_id == intent.intent_id
+                for orders_for_bar in schedule.values()
+                for order in orders_for_bar
+            ) or any(order.order_id == intent.intent_id for order in pending_sells.get(intent.instrument, []))
+            if already:
+                continue
+            pending_sells.setdefault(intent.instrument, []).append(BacktestOrder(
+                intent.intent_id, intent.instrument, Side.SELL, intent.remaining_quantity,
+                intent.created_at, intent.strategy_id,
+            ))
 
         ledger = PaperLedger(self.initial_cash)
         trades: list[BacktestTrade] = []
@@ -343,7 +431,7 @@ class EventBacktester:
                 raise ValueError("公司行为调整后的待执行订单数量不符合整手或数量边界")
             return replace(order, quantity=quantity)
 
-        dividend_receivables: list[tuple[date, float]] = []
+        dividend_receivables: list[tuple[date, str, str, float]] = []
         for session_date in sorted(by_day):
             for action in action_schedule.get(session_date, []):
                 eligible_lots = [
@@ -356,7 +444,7 @@ class EventBacktester:
                     net = gross * (1.0 - action.withholding_rate)
                     if not isfinite(gross) or not isfinite(net) or net < 0:
                         raise ValueError("公司行为现金分红计算结果无效")
-                    dividend_receivables.append((action.payable_date, net))
+                    dividend_receivables.append((action.payable_date, action.code, action.action_id, net))
                 for lot in eligible_lots:
                     scaled = lot.quantity * action.split_numerator
                     if scaled % action.split_denominator:
@@ -378,8 +466,26 @@ class EventBacktester:
                         adjust_pending_order(order, action)
                         for order in pending_sells[action.code]
                     ]
+                action_at = next(
+                    bar.timestamp for bar in bars
+                    if bar.code == action.code and bar.timestamp.date() == action.effective_date
+                )
+                for intent in intent_store.list_active_intents(account_id):
+                    if (intent.instrument == action.code
+                            and intent.created_at.date() < action.effective_date):
+                        intent_store.rescale_active_intent(
+                            intent_id=intent.intent_id,
+                            numerator=action.split_numerator,
+                            denominator=action.split_denominator,
+                            occurred_at=action_at,
+                        )
+                if action.code in pending_buys:
+                    pending_buys[action.code] = [
+                        adjust_pending_order(order, action)
+                        for order in pending_buys[action.code]
+                    ]
 
-            due_dividends = sum(amount for payable_date, amount in dividend_receivables
+            due_dividends = sum(amount for payable_date, _, _, amount in dividend_receivables
                                 if payable_date <= session_date)
             if not isfinite(due_dividends) or due_dividends < 0:
                 raise ValueError("应付股息结算金额无效")
@@ -388,7 +494,8 @@ class EventBacktester:
                 if not isfinite(ledger.cash):
                     raise ValueError("股息入账后现金无效")
                 dividend_receivables = [
-                    (payable_date, amount) for payable_date, amount in dividend_receivables
+                    (payable_date, code, action_id, amount)
+                    for payable_date, code, action_id, amount in dividend_receivables
                     if payable_date > session_date
                 ]
 
@@ -396,6 +503,7 @@ class EventBacktester:
                 if not bar.suspended:
                     marks[bar.code] = bar.close
                 due_orders = list(schedule.get((bar.code, bar.timestamp), []))
+                due_orders.extend(pending_buys.pop(bar.code, []))
                 due_orders.extend(pending_sells.pop(bar.code, []))
                 # Apply all same-session buys before sells. Otherwise a sell
                 # scheduled on the same bar can be processed first, see no
@@ -404,41 +512,164 @@ class EventBacktester:
                 # independent of caller order while preserving T+1.
                 due_orders.sort(key=lambda item: (0 if item.side == Side.BUY else 1, item.order_id))
                 retry_sells: list[BacktestOrder] = []
+                retry_buys: list[BacktestOrder] = []
                 for order in due_orders:
                     if bar.suspended:
                         reject("suspended")
                         if order.side == Side.SELL:
                             retry_sells.append(order)
+                            halt_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:halt")
+                            intent_store.submit_order(
+                                intent_id=order.order_id,
+                                order_id=halt_id,
+                                quantity=intent_store.get_intent(order.order_id).remaining_quantity,
+                                submitted_at=bar.timestamp,
+                                session_date=bar.timestamp.date(), reason="suspended",
+                            )
+                            intent_store.record_order_outcome(
+                                order_id=halt_id,
+                                status=ORDER_BLOCKED, occurred_at=bar.timestamp, reason="suspended",
+                            )
+                        else:
+                            retry_buys.append(order)
                         continue
                     if order.side == Side.BUY and bar.limit_up:
                         reject("limit_up_buy_blocked")
+                        retry_buys.append(order)
                         continue
                     if order.side == Side.SELL and bar.limit_down:
                         reject("limit_down_sell_blocked")
                         retry_sells.append(order)
+                        limit_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:limit")
+                        intent_store.submit_order(
+                            intent_id=order.order_id,
+                            order_id=limit_id,
+                            quantity=order.quantity, submitted_at=bar.timestamp,
+                            session_date=bar.timestamp.date(), reason="limit_down_sell_blocked",
+                        )
+                        intent_store.record_order_outcome(
+                            order_id=limit_id,
+                            status=ORDER_BLOCKED, occurred_at=bar.timestamp,
+                            reason="limit_down_sell_blocked",
+                        )
                         continue
                     if order.side == Side.SELL:
+                        intent = intent_store.get_intent(order.order_id)
+                        remaining_quantity = intent.remaining_quantity
+                        if remaining_quantity <= 0:
+                            continue
+                        order = replace(order, quantity=remaining_quantity)
                         held_quantity = ledger.quantity(order.code)
                         sellable_quantity = ledger.sellable_quantity(
                             order.code, bar.timestamp.date()
                         )
+                        waiting_entry = bool(retry_buys) or bool(pending_buys.get(order.code))
                         if order.quantity > held_quantity:
+                            # A sell must not be dropped merely because the
+                            # matching buy is still pending after a blocked
+                            # entry session. Wait for the entry to fill.
+                            if held_quantity == 0 and waiting_entry:
+                                reject("sell_waiting_for_entry")
+                                retry_sells.append(order)
+                                continue
                             # A request larger than the actual position is a
                             # terminal quantity mismatch, not a T+1 wait. Do
                             # not keep retrying an impossible oversell.
                             reject("insufficient_position")
+                            if held_quantity == 0 and not waiting_entry:
+                                intent_store.cancel_intent(
+                                    intent_id=order.order_id,
+                                    authority="SYSTEM_RULE_INVALID",
+                                    reason="no_position_and_no_pending_entry",
+                                    occurred_at=bar.timestamp,
+                                    actor_id="event-backtester",
+                                )
                             continue
-                        if order.quantity > sellable_quantity:
+                        if sellable_quantity <= 0 or order.quantity > sellable_quantity:
                             reject("t_plus_one")
                             retry_sells.append(order)
+                            attempt_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:t1")
+                            intent_store.submit_order(
+                                intent_id=order.order_id, order_id=attempt_id,
+                                quantity=order.quantity, submitted_at=bar.timestamp,
+                                session_date=bar.timestamp.date(), reason="t_plus_one",
+                            )
+                            intent_store.record_order_outcome(
+                                order_id=attempt_id, status=ORDER_BLOCKED,
+                                occurred_at=bar.timestamp, reason="t_plus_one",
+                            )
                             continue
                     fee_schedule = (self.fees.for_date(bar.timestamp.date())
                                     if isinstance(self.fees, FeeScheduleBook) else self.fees)
-                    slip = fee_schedule.slippage_bps / 10000
-                    fill_price = bar.open * (1 + slip if order.side == Side.BUY else 1 - slip)
-                    fee = fee_schedule.calculate(order.side, order.quantity, fill_price)
-                    fill = Fill(order.order_id, order.code, order.side, order.quantity,
-                                fill_price, fee, bar.timestamp, bar.source)
+                    fill_quantity = order.quantity
+                    fill_source = bar.source
+                    executed_at = bar.timestamp
+                    if execution_model == CALL_AUCTION_EVIDENCE:
+                        evidence = require_auction_evidence(
+                            auction_index, order.order_id, bar.timestamp.date()
+                        )
+                        spec = None if session_specs is None else session_specs.get(
+                            (order.code, bar.timestamp.date())
+                        )
+                        if spec is None:
+                            raise ValueError("集合竞价模式缺少该证券和交易日的显式SessionSpec")
+                        auction_result = resolve_auction_fill(
+                            order_id=order.order_id, code=order.code, side=order.side,
+                            quantity=order.quantity, signal_at=order.signal_at,
+                            session_date=bar.timestamp.date(), evidence=evidence, spec=spec,
+                        )
+                        if auction_result.filled_quantity == 0:
+                            reject(auction_result.reason_code)
+                            if order.side == Side.SELL:
+                                retry_sells.append(order)
+                            else:
+                                retry_buys.append(order)
+                            continue
+                        if (order.side == Side.BUY
+                                and auction_result.filled_quantity % 100):
+                            raise ValueError("集合竞价买入成交数量必须保持100股整手")
+                        fill_quantity = auction_result.filled_quantity
+                        fill_price = float(auction_result.fill_price)
+                        fill_source = (
+                            f"auction:{auction_result.execution_phase.value}:"
+                            f"{auction_result.execution_source}"
+                        )
+                        executed_at = evidence.observation.uncrossed_at
+                        remaining = order.quantity - fill_quantity
+                        if remaining:
+                            if order.side == Side.BUY and remaining % 100:
+                                raise ValueError("集合竞价买入剩余数量必须保持100股整手")
+                            remainder = replace(order, quantity=remaining)
+                            if order.side == Side.SELL:
+                                retry_sells.append(remainder)
+                            else:
+                                retry_buys.append(remainder)
+                            reject(auction_result.reason_code)
+                    else:
+                        slip = fee_schedule.slippage_bps / 10000
+                        fill_price = bar.open * (1 + slip if order.side == Side.BUY else 1 - slip)
+                    if order.side == Side.SELL and session_fill_caps is not None:
+                        cap = session_fill_caps.get((order.code, bar.timestamp.date()))
+                        if cap is not None:
+                            fill_quantity = min(fill_quantity, cap)
+                            if fill_quantity <= 0:
+                                reject("session_liquidity_exhausted")
+                                retry_sells.append(order)
+                                continue
+                    fee = fee_schedule.calculate(order.side, fill_quantity, fill_price)
+                    fill = Fill(order.order_id if fill_quantity == order.quantity
+                                else next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:{fill_quantity}"),
+                                order.code, order.side, fill_quantity,
+                                fill_price, fee, executed_at, fill_source)
+                    attempt_id = None
+                    if order.side == Side.SELL:
+                        attempt_id = next_attempt(f"{order.order_id}:{bar.timestamp.isoformat()}:try")
+                        intent_store.submit_order(
+                            intent_id=order.order_id, order_id=attempt_id,
+                            quantity=order.quantity,
+                            submitted_at=executed_at, session_date=bar.timestamp.date(),
+                            reason="exit_attempt",
+                        )
                     try:
                         ledger.apply(fill)
                     except ValueError as exc:
@@ -447,13 +678,42 @@ class EventBacktester:
                                   "insufficient_cash" if "现金不足" in msg else
                                   "insufficient_sellable")
                         reject(reason)
+                        if order.side == Side.SELL and attempt_id is not None:
+                            intent_store.record_order_outcome(
+                                order_id=attempt_id,
+                                status=ORDER_BLOCKED if reason == "t_plus_one" else ORDER_BLOCKED,
+                                occurred_at=executed_at, reason=reason,
+                            )
                         if order.side == Side.SELL and reason == "t_plus_one":
                             retry_sells.append(order)
                         continue
+                    if order.side == Side.SELL and attempt_id is not None:
+                        remaining_after = order.quantity - fill_quantity
+                        intent_store.record_order_outcome(
+                            order_id=attempt_id,
+                            status=ORDER_FILLED if remaining_after == 0 else ORDER_PARTIAL,
+                            occurred_at=executed_at,
+                            reason="exit_fill" if remaining_after == 0 else "exit_partial_fill",
+                            filled_quantity=fill_quantity,
+                        )
+                        if remaining_after:
+                            retry_sells.append(replace(order, quantity=remaining_after))
+                            reject("partial_exit_fill")
+                        else:
+                            intent_store.confirm_position_closed(
+                                intent_id=order.order_id,
+                                position_quantity=ledger.quantity(order.code),
+                                occurred_at=executed_at,
+                                require_flat=False,
+                            )
                     total_fees += fee
-                    total_slippage_cost += order.quantity * abs(fill_price - bar.open)
+                    reference_price = (fill_price if execution_model == CALL_AUCTION_EVIDENCE
+                                       else bar.open)
+                    total_slippage_cost += fill_quantity * abs(fill_price - reference_price)
                     trades.append(BacktestTrade(order.order_id, order.code, order.side,
-                                                order.quantity, fill_price, fee, bar.timestamp))
+                                                fill_quantity, fill_price, fee, executed_at))
+                if retry_buys:
+                    pending_buys.setdefault(bar.code, []).extend(retry_buys)
                 if retry_sells:
                     pending_sells.setdefault(bar.code, []).extend(retry_sells)
 
@@ -464,18 +724,28 @@ class EventBacktester:
                 asset = ledger.snapshot({c: marks[c] for c in held}).total_asset
             else:
                 asset = ledger.cash
-            asset += sum(amount for _, amount in dividend_receivables)
+            asset += sum(item[3] for item in dividend_receivables)
             equity.append((session_date, asset))
             peak = max(peak, asset)
             max_dd = max(max_dd, (peak - asset) / peak if peak else 0.0)
 
-        if pending_sells:
-            reject("sell_pending_at_end", sum(len(items) for items in pending_sells.values()))
+        pending_buy_count = sum(len(items) for items in pending_buys.values())
+        pending_sell_count = sum(len(items) for items in pending_sells.values())
+        active_intents = intent_store.list_active_intents(account_id)
+        if pending_buys:
+            reject("buy_pending_at_end", pending_buy_count)
+        if pending_sells or active_intents:
+            reject("sell_pending_at_end", max(pending_sell_count, len(active_intents)))
+        if owns_intent_db:
+            Path(intent_store.database).unlink(missing_ok=True)
+            Path(str(intent_store.database) + "-wal").unlink(missing_ok=True)
+            Path(str(intent_store.database) + "-shm").unlink(missing_ok=True)
 
         held = {lot.code for lot in ledger.lots}
         final_asset = ledger.snapshot({c: marks[c] for c in held}).total_asset if held else ledger.cash
-        final_asset += sum(amount for _, amount in dividend_receivables)
+        final_asset += sum(item[3] for item in dividend_receivables)
         closed_pnls = self._closed_trade_pnls(trades, corporate_actions)
+        price_only_pnls = self._closed_trade_pnls(trades, corporate_actions, include_dividends=False)
         wins = sum(1 for x in closed_pnls if x > 0)
         gross_profit = sum(x for x in closed_pnls if x > 0)
         gross_loss = -sum(x for x in closed_pnls if x < 0)
@@ -484,13 +754,15 @@ class EventBacktester:
             self.initial_cash, final_asset, final_asset / self.initial_cash - 1,
             len(trades), wins / len(closed_pnls) if closed_pnls else 0.0,
             pf, max_dd, total_fees, total_slippage_cost, rejected, tuple(equity), tuple(trades),
-            len(closed_pnls), sum(closed_pnls),
+            len(closed_pnls), sum(closed_pnls), execution_model, pending_buy_count, pending_sell_count,
+            sum(price_only_pnls),
         )
 
     @staticmethod
     def _closed_trade_pnls(
         trades: list[BacktestTrade],
         corporate_actions: Iterable[BacktestCorporateAction] = (),
+        *, include_dividends: bool = True,
     ) -> list[float]:
         # Each lot stores [remaining quantity, unit cost, buy date,
         # net dividend entitlement per share]. Entitlements are economic
@@ -498,24 +770,26 @@ class EventBacktester:
         lots: dict[str, list[list[float | date]]] = {}
         results: list[float] = []
         actions = sorted(corporate_actions, key=lambda item: (item.effective_date, item.code, item.action_id))
-        applied_actions: set[str] = set()
+        applied_actions: set[tuple[str, str]] = set()
         for t in trades:
             d = t.executed_at.date()
             for action in actions:
-                if action.action_id in applied_actions or action.effective_date > d:
+                action_key = (action.code, action.action_id)
+                if action_key in applied_actions or action.effective_date > d:
                     continue
                 book_for_action = lots.get(action.code, [])
                 for lot in book_for_action:
                     if lot[2] < action.effective_date:
                         # Award the entitlement to the pre-ex-date shares only.
-                        lot[3] = float(lot[3]) + action.cash_dividend_per_share * (1.0 - action.withholding_rate)
+                        if include_dividends:
+                            lot[3] = float(lot[3]) + action.cash_dividend_per_share * (1.0 - action.withholding_rate)
                         # A split changes shares per unit but not total accrued
                         # dividend value, so the per-share amount scales inversely.
                         scaled = float(lot[0]) * action.split_numerator / action.split_denominator
                         lot[0] = scaled
                         lot[1] = float(lot[1]) * action.split_denominator / action.split_numerator
                         lot[3] = float(lot[3]) * action.split_denominator / action.split_numerator
-                applied_actions.add(action.action_id)
+                applied_actions.add(action_key)
             book = lots.setdefault(t.code, [])
             if t.side == Side.BUY:
                 book.append([float(t.quantity), t.price + t.fees / t.quantity, d, 0.0])
