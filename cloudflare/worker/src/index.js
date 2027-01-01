@@ -70,7 +70,9 @@ async function validatePaperPackage(pkg) {
     dates.add(row.session_date);
     for (const field of ["cash", "market_value", "total_asset"]) if (!validMoney(row[field])) throw new Error("invalid_" + field);
     for (const field of ["realized_pnl", "unrealized_pnl"]) if (typeof row[field] !== "number" || !Number.isFinite(row[field])) throw new Error("invalid_" + field);
-    if (!Array.isArray(row.positions) || row.positions.length > 1000 || !validHash(row.data_sha256) || !validHash(row.calendar_sha256)) throw new Error("invalid_session_payload");
+    if (!Array.isArray(row.positions) || row.positions.length > 1000 || !validHash(row.data_sha256) || !validHash(row.calendar_sha256) ||
+        typeof row.data_source !== "string" || !row.data_source.trim() || row.data_source.length > 128 ||
+        typeof row.calendar_source !== "string" || !row.calendar_source.trim() || row.calendar_source.length > 128) throw new Error("invalid_session_payload");
     const positionCodes = new Set();
     for (const position of row.positions) {
       if (!position || typeof position.code !== "string" || !/^[A-Za-z0-9._-]{1,32}$/.test(position.code) ||
@@ -119,8 +121,8 @@ async function syncPaperPackage(pkg, env, mode) {
     }
     if (latest?.latest_date && row.session_date <= latest.latest_date) throw new Error("out_of_order_session");
     statements.push(env.DB.prepare(
-      "INSERT INTO paper_sessions(account_id,session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256,payload_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
-    ).bind(pkg.account.account_id,row.session_date,row.cash,row.market_value,row.total_asset,row.realized_pnl,row.unrealized_pnl,JSON.stringify(row.positions),row.data_sha256,row.calendar_sha256,sessionDigest));
+      "INSERT INTO paper_sessions(account_id,session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256,payload_sha256,data_source,calendar_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(pkg.account.account_id,row.session_date,row.cash,row.market_value,row.total_asset,row.realized_pnl,row.unrealized_pnl,JSON.stringify(row.positions),row.data_sha256,row.calendar_sha256,sessionDigest,row.data_source,row.calendar_source));
     inserted += 1;
   }
   await env.DB.batch(statements);
@@ -203,9 +205,9 @@ async function handle(request, env) {
     const accountId = new URL(request.url).searchParams.get("account_id");
     const account = await env.DB.prepare("SELECT account_id,initial_cash,created_at FROM paper_accounts WHERE account_id=?").bind(accountId || "").first();
     if (!account) return json({error:"account_not_found"},404,cors(request,env));
-    const rows = await env.DB.prepare("SELECT session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256 FROM paper_sessions WHERE account_id=? ORDER BY session_date").bind(accountId).all();
+    const rows = await env.DB.prepare("SELECT session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256,data_source,calendar_source FROM paper_sessions WHERE account_id=? ORDER BY session_date").bind(accountId).all();
     if (!(rows.results || []).length) return json({error:"no_paper_sessions_to_backup"},409,cors(request,env));
-    const pkg = {schema_version:1,environment:"PAPER",account,sessions:(rows.results||[]).map(row=>({session_date:row.session_date,cash:row.cash,market_value:row.market_value,total_asset:row.total_asset,realized_pnl:row.realized_pnl,unrealized_pnl:row.unrealized_pnl,positions:JSON.parse(row.positions_json),data_sha256:row.data_sha256,calendar_sha256:row.calendar_sha256}))};
+    const pkg = {schema_version:1,environment:"PAPER",account,sessions:(rows.results||[]).map(row=>({session_date:row.session_date,cash:row.cash,market_value:row.market_value,total_asset:row.total_asset,realized_pnl:row.realized_pnl,unrealized_pnl:row.unrealized_pnl,positions:JSON.parse(row.positions_json),data_sha256:row.data_sha256,calendar_sha256:row.calendar_sha256,data_source:row.data_source,calendar_source:row.calendar_source}))};
     pkg.batch_id = "backup-" + crypto.randomUUID();
     pkg.payload_sha256 = await sha256(stableJson({schema_version:pkg.schema_version,environment:pkg.environment,account:pkg.account,sessions:pkg.sessions}));
     await env.DB.prepare("INSERT INTO paper_backups(backup_id,account_id,payload_sha256,payload_json,created_at) VALUES(?,?,?,?,?)").bind(pkg.batch_id,accountId,pkg.payload_sha256,JSON.stringify(pkg),Math.floor(Date.now()/1000)).run();
@@ -227,7 +229,7 @@ async function handle(request, env) {
     const account = await env.DB.prepare("SELECT account_id, initial_cash FROM paper_accounts ORDER BY created_at, account_id LIMIT 1").first();
     const emptyTerminal = {account:null,positions:[],bars:{},drawdown_curve:[],limit_utilisation:[],allocation_by_security:[],allocation_by_strategy:[],exit_retries:[],order_timelines:{}};
     if (!account) return json({connected:false,label:"SIMULATED/PAPER",live_permission:false,freshness:"unavailable",step:null,session_date:null,cash:null,market_value:null,equity:null,exposure:null,drawdown:null,concentration:null,risk_budget_usage:null,quotes:[],bars:{},orders:[],exits:[],positions:[],equity_curve:[],terminal:emptyTerminal},200,cors(request,env));
-    const latest = await env.DB.prepare("SELECT session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json FROM paper_sessions WHERE account_id=? ORDER BY session_date DESC LIMIT 1").bind(account.account_id).first();
+    const latest = await env.DB.prepare("SELECT session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_source,calendar_source FROM paper_sessions WHERE account_id=? ORDER BY session_date DESC LIMIT 1").bind(account.account_id).first();
     if (!latest) return json({connected:false,label:"SIMULATED/PAPER",live_permission:false,freshness:"unavailable",step:null,session_date:null,cash:null,market_value:null,equity:null,exposure:null,drawdown:null,concentration:null,risk_budget_usage:null,quotes:[],bars:{},orders:[],exits:[],positions:[],equity_curve:[],terminal:emptyTerminal},200,cors(request,env));
     const history = await env.DB.prepare("SELECT session_date,total_asset,cash,market_value FROM paper_sessions WHERE account_id=? ORDER BY session_date").bind(account.account_id).all();
     const market = await env.DB.prepare("SELECT code,price,exchange_timestamp,received_timestamp,label FROM paper_market ORDER BY code LIMIT 100").all();
@@ -236,7 +238,7 @@ async function handle(request, env) {
     const quotes = (market.results || []).map(row => ({...row,name:row.code}));
     const orders = orderRows.results || [];
     const terminal = {...emptyTerminal,account:{net_liquidation:latest.total_asset,cash:latest.cash,realized_pnl:latest.realized_pnl,unrealized_pnl:latest.unrealized_pnl},positions};
-    return json({connected:true,account_id:account.account_id,label:"SIMULATED/PAPER",live_permission:false,freshness:"stale",step:null,session_date:latest.session_date,cash:latest.cash,market_value:latest.market_value,equity:latest.total_asset,exposure:null,drawdown:null,concentration:null,risk_budget_usage:null,quotes,bars:{},orders,exits:[],positions,equity_curve:(history.results||[]).map(row=>({date:row.session_date,equity:row.total_asset})),terminal},200,cors(request,env));
+    return json({connected:true,account_id:account.account_id,label:"SIMULATED/PAPER",live_permission:false,freshness:"stale",data_source:latest.data_source,calendar_source:latest.calendar_source,step:null,session_date:latest.session_date,cash:latest.cash,market_value:latest.market_value,equity:latest.total_asset,exposure:null,drawdown:null,concentration:null,risk_budget_usage:null,quotes,bars:{},orders,exits:[],positions,equity_curve:(history.results||[]).map(row=>({date:row.session_date,equity:row.total_asset})),terminal},200,cors(request,env));
   }
   if (url.pathname === "/api/exits" && request.method === "GET") {
     return json({exits:[],live_permission:false,label:"SIMULATED/PAPER"},200,cors(request,env));
