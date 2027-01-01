@@ -204,11 +204,34 @@ await scrollStable(page.locator("#exits"));
 await hold("退出意图与重试", 4000);
 await scrollStable(page.locator("#orders"));
 await page.waitForFunction(() => document.getElementById("orders").innerText.includes("ord-"));
-await page.locator("#orders .item").first().click();
-await page.waitForFunction(() => {
-  const text = document.getElementById("order-timeline").innerText;
-  return text.includes("CREATED") || text.includes("RISK_CHECK") || text.includes("FILLED") || text.includes("CANCELLED") || /\d{2}:\d{2}:\d{2}/.test(text);
+// Select an order whose backend timeline is already present, then click its
+// exact card. The previous first-row click could race the poller and leave the
+// detail panel on its empty placeholder.
+const orderChoice = await page.evaluate(async () => {
+  const login = await fetch("/api/login", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify({password: "local-demo-password"})
+  }).then((response) => response.json());
+  const dashboard = await fetch("/api/dashboard", {
+    headers: {Authorization: "Bearer " + login.token}
+  }).then((response) => response.json());
+  const timelines = (dashboard.terminal && dashboard.terminal.order_timelines) || {};
+  const order = (dashboard.orders || []).find((row) =>
+    row.order_id && Array.isArray(timelines[row.order_id]) && timelines[row.order_id].length
+  );
+  if (!order) throw new Error("PAPER dashboard has no order with a recorded lifecycle");
+  return {orderId: order.order_id, stages: timelines[order.order_id].map((row) => row.stage)};
 });
+const orderCard = page.locator("#orders .order[data-order-id]").filter({
+  has: page.locator(".order-title", {hasText: orderChoice.orderId})
+}).first();
+await clickStable(orderCard);
+await page.waitForFunction(() => {
+  const root = document.getElementById("order-timeline");
+  return Boolean(root && root.querySelector(".timeline .step") &&
+    root.innerText && !root.innerText.includes("当前没有订单时间线"));
+}, null, {timeout: 15000});
 await sample("order-timeline");
 await hold("订单生命周期", 4000);
 await scrollStable(page.locator("#order-timeline"));
