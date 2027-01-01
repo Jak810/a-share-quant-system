@@ -154,9 +154,9 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   await page.waitForFunction((id) => document.getElementById("orders").innerText.includes(id), filled.order_id);
   const ordersText = await page.locator("#orders").innerText();
   assert.ok(ordersText.includes(filled.order_id));
-  assert.ok(ordersText.includes("FILLED"));
+  assert.ok(ordersText.includes("已成交"));
   assert.ok(ordersText.includes(cancelled.order_id));
-  assert.ok(ordersText.includes("CANCELLED"));
+  assert.ok(ordersText.includes("已撤销"));
   const fillEvents = snap.terminal.order_timelines[filled.order_id] || [];
   assert.ok(fillEvents.some((row) => row.stage === "FILLED" || row.stage === "PARTIAL"));
   let timelineReady = false;
@@ -170,12 +170,15 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   }
   assert.equal(timelineReady, true, "filled order timeline missing backend timestamp");
   const timelineText = await page.locator("#order-timeline").innerText();
-  assert.ok(timelineText.includes(fillEvents[0].stage));
+  // Labels as the page renders them (displayStage / statusLabel), not API codes.
+  const stageLabel = {CREATED: "已创建", RISK_CHECK: "风控检查", SUBMITTED: "已提交", PARTIAL: "部分成交", FILLED: "全部成交", CANCELLED: "已撤销", REJECTED: "已拒绝"};
+  assert.ok(timelineText.includes(stageLabel[fillEvents[0].stage]));
   const retry = snap.terminal.exit_retries[0];
   await page.waitForFunction((id) => document.getElementById("exit-retries").innerText.includes(id), retry.order_id);
   const retryText = await page.locator("#exit-retries").innerText();
   assert.ok(retryText.includes(retry.order_id));
-  assert.ok(retryText.includes(String(retry.status)));
+  const retryLabel = {CREATED: "已创建", SUBMITTED: "已提交", PARTIAL: "部分成交", FILLED: "已成交", CANCELLED: "已撤销", REJECTED: "已拒绝", BLOCKED: "执行受阻"};
+  assert.ok(retryText.includes(retryLabel[retry.status] || String(retry.status)));
   record("fill-cancel-retry", {
     filled: filled.order_id, cancelled: cancelled.order_id, retry: retry.order_id, retry_status: retry.status,
     fill_stage: fillEvents.map((row) => row.stage),
@@ -192,11 +195,12 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   snap = await dashboard();
   position = (snap.terminal.positions || []).find((row) => row.code === position.code) || (snap.terminal.positions || [])[0];
   assert.ok(position, "engine has no position");
-  await page.evaluate((code) => {
+  // The detail panel is filled on click only, so click again until the page has polled this quantity.
+  await page.waitForFunction(({code, qty}) => {
     const item = [...document.querySelectorAll("#positions .item")].find((node) => (node.textContent || "").includes(code));
     if (item) item.click();
-  }, position.code);
-  await page.waitForFunction((qty) => document.getElementById("position-detail").innerText.includes("数量 " + qty), position.quantity);
+    return document.getElementById("position-detail").innerText.includes("数量 " + qty);
+  }, {code: position.code, qty: position.quantity}, {polling: 250});
   const detail = await page.locator("#position-detail").innerText();
   assert.ok(detail.includes(String(position.quantity)));
   assert.ok(detail.includes(String(position.sellable)));
@@ -209,6 +213,16 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   });
   const cashText = Number(snap.cash).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
   assert.ok((await page.locator("#cash").innerText()).includes(cashText));
+
+  // An open detail panel must follow later polls without another click.
+  const shown = (value) => Number(value).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 3});
+  const oldLast = position.last;
+  await stepEngine();
+  snap = await dashboard();
+  const moved = snap.terminal.positions.find((row) => row.code === position.code);
+  assert.ok(moved, "position closed before the refresh check");
+  assert.notEqual(moved.last, oldLast);
+  await page.waitForFunction((valueText) => document.getElementById("position-detail").innerText.includes(valueText), "现价 " + shown(moved.last), {timeout: 8000});
 
   const beforeStrategy = snap.strategies.find((row) => row.family === "trend_momentum");
   for (let i = 0; i < 8; i++) {
