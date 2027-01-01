@@ -66,8 +66,7 @@ async function probe(name, url, headers, parser) {
 function parseSina(body) {
   const quotes = [];
   for (const instrument of INSTRUMENTS) {
-    const escaped = instrument.sina.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
-    const match = new RegExp(`hq_str_${escaped}="([^"]*)"`).exec(body);
+    const match = new RegExp(`hq_str_${instrument.sina}="([^"]*)"`).exec(body);
     if (!match) {
       quotes.push({ symbol: instrument.symbol, exchange: instrument.exchange, missing: true });
       continue;
@@ -96,8 +95,7 @@ function parseSina(body) {
 function parseTencent(body) {
   const quotes = [];
   for (const instrument of INSTRUMENTS) {
-    const escaped = instrument.tencent.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
-    const match = new RegExp(`v_${escaped}="([^"]*)"`).exec(body);
+    const match = new RegExp(`v_${instrument.tencent}="([^"]*)"`).exec(body);
     if (!match) {
       quotes.push({ symbol: instrument.symbol, exchange: instrument.exchange, missing: true });
       continue;
