@@ -173,6 +173,12 @@ test("Worker /api/sync imports once, appends verified sessions, and rejects alte
   assert.equal(replay.json.idempotent, true);
   assert.equal(env.DB._db.prepare("SELECT COUNT(*) AS n FROM paper_sessions WHERE account_id='paper-sync'").get().n, 2);
 
+  const missingAnchor = paperPackage([paperSession("2027-01-03", 99800, 200)], "gap-0001");
+  const gapRejected = await call(env, "POST", "/api/sync", {token, dataKey: TEST_DATA_KEY, body: missingAnchor});
+  assert.equal(gapRejected.status, 409);
+  assert.equal(gapRejected.json.error, "sync_anchor_missing");
+  assert.equal(env.DB._db.prepare("SELECT COUNT(*) AS n FROM paper_sessions WHERE account_id='paper-sync'").get().n, 2);
+
   const altered = paperPackage([
     paperSession("2027-01-01", 99999),
     paperSession("2027-01-02", 99900, 100)
