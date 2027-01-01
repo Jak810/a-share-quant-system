@@ -9,7 +9,7 @@
 4. 不要把密钥放进网页、Git、URL、工单或聊天。
 
 ## 数据包格式
-JSON 必须包含 schema_version=1、environment=PAPER、batch_id、account、sessions、payload_sha256。account 包含 account_id、initial_cash、created_at。每条 session 包含 session_date、cash、market_value、total_asset、realized_pnl、unrealized_pnl、positions 数组、data_sha256、calendar_sha256。
+JSON 必须包含 schema_version=1、environment=PAPER、batch_id、account、sessions、payload_sha256。account 包含 account_id、initial_cash、created_at。每条 session 包含 session_date、cash、market_value、total_asset、realized_pnl、unrealized_pnl、positions 数组、data_sha256、calendar_sha256、data_source、calendar_source。
 
 payload_sha256 是对 schema_version、environment、account、sessions 进行递归键名排序后计算的 SHA-256；batch_id 不参与摘要。示例仅说明格式，不是可直接导入的账户数据。正式导入必须来自可追溯的 PAPER 账本导出，不得用示例金额伪装真实账户快照。batch_id 长度为 8–80 个字母、数字、下划线或连字符。每个交易日只能有一条快照；最多 90 条（与手机端最近 90 个交易日查询窗口保持一致）。资产总额必须等于现金加市值，误差不超过 0.02。
 
