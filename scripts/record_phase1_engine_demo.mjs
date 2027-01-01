@@ -191,7 +191,9 @@ await shot("order_timeline");
 await page.waitForFunction(() => {
   const orders = document.getElementById("orders").innerText;
   const fills = document.getElementById("fills").innerText;
-  return (orders.includes("CANCELLED") || orders.includes("PARTIAL")) && (orders.includes("FILLED") || fills.includes("buy") || fills.includes("sell"));
+  const hasCancelledOrPartial = /CANCELLED|PARTIAL|已撤销|部分成交/.test(orders);
+  const hasFill = /FILLED|已成交|buy|sell|买入|卖出/.test(orders + "\\n" + fills);
+  return hasCancelledOrPartial && hasFill;
 }, null, {timeout: 45000});
 await hold("部分成交与撤单", 4000);
 await page.locator("#notifications").scrollIntoViewIfNeeded();
@@ -219,7 +221,7 @@ const rejected = await page.evaluate(() => {
 });
 await page.locator("#order-timeline").scrollIntoViewIfNeeded();
 await hold("风险限额拒单 " + rejected, 4000);
-await page.waitForFunction(() => document.getElementById("orders").innerText.includes("CANCELLED"), null, {timeout: 30000});
+await page.waitForFunction(() => /CANCELLED|已撤销/.test(document.getElementById("orders").innerText), null, {timeout: 30000});
 await hold("撤单", 4000);
 await page.waitForFunction(() => {
   const exits = document.getElementById("exits").innerText;
