@@ -1,0 +1,103 @@
+name: Temporary Cloudflare market-data connectivity probe
+
+on:
+  push:
+    branches:
+      - "ops/marketdata-probe-*"
+    paths:
+      - "cloudflare/marketdata-probe/**"
+      - ".github/workflows/marketdata-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketdata-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated probe branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          node-version: "22"
+
+      - name: Validate Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+
+      - name: Deploy one-off isolated Worker and run probe
+        id: run_probe
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -eu
+          mkdir -p artifacts
+          WORKER_NAME="qiyun-marketdata-probe-$GITHUB_RUN_ID"
+          PROBE_TOKEN="$(openssl rand -hex 32)"
+          echo "::add-mask::$PROBE_TOKEN"
+          echo "WORKER_NAME=$WORKER_NAME" >> "$GITHUB_ENV"
+          echo "PROBE_TOKEN=$PROBE_TOKEN" >> "$GITHUB_ENV"
+
+          npx --yes wrangler@4.177.0 deploy cloudflare/marketdata-probe/src/index.js \
+            --name "$WORKER_NAME" --compatibility-date 2026-12-25
+          printf '%s' "$PROBE_TOKEN" | npx --yes wrangler@4.177.0 secret put PROBE_TOKEN --name "$WORKER_NAME"
+
+          PROBE_URL="https://$WORKER_NAME.$CLOUDFLARE_ACCOUNT_ID.workers.dev/probe"
+          # Cloudflare workers.dev hostnames are account-routed; resolve the deployed URL from Wrangler output below if custom routing is used.
+          PROBE_URL="https://$WORKER_NAME.workers.dev/probe"
+          curl --fail-with-body --silent --show-error --max-time 45 \
+            -H "Authorization: Bearer $PROBE_TOKEN" \
+            "$PROBE_URL" -o artifacts/marketdata-probe.json
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync("artifacts/marketdata-probe.json", "utf8"));
+            for (const result of report.results) {
+              console.log(JSON.stringify({
+                source: result.source,
+                http_status: result.http_status,
+                ok: result.ok,
+                latency_ms: result.latency_ms,
+                parsed: result.parsed || null,
+                error: result.error || result.parse_error || null
+              }));
+            }
+            console.log("Cross-source comparison:", JSON.stringify(report.cross_source_price_check));
+          '
+
+      - name: Upload probe report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: marketdata-probe-report
+          path: artifacts/marketdata-probe.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Delete temporary Worker
+        if: always() && env.WORKER_NAME != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set +e
+          npx --yes wrangler@4.177.0 delete --name "$WORKER_NAME" --force
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Temporary Worker deletion failed; manual cleanup may be required for $WORKER_NAME"
+          fi
+          exit 0
