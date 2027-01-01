@@ -68,7 +68,8 @@ function paperSession(day, cash, marketValue = 0) {
   return {
     session_date: day, cash, market_value: marketValue,
     total_asset: cash + marketValue, realized_pnl: 0, unrealized_pnl: 0,
-    positions: [], data_sha256: "a".repeat(64), calendar_sha256: "b".repeat(64)
+    positions: [], data_sha256: "a".repeat(64), calendar_sha256: "b".repeat(64),
+    data_source: "SIMULATED_SYNTHETIC_BARS", calendar_source: "PHASE1_RULE_CALENDAR_NOT_EXCHANGE_CERTIFIED"
   };
 }
 
