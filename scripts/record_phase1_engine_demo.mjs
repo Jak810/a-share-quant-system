@@ -235,16 +235,13 @@ await page.evaluate(() => window.dispatchEvent(new Event("online")));
 await page.waitForFunction(() => document.getElementById("freshness").innerText.includes("fresh") || document.getElementById("market").innerText.includes("600000"));
 await sample("recovered");
 await page.click('.tabs button[data-tab="trading"]');
-await page.waitForFunction(() => {
-  const text = document.getElementById("orders").innerText + document.getElementById("order-timeline").innerText + document.getElementById("alerts").innerText;
-  return text.includes("REJECTED") && (text.includes("total_exposure_limit") || text.includes("single_name_limit") || text.includes("risk reject"));
-}, null, {timeout: 45000});
-const rejected = await page.evaluate(() => {
-  const item = [...document.querySelectorAll("#orders .item")].find((node) => (node.textContent || "").includes("REJECTED"));
-  if (item) item.click();
-  return item ? item.textContent : "";
-});
+// The page shows localized status labels (已拒绝), not the API's REJECTED.
+const rejectedRow = page.locator("#orders .item").filter({has: page.locator(".pill", {hasText: "已拒绝"})}).first();
+await rejectedRow.waitFor({state: "visible", timeout: 45000});
+const rejected = await rejectedRow.locator(".order-title").innerText();
+await clickStable(rejectedRow);
 await scrollStable(page.locator("#order-timeline"));
+await page.waitForFunction(() => /已拒绝|REJECTED|_limit/.test(document.getElementById("order-timeline").innerText), null, {timeout: 10000});
 await hold("风险限额拒单 " + rejected, 4000);
 await page.waitForFunction(() => /CANCELLED|已撤销/.test(document.getElementById("orders").innerText), null, {timeout: 30000});
 await hold("撤单", 4000);
