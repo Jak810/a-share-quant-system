@@ -786,6 +786,7 @@
     root.replaceChildren(...rows.map((row) => {
       const item = document.createElement("div");
       item.className = "item order order-card " + (row.side === "sell" ? "sell" : "buy");
+      item.dataset.orderId = row.order_id || "";
       const body = document.createElement("div");
       body.style.flex = "1";
       const top = document.createElement("div");
