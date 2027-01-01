@@ -89,6 +89,7 @@ def main() -> int:
     if not isinstance(token, str) or re.fullmatch(r"[a-f0-9]{64}", token) is None:
         raise SystemExit("Worker login did not return a valid session token")
     session_headers = {**common, "Authorization": "Bearer " + token}
+    sync_failed = False
     try:
         result = _post_json(api + "/api/sync", package, {
             **session_headers,
@@ -96,9 +97,17 @@ def main() -> int:
         })
         if result.get("ok") is not True:
             raise SystemExit("Worker did not confirm PAPER sync")
+    except BaseException:
+        sync_failed = True
+        raise
     finally:
         # Revoke the short-lived bearer token immediately after the sync attempt.
-        _post_json(api + "/api/logout", {}, session_headers)
+        # Do not mask the primary sync error if logout also encounters a network error.
+        try:
+            _post_json(api + "/api/logout", {}, session_headers)
+        except Exception:
+            if not sync_failed:
+                raise RuntimeError("PAPER sync completed but session revocation could not be confirmed") from None
     print(json.dumps({
         "ok": True,
         "environment": "PAPER",
