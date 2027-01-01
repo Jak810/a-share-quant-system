@@ -266,9 +266,17 @@ await page.click('.tabs button[data-tab="trading"]');
 const rejectedRow = page.locator("#orders .item").filter({has: page.locator(".pill", {hasText: "已拒绝"})}).first();
 await rejectedRow.waitFor({state: "visible", timeout: 45000});
 const rejected = await rejectedRow.locator(".order-title").innerText();
-await clickStable(rejectedRow);
-await scrollStable(page.locator("#order-timeline"));
-await page.waitForFunction(() => /已拒绝|REJECTED|_limit/.test(document.getElementById("order-timeline").innerText), null, {timeout: 10000});
+// The rejection reason is rendered directly on the rejected order card from
+// its backend lifecycle event. Do not re-select the order timeline here:
+// the dashboard poller replaces order cards every two seconds, so a second
+// click can race that replacement even though the rejected order is present.
+// The earlier selected-order section already records and verifies a full
+// order timeline; this check independently verifies the risk rejection UI.
+await page.waitForFunction(() => {
+  const row = document.querySelector('#orders .order[data-status="REJECTED"]');
+  return Boolean(row && row.innerText.includes("拒绝原因") && row.innerText.includes("已拒绝"));
+}, null, {timeout: 15000});
+await shot("risk_rejection");
 await hold("风险限额拒单 " + rejected, 4000);
 await page.waitForFunction(() => /CANCELLED|已撤销/.test(document.getElementById("orders").innerText), null, {timeout: 30000});
 await hold("撤单", 4000);
