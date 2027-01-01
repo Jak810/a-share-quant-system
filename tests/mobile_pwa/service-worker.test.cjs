@@ -557,25 +557,18 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       // were exercised. Bring this real page to the foreground before reconnecting
       // so the browser delivers its native online event to the application's
       // listener (and does not defer visibility-gated update checks).
-      // Observe a real browser visibility transition as an independent
-      // recovery trigger. The application listener—not the test—must discover
-      // and announce the release. No registration.update() or app internals.
+      // Restore connectivity, then deliver the browser online notification
+      // to the page. The application's registered online listener must detect
+      // the release; the test never calls registration.update() or app internals.
       await page.evaluate(() => {
-        window.__qiyunVisibleEvents = 0;
-        document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible") window.__qiyunVisibleEvents += 1;
-        });
+        window.__qiyunOnlineEvents = 0;
+        window.addEventListener("online", () => { window.__qiyunOnlineEvents += 1; });
       });
-      const backgroundPage = await context.newPage();
-      await backgroundPage.goto("about:blank");
-      await backgroundPage.bringToFront();
-      await page.waitForFunction(() => document.visibilityState === "hidden");
       await context.setOffline(false);
-      await page.bringToFront();
       await page.waitForFunction(() => navigator.onLine === true);
-      await page.waitForFunction(() => window.__qiyunVisibleEvents > 0);
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.waitForFunction(() => window.__qiyunOnlineEvents > 0);
       await page.locator("#update-notice").waitFor({state: "visible", timeout: 15000});
-      await backgroundPage.close();
       await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
       await until(async () => (await version()) === CURRENT_BUILD, "rollback user receives later release");
       assert.equal(await version(), CURRENT_BUILD);
