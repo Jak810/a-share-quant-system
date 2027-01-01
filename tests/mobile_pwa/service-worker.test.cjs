@@ -554,7 +554,7 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       // Rolled-back users still detect and receive a later release.
       deployed = current;
       await page.bringToFront();
-      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await page.locator("#update-notice").waitFor({state: "visible"});
       await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
       await until(async () => (await version()) === CURRENT_BUILD, "rollback user receives later release");
