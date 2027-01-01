@@ -89,7 +89,7 @@ test("Worker /health reports paper-read-only, live_permission:false, approvals_e
 
 test("Worker rejects foreign origin (403) and unauthenticated requests (401)", async () => {
   const env = makeEnv(createMockD1());
-  for (const p of ["/api/positions", "/api/orders", "/api/alerts", "/api/reports", "/api/approvals"]) {
+  for (const p of ["/api/dashboard", "/api/exits", "/api/positions", "/api/orders", "/api/alerts", "/api/reports", "/api/approvals"]) {
     const foreign = await call(env, "GET", p, {origin: "https://evil.example"});
     assert.equal(foreign.status, 403);
     const unauth = await call(env, "GET", p);
