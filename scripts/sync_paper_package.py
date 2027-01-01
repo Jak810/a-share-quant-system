@@ -22,6 +22,20 @@ sys.path.insert(0, str(ROOT / "backend"))
 from qiyun.paper_account_store import SQLitePaperAccount  # noqa: E402
 
 
+def _secret(name: str) -> str:
+    """Read a secret from either its environment value or a systemd credential file."""
+    direct = os.environ.get(name, "")
+    file_path = os.environ.get(name + "_FILE", "")
+    if direct and file_path:
+        raise SystemExit(f"Configure only one of {name} or {name}_FILE")
+    if file_path:
+        try:
+            return Path(file_path).read_text(encoding="utf-8").rstrip("\\r\\n")
+        except OSError:
+            raise SystemExit(f"Could not read configured credential file for {name}") from None
+    return direct
+
+
 def _post_json(url: str, body: dict, headers: dict) -> dict:
     request = Request(
         url,
@@ -55,8 +69,8 @@ def main() -> int:
 
     api = os.environ.get("QIYUN_PAPER_API_URL", "").rstrip("/")
     origin = os.environ.get("QIYUN_PAPER_ORIGIN", "").rstrip("/")
-    password = os.environ.get("QIYUN_MOBILE_PASSWORD", "")
-    data_key = os.environ.get("QIYUN_PAPER_DATA_KEY", "")
+    password = _secret("QIYUN_MOBILE_PASSWORD")
+    data_key = _secret("QIYUN_PAPER_DATA_KEY")
     api_parts = urlsplit(api)
     origin_parts = urlsplit(origin)
     if api_parts.scheme != "https" or not api_parts.netloc or api_parts.path or api_parts.query or api_parts.fragment:
