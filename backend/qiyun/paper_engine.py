@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import hashlib
 from pathlib import Path
 import json
 import sqlite3
@@ -383,12 +384,40 @@ class PaperEngine:
                         int(item["quantity"]), float(item["price"]), float(item["fees"]),
                         executed, "SIMULATED/PAPER",
                     ))
+                # Hash the actual synthetic bar records used for this close, not a
+                # constant placeholder. The source label explicitly discloses that
+                # these are generated PAPER bars, not exchange market data.
+                evidence_rows = con.execute(
+                    """SELECT code, ts, open, high, low, close, volume, prev_close
+                       FROM bars WHERE substr(ts,1,10) <= ?
+                       ORDER BY code, ts""",
+                    (current.isoformat(),),
+                ).fetchall()
+                evidence = [dict(row) for row in evidence_rows]
+                if not evidence:
+                    raise RuntimeError("日终快照缺少行情证据")
+                data_sha = hashlib.sha256(json.dumps(
+                    evidence, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=False, allow_nan=False,
+                ).encode("utf-8")).hexdigest()
+                first_day = min(date.fromisoformat(row["ts"][:10]) for row in evidence)
+                calendar_days = []
+                day = first_day
+                while day <= current:
+                    if is_exchange_open(day):
+                        calendar_days.append(day.isoformat())
+                    day += timedelta(days=1)
+                calendar_sha = hashlib.sha256(json.dumps(
+                    calendar_days, separators=(",", ":"), ensure_ascii=False,
+                ).encode("utf-8")).hexdigest()
                 self.account.apply_session(
                     "china-paper", current, tuple(ledger_fills), marks,
-                    data_source="SIMULATED/PAPER", data_sha256="a" * 64,
-                    calendar_source="phase1-calendar", calendar_sha256="b" * 64,
+                    data_source="SIMULATED_SYNTHETIC_BARS",
+                    data_sha256=data_sha,
+                    calendar_source="PHASE1_RULE_CALENDAR_NOT_EXCHANGE_CERTIFIED",
+                    calendar_sha256=calendar_sha,
                 )
-            except ValueError as exc:
+            except (ValueError, RuntimeError) as exc:
                 self._alert(con, f"SIMULATED/PAPER session persist blocked {exc}")
         cash = float(self._meta(con, "cash"))
         equity_now = cash + sum(int(json.loads(self._meta(con, "positions")).get(code, 0)) * price for code, price in marks.items())
