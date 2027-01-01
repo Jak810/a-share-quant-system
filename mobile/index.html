@@ -626,6 +626,9 @@
     root.replaceChildren(createItem("面板暂不可用：" + detail, "错误"));
   }
   function resetControlPanels() {
+    selectedPosition = null;
+    const positionDetail = document.getElementById("position-detail");
+    if (positionDetail) positionDetail.replaceChildren(createItem("点选持仓查看成本、可卖数量和盈亏", "明细"));
     document.getElementById("positions").replaceChildren(createItem("尚未读取持仓", "PAPER"));
     document.getElementById("orders").replaceChildren(createItem("尚未读取订单", "只读"));
     document.getElementById("alerts").replaceChildren(createItem("尚未读取告警", "监控"));
@@ -794,6 +797,7 @@
       const status = String(row.status || "");
       pill.className = "pill " + (status === "PARTIAL" ? "partial" : status === "FILLED" ? "filled" : status === "REJECTED" || status === "CANCELLED" ? "rejected" : "");
       pill.textContent = statusLabel(status);
+      item.dataset.status = status;
       top.append(title, pill);
       const meta = document.createElement("div");
       meta.className = "hint num";
@@ -950,6 +954,7 @@
       return item;
     }));
   }
+  let selectedPosition = null;
   function renderPositions(rows) {
     const root = document.getElementById("positions");
     const detailed = (lastDashboard && lastDashboard.terminal && lastDashboard.terminal.positions) || [];
@@ -1457,20 +1462,28 @@
     const retries = document.getElementById("exit-retries");
     if (retries) renderList("exit-retries", terminal.exit_retries || [], "当前没有退出重试", (row) => [(row.intent_id || "") + " " + (row.order_id || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "") + " " + reasonText(row.reason || ""), statusLabel(row.status || "") + " " + clockTime(row.submitted_at)]);
     if ((terminal.positions || []).length) renderPositions(terminal.positions);
+    const showPosition = (code) => {
+      const detail = document.getElementById("position-detail");
+      if (!detail) return;
+      const row = (terminal.positions || []).find((entry) => entry.code === code);
+      if (!row) { detail.replaceChildren(createItem(code + " 当前无持仓", "明细")); return; }
+      detail.replaceChildren(
+        createItem(row.code + " 数量 " + row.quantity + " 可卖 " + row.sellable, "T+1"),
+        createItem("成本 " + px(row.avg_cost) + " 现价 " + px(row.last), "明细"),
+        createItem("市值 " + money(row.market_value) + " 盈亏 " + money(row.unrealized_pnl) + " 权重 " + pctPoints(row.weight), "明细")
+      );
+    };
     for (const item of document.querySelectorAll("#positions .item")) {
       item.onclick = () => {
         const text = item.textContent || "";
         const row = (terminal.positions || []).find((entry) => text.includes(entry.code));
-        const detail = document.getElementById("position-detail");
-        if (!detail) return;
-        if (!row) { detail.replaceChildren(createItem(item.textContent, "明细")); return; }
-        detail.replaceChildren(
-          createItem(row.code + " 数量 " + row.quantity + " 可卖 " + row.sellable, "T+1"),
-          createItem("成本 " + px(row.avg_cost) + " 现价 " + px(row.last), "明细"),
-          createItem("市值 " + money(row.market_value) + " 盈亏 " + money(row.unrealized_pnl) + " 权重 " + pctPoints(row.weight), "明细")
-        );
+        if (!row) { document.getElementById("position-detail").replaceChildren(createItem(text, "明细")); return; }
+        selectedPosition = row.code;
+        showPosition(row.code);
       };
     }
+    // Keep an open detail panel in step with each poll.
+    if (selectedPosition) showPosition(selectedPosition);
   }
   function bindDetailClicks() {
     for (const id of ["market", "orders", "strategies", "exits"]) {
@@ -1527,7 +1540,7 @@
   let orderFilter = "all";
   function applyOrderFilter() {
     for (const item of document.querySelectorAll("#orders .item")) {
-      item.hidden = orderFilter !== "all" && !(item.textContent || "").includes(orderFilter);
+      item.hidden = orderFilter !== "all" && item.dataset.status !== orderFilter;
     }
   }
   document.getElementById("market-filter").addEventListener("input", applyMarketFilter);
