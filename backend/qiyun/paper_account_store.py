@@ -398,13 +398,15 @@ class SQLitePaperAccount:
                 raise RuntimeError("PAPER快照包含非有限数值，拒绝导出")
             if abs(total_asset - cash - market_value) > 0.02:
                 raise RuntimeError("PAPER快照资产合计不平，拒绝导出")
+            # All exported monetary fields are CNY fen precision. This also
+            # keeps Python's JSON number spelling compatible with Worker JSON.stringify.
             sessions.append({
                 "session_date": row["session_date"],
-                "cash": cash,
-                "market_value": market_value,
-                "total_asset": total_asset,
-                "realized_pnl": float(row["realized_pnl"]),
-                "unrealized_pnl": float(row["unrealized_pnl"]),
+                "cash": round(cash, 2),
+                "market_value": round(market_value, 2),
+                "total_asset": round(total_asset, 2),
+                "realized_pnl": round(float(row["realized_pnl"]), 2),
+                "unrealized_pnl": round(float(row["unrealized_pnl"]), 2),
                 "positions": positions,
                 "data_sha256": row["data_sha256"],
                 "calendar_sha256": row["calendar_sha256"],
@@ -416,7 +418,7 @@ class SQLitePaperAccount:
             "environment": "PAPER",
             "account": {
                 "account_id": account["account_id"],
-                "initial_cash": float(account["initial_cash"]),
+                "initial_cash": round(float(account["initial_cash"]), 2),
                 "created_at": account["created_at"],
             },
             "sessions": sessions,
