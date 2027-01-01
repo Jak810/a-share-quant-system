@@ -151,7 +151,8 @@ jobs:
           assert d.get("mode") == "paper-read-only", d
           assert d.get("live_permission") is False, d
           assert d.get("approvals_enabled") is False, d
-          print("Staging health is PAPER-only and live permissions are disabled.")
+          assert {"/api/dashboard", "/api/exits", "/api/sync"} <= set(d.get("endpoints", [])), d
+          print("Staging health is PAPER-only, dashboard and incremental sync endpoints are advertised, and live permissions are disabled.")
           PY
           for path in /api/dashboard /api/exits /api/sync /api/positions /api/orders /api/alerts /api/reports; do
             code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Origin: $APP_ORIGIN" -H 'X-Qiyun-Request: 1' "$WORKER_URL$path")"
