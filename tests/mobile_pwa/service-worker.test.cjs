@@ -278,6 +278,7 @@ async function fetchText(relative, options) {
 test("first install: precaches only the public shell and shows the build without login", async () => {
   await open();
   assert.equal(await version(), CURRENT_BUILD);
+  await page.click("#open-settings");
   assert.equal(await page.locator("#build-version").isVisible(), true);
   assert.deepEqual(await cacheNames(), ["qiyun-mobile-v2"]);
   assert.deepEqual(Object.keys(await cacheEntries()).sort(),
@@ -552,6 +553,7 @@ test("rollback: restores previous content, retains the new worker, and reaches u
 
       // Rolled-back users still detect and receive a later release.
       deployed = current;
+      await page.bringToFront();
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await page.locator("#update-notice").waitFor({state: "visible"});
       await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
