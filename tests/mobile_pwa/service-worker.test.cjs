@@ -568,6 +568,8 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       });
       const backgroundPage = await context.newPage();
       await backgroundPage.goto("about:blank");
+      await backgroundPage.bringToFront();
+      await page.waitForFunction(() => document.visibilityState === "hidden");
       await context.setOffline(false);
       await page.bringToFront();
       await page.waitForFunction(() => navigator.onLine === true);
