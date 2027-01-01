@@ -1,7 +1,16 @@
-const SYMBOL = "sh600000";
-const SINA_URL = "https://hq.sinajs.cn/list=sh600000";
-const TENCENT_URL = "https://qt.gtimg.cn/q=sh600000";
-const EASTMONEY_URL = "https://push2.eastmoney.com/api/qt/stock/get?secid=1.600000&fields=f43,f57,f58,f60";
+const INSTRUMENTS = [
+  { symbol: "600000", exchange: "SSE", sina: "sh600000", tencent: "sh600000", eastmoney: "1.600000" },
+  { symbol: "000001", exchange: "SZSE", sina: "sz000001", tencent: "sz000001", eastmoney: "0.000001" },
+  { symbol: "510300", exchange: "SSE", sina: "sh510300", tencent: "sh510300", eastmoney: "1.510300" },
+  { symbol: "159919", exchange: "SZSE", sina: "sz159919", tencent: "sz159919", eastmoney: "0.159919" }
+];
+
+const SINA_CODES = INSTRUMENTS.map(item => item.sina).join(",");
+const TENCENT_CODES = INSTRUMENTS.map(item => item.tencent).join(",");
+const EASTMONEY_CODES = INSTRUMENTS.map(item => item.eastmoney).join(",");
+const SINA_URL = `https://hq.sinajs.cn/list=${SINA_CODES}`;
+const TENCENT_URL = `https://qt.gtimg.cn/q=${TENCENT_CODES}`;
+const EASTMONEY_URL = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f18&secids=${EASTMONEY_CODES}`;
 
 function decodeBody(bytes, charset) {
   try {
@@ -18,7 +27,7 @@ async function probe(name, url, headers, parser) {
       method: "GET",
       headers,
       redirect: "follow",
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(12000),
       cf: { cacheTtl: 0, cacheEverything: false }
     });
     const bytes = await response.arrayBuffer();
@@ -30,7 +39,7 @@ async function probe(name, url, headers, parser) {
     try {
       parsed = parser(body);
     } catch (error) {
-      parseError = String(error?.message || error).slice(0, 160);
+      parseError = String(error?.message || error).slice(0, 200);
     }
     return {
       source: name,
@@ -41,7 +50,7 @@ async function probe(name, url, headers, parser) {
       response_bytes: bytes.byteLength,
       parsed,
       parse_error: parseError,
-      body_excerpt: parsed ? undefined : body.slice(0, 180).replace(/[\r\n\t]+/g, " ")
+      body_excerpt: parsed ? undefined : body.slice(0, 220).replace(/[\\r\\n\\t]+/g, " ")
     };
   } catch (error) {
     return {
@@ -55,84 +64,138 @@ async function probe(name, url, headers, parser) {
 }
 
 function parseSina(body) {
-  const match = /hq_str_sh600000="([^"]*)"/.exec(body);
-  if (!match) throw new Error("Sina quote variable missing");
-  const fields = match[1].split(",");
-  if (fields.length < 6) throw new Error("Sina quote fields incomplete");
-  return {
-    symbol: "600000",
-    name: fields[0],
-    open: Number(fields[1]),
-    previous_close: Number(fields[2]),
-    last: Number(fields[3]),
-    high: Number(fields[4]),
-    low: Number(fields[5])
-  };
+  const quotes = [];
+  for (const instrument of INSTRUMENTS) {
+    const escaped = instrument.sina.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    const match = new RegExp(`hq_str_${escaped}="([^"]*)"`).exec(body);
+    if (!match) {
+      quotes.push({ symbol: instrument.symbol, exchange: instrument.exchange, missing: true });
+      continue;
+    }
+    const fields = match[1].split(",");
+    if (fields.length < 6 || !fields[3]) {
+      quotes.push({ symbol: instrument.symbol, exchange: instrument.exchange, invalid: true });
+      continue;
+    }
+    quotes.push({
+      symbol: instrument.symbol,
+      exchange: instrument.exchange,
+      name: fields[0],
+      open: Number(fields[1]),
+      previous_close: Number(fields[2]),
+      last: Number(fields[3]),
+      high: Number(fields[4]),
+      low: Number(fields[5]),
+      quote_date: fields[30] || null,
+      quote_time: fields[31] || null
+    });
+  }
+  return quotes;
 }
 
 function parseTencent(body) {
-  const match = /v_sh600000="([^"]*)"/.exec(body);
-  if (!match) throw new Error("Tencent quote variable missing");
-  const fields = match[1].split("~");
-  if (fields.length < 6) throw new Error("Tencent quote fields incomplete");
-  return {
-    symbol: fields[2],
-    name: fields[1],
-    last: Number(fields[3]),
-    previous_close: Number(fields[4]),
-    open: Number(fields[5]),
-    quote_time: fields[30] || null
-  };
+  const quotes = [];
+  for (const instrument of INSTRUMENTS) {
+    const escaped = instrument.tencent.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    const match = new RegExp(`v_${escaped}="([^"]*)"`).exec(body);
+    if (!match) {
+      quotes.push({ symbol: instrument.symbol, exchange: instrument.exchange, missing: true });
+      continue;
+    }
+    const fields = match[1].split("~");
+    if (fields.length < 6 || !fields[3]) {
+      quotes.push({ symbol: instrument.symbol, exchange: instrument.exchange, invalid: true });
+      continue;
+    }
+    quotes.push({
+      symbol: instrument.symbol,
+      exchange: instrument.exchange,
+      name: fields[1],
+      last: Number(fields[3]),
+      previous_close: Number(fields[4]),
+      open: Number(fields[5]),
+      high: fields[33] ? Number(fields[33]) : null,
+      low: fields[34] ? Number(fields[34]) : null,
+      quote_time: fields[30] || null
+    });
+  }
+  return quotes;
 }
 
 function parseEastmoney(body) {
   const payload = JSON.parse(body);
-  if (!payload || payload.rc !== 0 || !payload.data) {
-    throw new Error("Eastmoney response has no quote data");
+  const rows = payload?.data?.diff;
+  if (payload?.rc !== 0 || !Array.isArray(rows)) {
+    throw new Error("Eastmoney response has no quote list");
   }
-  const data = payload.data;
-  return {
-    symbol: data.f57,
-    name: data.f58,
-    last: Number(data.f43) / 100,
-    previous_close: Number(data.f60) / 100
-  };
+  return INSTRUMENTS.map(instrument => {
+    const row = rows.find(item => String(item.f12) === instrument.symbol);
+    if (!row) return { symbol: instrument.symbol, exchange: instrument.exchange, missing: true };
+    return {
+      symbol: instrument.symbol,
+      exchange: instrument.exchange,
+      name: row.f14,
+      last: Number(row.f2),
+      previous_close: Number(row.f18)
+    };
+  });
+}
+
+function compareQuotes(results) {
+  const bySymbol = {};
+  for (const instrument of INSTRUMENTS) {
+    const observations = results.flatMap(result =>
+      (result.parsed || [])
+        .filter(item => item.symbol === instrument.symbol && Number.isFinite(item.last) && item.last > 0)
+        .map(item => ({ source: result.source, last: item.last }))
+    );
+    const values = observations.map(item => item.last);
+    bySymbol[instrument.symbol] = {
+      exchange: instrument.exchange,
+      valid_sources: observations.length,
+      prices: observations,
+      max_minus_min: values.length > 1 ? Math.max(...values) - Math.min(...values) : null,
+      agreement: values.length > 1 ? values.every(value => value === values[0]) : null
+    };
+  }
+  return bySymbol;
 }
 
 async function runProbe() {
   const common = {
-    "User-Agent": "Mozilla/5.0 (compatible; QiyunMarketDataProbe/1.0)",
+    "User-Agent": "Mozilla/5.0 (compatible; QiyunMarketDataProbe/1.1)",
     "Accept": "*/*"
   };
   const results = [];
   results.push(await probe("sina_without_referer", SINA_URL, common, parseSina));
-  await new Promise(resolve => setTimeout(resolve, 1200));
+  await new Promise(resolve => setTimeout(resolve, 1500));
   results.push(await probe("sina_with_referer", SINA_URL, {
     ...common,
     "Referer": "https://finance.sina.com.cn/"
   }, parseSina));
-  await new Promise(resolve => setTimeout(resolve, 1200));
+  await new Promise(resolve => setTimeout(resolve, 1500));
   results.push(await probe("tencent", TENCENT_URL, common, parseTencent));
-  await new Promise(resolve => setTimeout(resolve, 1200));
+  await new Promise(resolve => setTimeout(resolve, 1500));
   results.push(await probe("eastmoney", EASTMONEY_URL, common, parseEastmoney));
 
-  const validPrices = results
-    .filter(item => item.parsed && Number.isFinite(item.parsed.last) && item.parsed.last > 0)
-    .map(item => ({ source: item.source, last: item.parsed.last }));
+  const counts = Object.fromEntries(results.map(result => [
+    result.source,
+    (result.parsed || []).filter(item => Number.isFinite(item.last) && item.last > 0).length
+  ]));
   return {
-    test: "read-only-public-quote-connectivity",
-    symbol: "600000",
-    exchange: "SSE",
+    test: "read-only-public-quote-connectivity-batch",
+    instruments: INSTRUMENTS,
     tested_at: new Date().toISOString(),
     results,
-    cross_source_price_check: {
-      valid_sources: validPrices.length,
-      prices: validPrices,
-      max_minus_min: validPrices.length > 1
-        ? Math.max(...validPrices.map(item => item.last)) - Math.min(...validPrices.map(item => item.last))
-        : null
-    },
-    disclaimer: "Connectivity smoke test only; not a market-data quality certification or trading signal."
+    parsed_instrument_counts: counts,
+    cross_source_comparison: compareQuotes(results),
+    scope_limitations: [
+      "Four-instrument connectivity sample only; not a full-market scan.",
+      "Does not validate Beijing Stock Exchange symbols.",
+      "Does not validate auction order-book completeness or official Level-2 data.",
+      "Does not certify quote freshness, historical adjustment consistency, rate limits, or production availability."
+    ],
+    disclaimer: "Connectivity and parser smoke test only; not a market-data quality certification or trading signal."
   };
 }
 
