@@ -95,7 +95,7 @@ jobs:
                 error: result.error || result.parse_error || null
               }));
             }
-            console.log("Cross-source comparison:", JSON.stringify(report.cross_source_price_check));
+            console.log("Cross-source comparison:", JSON.stringify(report.cross_source_comparison));
           '
 
       - name: Upload probe report
