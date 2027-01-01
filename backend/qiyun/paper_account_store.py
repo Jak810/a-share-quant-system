@@ -336,3 +336,92 @@ class SQLitePaperAccount:
                 (account_id,),
             ).fetchone()
         return int(row["n"])
+
+
+    @staticmethod
+    def _export_json_value(value):
+        """Normalize values to the JSON number representation used by Worker JSON.stringify."""
+        if isinstance(value, dict):
+            return {str(key): SQLitePaperAccount._export_json_value(item)
+                    for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [SQLitePaperAccount._export_json_value(item) for item in value]
+        if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+            return int(value)
+        return value
+
+    def export_package(self, account_id: str, *, max_sessions: int = 90) -> dict:
+        """Build a verifiable PAPER import package from persisted ledger sessions.
+
+        This exports existing ledger evidence only; it never invents sessions,
+        fills, quotes, or account balances.
+        """
+        self._nonempty(account_id, "account_id", 64)
+        if isinstance(max_sessions, bool) or not isinstance(max_sessions, int) or not 1 <= max_sessions <= 90:
+            raise ValueError("max_sessions必须在1到90之间")
+        with self._connect() as con:
+            account = con.execute(
+                "SELECT account_id, initial_cash, created_at FROM paper_accounts WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+            if account is None:
+                raise ValueError("PAPER账户不存在")
+            rows = con.execute(
+                """SELECT session_date, cash, market_value, total_asset, realized_pnl,
+                          unrealized_pnl, positions_json, data_sha256, calendar_sha256
+                   FROM paper_sessions WHERE account_id=?
+                   ORDER BY session_date DESC LIMIT ?""",
+                (account_id, max_sessions),
+            ).fetchall()
+        if not rows:
+            raise ValueError("PAPER账户尚无已持久化的日终快照，拒绝导出空包")
+        sessions = []
+        for row in reversed(rows):
+            positions_map = json.loads(row["positions_json"])
+            if not isinstance(positions_map, dict):
+                raise RuntimeError("PAPER持仓快照损坏，拒绝导出")
+            positions = [
+                {"code": str(code), "quantity": int(quantity)}
+                for code, quantity in sorted(positions_map.items())
+            ]
+            cash = float(row["cash"])
+            market_value = float(row["market_value"])
+            total_asset = float(row["total_asset"])
+            if not all(math.isfinite(value) for value in
+                       (cash, market_value, total_asset, float(row["realized_pnl"]),
+                        float(row["unrealized_pnl"]))):
+                raise RuntimeError("PAPER快照包含非有限数值，拒绝导出")
+            if abs(total_asset - cash - market_value) > 0.02:
+                raise RuntimeError("PAPER快照资产合计不平，拒绝导出")
+            sessions.append({
+                "session_date": row["session_date"],
+                "cash": cash,
+                "market_value": market_value,
+                "total_asset": total_asset,
+                "realized_pnl": float(row["realized_pnl"]),
+                "unrealized_pnl": float(row["unrealized_pnl"]),
+                "positions": positions,
+                "data_sha256": row["data_sha256"],
+                "calendar_sha256": row["calendar_sha256"],
+            })
+        unsigned = {
+            "schema_version": 1,
+            "environment": "PAPER",
+            "account": {
+                "account_id": account["account_id"],
+                "initial_cash": float(account["initial_cash"]),
+                "created_at": account["created_at"],
+            },
+            "sessions": sessions,
+        }
+        normalized = self._export_json_value(unsigned)
+        encoded = json.dumps(
+            normalized, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        ).encode("utf-8")
+        digest = hashlib.sha256(encoded).hexdigest()
+        return {
+            **normalized,
+            "batch_id": f"paper-{account_id[:48]}-{digest[:16]}",
+            "payload_sha256": digest,
+        }
