@@ -157,6 +157,8 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   assert.ok(ordersText.includes("已成交"));
   assert.ok(ordersText.includes(cancelled.order_id));
   assert.ok(ordersText.includes("已撤销"));
+  assert.equal(await page.locator('#orders .order[data-order-id="' + filled.order_id + '"]').count(), 1,
+    "order card must expose a stable order identifier");
   const fillEvents = snap.terminal.order_timelines[filled.order_id] || [];
   assert.ok(fillEvents.some((row) => row.stage === "FILLED" || row.stage === "PARTIAL"));
   let timelineReady = false;
