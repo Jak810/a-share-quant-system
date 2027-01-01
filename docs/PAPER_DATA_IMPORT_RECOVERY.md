@@ -30,3 +30,23 @@ payload_sha256 是对 schema_version、environment、account、sessions 进行�
 7. 确认手机端概览能读取测试账户快照。只有完成以上步骤后，才可将数据恢复验收标记为通过。
 
 当前 Worker 不提供从真实券商账户自动抓取或导入数据的能力。正式模拟账户数据必须由可信的本地 PAPER 账本导出流程产生。
+
+
+## 本地账本导出（已提供离线命令）
+
+仓库提供 `scripts/export_paper_package.py`，从已经存在的 `SQLitePaperAccount` 账本中导出符合上述 Worker schema 的 JSON 包。示例：
+
+```bash
+PYTHONPATH=backend python scripts/export_paper_package.py \
+  --db /var/lib/qiyun/paper.sqlite \
+  --account-id china-paper \
+  --output /var/lib/qiyun/export/paper-package.json
+```
+
+命令只读现有账户和最多最近 90 条已持久化日终快照；没有快照时明确失败，不会创建虚假余额或补造交易日。输出采用临时文件后原子替换，并打印 batch ID 与摘要供审计。JSON 文件包含账户财务数据，应限制文件权限并通过受保护的运维通道传输。
+
+当前命令是离线导出，不会自动上传 Cloudflare，也不会读取或保存 `PAPER_DATA_KEY`、手机密码或任何券商凭证。自动同步必须在中国 PAPER 运行节点上实现，并从节点密钥管理设施读取独立的数据密钥；禁止把密钥嵌入 PWA、仓库、命令行参数或日志。
+
+## 数据来源标识的边界
+
+当前 PaperEngine 使用生成式合成行情驱动 PAPER 测试。它会对实际参与日终快照的本地 bar 记录计算 SHA-256，并对当前阶段的规则交易日历计算摘要；来源明确标记为 `SIMULATED_SYNTHETIC_BARS` 和 `PHASE1_RULE_CALENDAR_NOT_EXCHANGE_CERTIFIED`。这些摘要证明导出内容的内部一致性，不代表授权行情、交易所官方交易日历或真实市场数据认证。接入经授权的国内行情与正式交易日历后，必须替换来源标识和证据采集器，再允许将数据标为正式市场数据。
