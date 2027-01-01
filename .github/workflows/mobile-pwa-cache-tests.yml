@@ -70,6 +70,7 @@ jobs:
           PWA_USE_BUNDLED_BROWSER: "1"
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pwa-tests/node_modules/playwright"
+          node --test tests/mobile_pwa/demo-recorder.test.cjs
           node --test tests/mobile_pwa/mobile-ui.test.cjs
           node --test tests/mobile_pwa/service-worker.test.cjs
           node --test tests/mobile_pwa/paper-engine-ui.test.cjs
