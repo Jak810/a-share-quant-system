@@ -2,6 +2,7 @@
 // Unit tests for cloudflare/worker/src/index.js and scripts/verify_mobile_backend.sh.
 "use strict";
 const assert = require("node:assert/strict");
+const {createHash} = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
@@ -43,6 +44,34 @@ function createMockD1() {
   };
 }
 
+
+function stableJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
+  return JSON.stringify(value);
+}
+function paperPackage(sessions, batchSuffix) {
+  const unsigned = {
+    schema_version: 1,
+    environment: "PAPER",
+    account: {
+      account_id: "paper-sync",
+      initial_cash: 100000,
+      created_at: "2027-01-01T00:00:00+00:00"
+    },
+    sessions
+  };
+  const digest = createHash("sha256").update(stableJson(unsigned)).digest("hex");
+  return {...unsigned, batch_id: "sync-batch-" + batchSuffix, payload_sha256: digest};
+}
+function paperSession(day, cash, marketValue = 0) {
+  return {
+    session_date: day, cash, market_value: marketValue,
+    total_asset: cash + marketValue, realized_pnl: 0, unrealized_pnl: 0,
+    positions: [], data_sha256: "a".repeat(64), calendar_sha256: "b".repeat(64)
+  };
+}
+
 function makeEnv(db) {
   return {
     DB: db,
@@ -52,11 +81,12 @@ function makeEnv(db) {
   };
 }
 
-async function call(env, method, pathname, {origin = APP_ORIGIN, token = null, body = null, reqHeader = "1", ip = "203.0.113.10"} = {}) {
+async function call(env, method, pathname, {origin = APP_ORIGIN, token = null, body = null, dataKey = null, reqHeader = "1", ip = "203.0.113.10"} = {}) {
   const headers = new Headers();
   if (origin) headers.set("Origin", origin);
   if (reqHeader) headers.set("X-Qiyun-Request", reqHeader);
   if (token) headers.set("Authorization", "Bearer " + token);
+  if (dataKey) headers.set("X-Qiyun-Data-Key", dataKey);
   if (ip) headers.set("CF-Connecting-IP", ip);
   if (body !== null) headers.set("Content-Type", "application/json");
   const req = new Request("https://qiyun-mobile-api.example.workers.dev" + pathname, {
@@ -81,7 +111,7 @@ test("Worker /health reports paper-read-only, live_permission:false, approvals_e
   assert.equal(res.json.mode, "paper-read-only");
   assert.equal(res.json.live_permission, false);
   assert.equal(res.json.approvals_enabled, false);
-  for (const ep of ["/api/overview", "/api/dashboard", "/api/exits", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"]) {
+  for (const ep of ["/api/overview", "/api/dashboard", "/api/exits", "/api/sync", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"]) {
     assert.ok(res.json.endpoints.includes(ep), "missing endpoint " + ep);
   }
   assert.equal(res.json.endpoints.includes("/api/approvals"), false);
@@ -116,6 +146,47 @@ test("Worker dashboard and exits routes exist and represent an empty D1 without 
   assert.equal(exits.status, 200);
   assert.deepEqual(exits.json.exits, []);
   assert.equal(exits.json.live_permission, false);
+});
+
+
+test("Worker /api/sync imports once, appends verified sessions, and rejects altered or out-of-order history", async () => {
+  const env = makeEnv(createMockD1());
+  const login = await call(env, "POST", "/api/login", {body: {password: TEST_PASSWORD}});
+  const token = login.json.token;
+  const first = paperPackage([paperSession("2027-01-01", 100000)], "0001");
+  const imported = await call(env, "POST", "/api/sync", {token, dataKey: TEST_DATA_KEY, body: first});
+  assert.equal(imported.status, 200);
+  assert.equal(imported.json.inserted_sessions, 1);
+  assert.equal(imported.json.idempotent, false);
+
+  const second = paperPackage([
+    paperSession("2027-01-01", 100000),
+    paperSession("2027-01-02", 99900, 100)
+  ], "0002");
+  const appended = await call(env, "POST", "/api/sync", {token, dataKey: TEST_DATA_KEY, body: second});
+  assert.equal(appended.status, 200);
+  assert.equal(appended.json.inserted_sessions, 1);
+  assert.equal(appended.json.idempotent, false);
+  const replay = await call(env, "POST", "/api/sync", {token, dataKey: TEST_DATA_KEY, body: second});
+  assert.equal(replay.status, 200);
+  assert.equal(replay.json.idempotent, true);
+  assert.equal(env.DB._db.prepare("SELECT COUNT(*) AS n FROM paper_sessions WHERE account_id='paper-sync'").get().n, 2);
+
+  const altered = paperPackage([
+    paperSession("2027-01-01", 99999),
+    paperSession("2027-01-02", 99900, 100)
+  ], "0003");
+  const conflict = await call(env, "POST", "/api/sync", {token, dataKey: TEST_DATA_KEY, body: altered});
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.json.error, "paper_session_conflict");
+
+  const outOfOrder = paperPackage([paperSession("2026-12-31", 100000)], "0004");
+  const rejected = await call(env, "POST", "/api/sync", {token, dataKey: TEST_DATA_KEY, body: outOfOrder});
+  assert.equal(rejected.status, 409);
+  assert.equal(rejected.json.error, "out_of_order_session");
+  const noKey = await call(env, "POST", "/api/sync", {token, body: second});
+  assert.equal(noKey.status, 403);
+  assert.equal(noKey.json.error, "data_key_rejected");
 });
 
 test("Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false", async () => {
