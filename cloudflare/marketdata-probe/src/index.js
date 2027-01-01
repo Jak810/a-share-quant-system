@@ -10,7 +10,6 @@ const TENCENT_CODES = INSTRUMENTS.map(item => item.tencent).join(",");
 const EASTMONEY_CODES = INSTRUMENTS.map(item => item.eastmoney).join(",");
 const SINA_URL = `https://hq.sinajs.cn/list=${SINA_CODES}`;
 const TENCENT_URL = `https://qt.gtimg.cn/q=${TENCENT_CODES}`;
-const EASTMONEY_URL = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&fields=f12,f14,f2,f18&secids=${EASTMONEY_CODES}`;
 
 function decodeBody(bytes, charset) {
   try {
@@ -120,23 +119,19 @@ function parseTencent(body) {
   return quotes;
 }
 
-function parseEastmoney(body) {
+function parseEastmoney(body, instrument) {
   const payload = JSON.parse(body);
-  const rows = payload?.data?.diff;
-  if (payload?.rc !== 0 || !Array.isArray(rows)) {
-    throw new Error("Eastmoney response has no quote list");
+  const data = payload?.data;
+  if (payload?.rc !== 0 || !data || String(data.f57) !== instrument.symbol) {
+    throw new Error("Eastmoney response has no matching quote data");
   }
-  return INSTRUMENTS.map(instrument => {
-    const row = rows.find(item => String(item.f12) === instrument.symbol);
-    if (!row) return { symbol: instrument.symbol, exchange: instrument.exchange, missing: true };
-    return {
-      symbol: instrument.symbol,
-      exchange: instrument.exchange,
-      name: row.f14,
-      last: Number(row.f2),
-      previous_close: Number(row.f18)
-    };
-  });
+  return [{
+    symbol: instrument.symbol,
+    exchange: instrument.exchange,
+    name: data.f58,
+    last: Number(data.f43) / 100,
+    previous_close: Number(data.f60) / 100
+  }];
 }
 
 function compareQuotes(results) {
@@ -174,7 +169,7 @@ async function runProbe() {
   await new Promise(resolve => setTimeout(resolve, 1500));
   results.push(await probe("tencent", TENCENT_URL, common, parseTencent));
   await new Promise(resolve => setTimeout(resolve, 1500));
-  results.push(await probe("eastmoney", EASTMONEY_URL, common, parseEastmoney));
+  for (let index = 0; index < INSTRUMENTS.length; index++) {\n    const instrument = INSTRUMENTS[index];\n    const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${instrument.eastmoney}&fields=f43,f57,f58,f60`;\n    results.push(await probe(`eastmoney_${instrument.symbol}`, url, common, body => parseEastmoney(body, instrument)));\n    if (index < INSTRUMENTS.length - 1) await new Promise(resolve => setTimeout(resolve, 1500));\n  }
 
   const counts = Object.fromEntries(results.map(result => [
     result.source,
