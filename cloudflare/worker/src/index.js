@@ -102,7 +102,7 @@ async function importPaperPackage(pkg, env, mode) {
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") { if (!originAllowed(request, env)) return new Response(null, { status: 403 }); return new Response(null, { status: 204, headers: cors(request, env) }); }
-  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
+  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/dashboard", "/api/exits", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
   if (!requireBrowserRequest(request, env)) return json({ error: "origin_or_request_rejected" }, 403, cors(request, env));
   if (url.pathname === "/api/login" && request.method === "POST") {
     const now = Math.floor(Date.now() / 1000);
@@ -159,6 +159,24 @@ async function handle(request, env) {
     const latest = await env.DB.prepare("SELECT session_date, cash, market_value, total_asset, realized_pnl, unrealized_pnl, positions_json FROM paper_sessions WHERE account_id=? ORDER BY session_date DESC LIMIT 1").bind(account.account_id).first();
     if (!latest) return json({ connected: true, account_id: account.account_id, latest: null }, 200, cors(request, env));
     return json({ connected: true, account_id: account.account_id, latest: { session_date: latest.session_date, cash: latest.cash, market_value: latest.market_value, total_asset: latest.total_asset, realized_pnl: latest.realized_pnl, unrealized_pnl: latest.unrealized_pnl, positions: JSON.parse(latest.positions_json) } }, 200, cors(request, env));
+  }
+  if (url.pathname === "/api/dashboard" && request.method === "GET") {
+    const account = await env.DB.prepare("SELECT account_id, initial_cash FROM paper_accounts ORDER BY created_at, account_id LIMIT 1").first();
+    const emptyTerminal = {account:null,positions:[],bars:{},drawdown_curve:[],limit_utilisation:[],allocation_by_security:[],allocation_by_strategy:[],exit_retries:[],order_timelines:{}};
+    if (!account) return json({connected:false,label:"SIMULATED/PAPER",live_permission:false,freshness:"unavailable",step:null,session_date:null,cash:null,market_value:null,equity:null,exposure:null,drawdown:null,concentration:null,risk_budget_usage:null,quotes:[],bars:{},orders:[],exits:[],positions:[],equity_curve:[],terminal:emptyTerminal},200,cors(request,env));
+    const latest = await env.DB.prepare("SELECT session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json FROM paper_sessions WHERE account_id=? ORDER BY session_date DESC LIMIT 1").bind(account.account_id).first();
+    if (!latest) return json({connected:false,label:"SIMULATED/PAPER",live_permission:false,freshness:"unavailable",step:null,session_date:null,cash:null,market_value:null,equity:null,exposure:null,drawdown:null,concentration:null,risk_budget_usage:null,quotes:[],bars:{},orders:[],exits:[],positions:[],equity_curve:[],terminal:emptyTerminal},200,cors(request,env));
+    const history = await env.DB.prepare("SELECT session_date,total_asset,cash,market_value FROM paper_sessions WHERE account_id=? ORDER BY session_date").bind(account.account_id).all();
+    const market = await env.DB.prepare("SELECT code,price,exchange_timestamp,received_timestamp,label FROM paper_market ORDER BY code LIMIT 100").all();
+    const orderRows = await env.DB.prepare("SELECT order_id,account_id,code,side,quantity,status,updated_at FROM paper_orders WHERE account_id=? ORDER BY updated_at DESC LIMIT 100").bind(account.account_id).all();
+    const positions = JSON.parse(latest.positions_json);
+    const quotes = (market.results || []).map(row => ({...row,name:row.code}));
+    const orders = orderRows.results || [];
+    const terminal = {...emptyTerminal,account:{net_liquidation:latest.total_asset,cash:latest.cash,realized_pnl:latest.realized_pnl,unrealized_pnl:latest.unrealized_pnl},positions};
+    return json({connected:true,account_id:account.account_id,label:"SIMULATED/PAPER",live_permission:false,freshness:"stale",step:null,session_date:latest.session_date,cash:latest.cash,market_value:latest.market_value,equity:latest.total_asset,exposure:null,drawdown:null,concentration:null,risk_budget_usage:null,quotes,bars:{},orders,exits:[],positions,equity_curve:(history.results||[]).map(row=>({date:row.session_date,equity:row.total_asset})),terminal},200,cors(request,env));
+  }
+  if (url.pathname === "/api/exits" && request.method === "GET") {
+    return json({exits:[],live_permission:false,label:"SIMULATED/PAPER"},200,cors(request,env));
   }
   if (url.pathname === "/api/sessions" && request.method === "GET") {
     const accountId = url.searchParams.get("account_id"); if (!accountId || accountId.length > 64) return json({ error: "account_id_required" }, 400, cors(request, env));
