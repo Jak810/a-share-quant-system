@@ -29,12 +29,15 @@ def extract_block(text, pattern, label):
 
 
 VERSION_RE = r'  <div class="note" id="build-status">.*?</div>'
+# The update script needs these elements; without them it throws and never runs.
+NOTICE_RE = r'  <div class="note" id="update-notice"[^>]*>.*?</div>'
 JS_RE = re.escape(START) + r".*?" + re.escape(END)
 
 
 def inject(page, current, version):
     status = extract_block(current, VERSION_RE, "version marker in current page")
     updates = extract_block(current, JS_RE, "update script in current page")
+    notice = extract_block(current, NOTICE_RE, "update notice in current page")
     escaped = html.escape(version, quote=True)
     status, n1 = re.subn(r'(<span id="build-version" data-build=")[^"]*("[^>]*>)[^<]*(</span>)',
                          lambda m: m.group(1) + escaped + m.group(2) + escaped + m.group(3), status)
@@ -48,6 +51,11 @@ def inject(page, current, version):
         if page.count(anchor) != 1:
             sys.exit("Target page has no unique header; prepare this rollback manually")
         page = page.replace(anchor, anchor + "\n" + status.rstrip("\n"), 1)
+
+    if re.search(NOTICE_RE, page, flags=re.S):
+        page = re.sub(NOTICE_RE, lambda _: notice, page, count=1, flags=re.S)
+    else:
+        page = page.replace(status.rstrip("\n"), status.rstrip("\n") + "\n" + notice, 1)
 
     if re.search(JS_RE, page, flags=re.S):
         page = re.sub(JS_RE, lambda _: updates, page, count=1, flags=re.S)
