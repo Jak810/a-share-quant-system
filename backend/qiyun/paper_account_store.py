@@ -380,10 +380,14 @@ class SQLitePaperAccount:
             positions_map = json.loads(row["positions_json"])
             if not isinstance(positions_map, dict):
                 raise RuntimeError("PAPER持仓快照损坏，拒绝导出")
-            positions = [
-                {"code": str(code), "quantity": int(quantity)}
-                for code, quantity in sorted(positions_map.items())
-            ]
+            positions = []
+            for code, quantity in sorted(positions_map.items()):
+                normalized_code = str(code)
+                normalized_quantity = int(quantity)
+                if (not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", normalized_code)
+                        or normalized_quantity <= 0 or isinstance(quantity, bool)):
+                    raise RuntimeError("PAPER持仓代码或数量无效，拒绝导出")
+                positions.append({"code": normalized_code, "quantity": normalized_quantity})
             cash = float(row["cash"])
             market_value = float(row["market_value"])
             total_asset = float(row["total_asset"])
