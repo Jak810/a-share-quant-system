@@ -766,7 +766,7 @@
   function renderOrders(rows) {
     const root = document.getElementById("orders");
     const count = document.getElementById("order-count");
-    if (count) count.textContent = (rows && rows.length ? rows.length : 0) + " ACTIVE / RECENT";
+    if (count) count.textContent = "订单记录 " + (rows && rows.length ? rows.length : 0) + " 条";
     if (!rows || !rows.length) {
       root.replaceChildren(createItem("当前没有模拟订单", "无记录"));
       return;
@@ -863,7 +863,7 @@
       const trades = metricFrom(row, "trades");
       return "回测完成" + (trades == null ? "" : " · 成交 " + trades);
     }
-    return "回测 " + (row.status || "未完成");
+    return "回测 " + displayStatus(row.status || "未完成");
   }
   const FAMILY_COLORS = ["#6ea8ff", "#c084fc", "#1fbf75", "#e0b15a", "#f04444", "#67e8f9", "#a78bfa", "#34d399"];
   function renderStrategies(rows) {
@@ -975,7 +975,7 @@
       api("/api/market").then((data) => renderQuotes(data.quotes || [])).catch((error) => renderPanelError("market", error)),
       loadDashboardCharts(),
       api("/api/strategies").then((data) => renderStrategies(data.strategies || [])).catch((error) => renderPanelError("strategies", error)),
-      loadPanel("exits", "/api/exits", "exits", "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), row.status || ""]),
+      loadPanel("exits", "/api/exits", "exits", "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), statusLabel(row.status || "")]),
       loadPanel("signals", "/api/signals", "signals", "当前没有模拟信号", (row) => [(row.code ?? "") + " " + displayFamily(row.family), displaySide(row.side || "")]),
       api("/api/risk").then((data) => {
         const rows = data.risk || [];
@@ -1380,7 +1380,7 @@
         createItem("暴露 " + pctPoints(data.exposure) + " 回撤 " + pctPoints(data.drawdown), "风险"),
         createItem("集中度 " + pctPoints(data.concentration), "风险")
       );
-      renderList("exits", data.exits || [], "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), row.status || ""]);
+      renderList("exits", data.exits || [], "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), statusLabel(row.status || "")]);
       const valuesNode = document.getElementById("account-values");
       if (valuesNode && sessionToken) {
         valuesNode.textContent = "账户编号：china-paper\n现金：" + money(data.cash) + "\n市值：" + money(data.market_value) + "\n总资产：" + money(data.equity) + "\n持仓数量：" + ((data.positions || []).length);
@@ -1446,7 +1446,7 @@
       renderList("allocation", rows, "当前没有配置", (row) => [(row.code || displayFamily(row.family) || "") + " 权重 " + pctPoints(row.weight) + " 市值 " + money(row.market_value ?? row.orders ?? ""), "配置"]);
     }
     const retries = document.getElementById("exit-retries");
-    if (retries) renderList("exit-retries", terminal.exit_retries || [], "当前没有退出重试", (row) => [(row.intent_id || "") + " " + (row.order_id || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "") + " " + (row.reason || ""), (row.status || "") + " " + clockTime(row.submitted_at)]);
+    if (retries) renderList("exit-retries", terminal.exit_retries || [], "当前没有退出重试", (row) => [(row.intent_id || "") + " " + (row.order_id || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "") + " " + reasonText(row.reason || ""), statusLabel(row.status || "") + " " + clockTime(row.submitted_at)]);
     if ((terminal.positions || []).length) renderPositions(terminal.positions);
     for (const item of document.querySelectorAll("#positions .item")) {
       item.onclick = () => {
@@ -1483,7 +1483,7 @@
               if (!row) root.replaceChildren(createItem(item.textContent, "SIMULATED/PAPER"));
               else root.replaceChildren(
                 createItem(displayFamily(row.family) + " · " + displayCapability(row.capability || "") + " · " + displayStatus(row.status || ""), row.label || "SIMULATED/PAPER"),
-                createItem("信号 " + (row.signal || "无") + " · 排名 #" + (row.rank || ""), "SIMULATED/PAPER"),
+                createItem("信号 " + displaySide(row.signal || "无") + " · 排名 #" + (row.rank || ""), "SIMULATED/PAPER"),
                 createItem(backtestSummary(row) + (row.net_return == null ? "" : " · 净收益 " + pctPoints(row.net_return)), "SIMULATED/PAPER")
               );
             }

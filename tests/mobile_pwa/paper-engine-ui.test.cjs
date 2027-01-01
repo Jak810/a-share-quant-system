@@ -74,11 +74,12 @@ test("UI reflects PAPER engine updates without a manual refresh", async () => {
   for (const family of ["多因子", "统计套利", "机器学习", "趋势与动量", "波动率策略", "投资组合优化", "市场微观结构", "自适应与强化学习"]) {
     assert.ok(strategies.includes(family), "missing family " + family);
   }
-  assert.ok(strategies.includes("blocked") || strategies.includes("LONG_ONLY"));
+  assert.ok(strategies.includes("数据未接入") || strategies.includes("仅做多近似"));
+  assert.equal(strategies.includes("market_microstructure"), false);
   await page.click('.tabs button[data-tab="trading"]');
   await page.waitForFunction(() => {
     const text = document.getElementById("orders").innerText + document.getElementById("fills").innerText + document.getElementById("exits").innerText;
-    return text.includes("CANCELLED") || text.includes("PARTIAL") || text.includes("FILLED") || text.includes("exit-");
+    return text.includes("已撤销") || text.includes("部分成交") || text.includes("已成交") || text.includes("exit-");
   }, null, {timeout: 20000});
   await page.context().setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
