@@ -368,7 +368,8 @@ class SQLitePaperAccount:
                 raise ValueError("PAPER账户不存在")
             rows = con.execute(
                 """SELECT session_date, cash, market_value, total_asset, realized_pnl,
-                          unrealized_pnl, positions_json, data_sha256, calendar_sha256
+                          unrealized_pnl, positions_json, data_sha256, calendar_sha256,
+                          data_source, calendar_source
                    FROM paper_sessions WHERE account_id=?
                    ORDER BY session_date DESC LIMIT ?""",
                 (account_id, max_sessions),
@@ -407,6 +408,8 @@ class SQLitePaperAccount:
                 "positions": positions,
                 "data_sha256": row["data_sha256"],
                 "calendar_sha256": row["calendar_sha256"],
+                "data_source": row["data_source"],
+                "calendar_source": row["calendar_source"],
             })
         unsigned = {
             "schema_version": 1,
