@@ -88,7 +88,7 @@ async function syncPaperPackage(pkg, env, mode) {
   const account = await env.DB.prepare(
     "SELECT account_id,initial_cash,created_at FROM paper_accounts WHERE account_id=?"
   ).bind(pkg.account.account_id).first();
-  if (!account) return importPaperPackage(pkg, env, mode);
+  if (!account) { const imported = await importPaperPackage(pkg, env, mode); return {...imported, inserted_sessions: imported.sessions}; }
   if (Number(account.initial_cash) !== Number(pkg.account.initial_cash) ||
       account.created_at !== pkg.account.created_at) throw new Error("account_metadata_conflict");
   const latest = await env.DB.prepare(
