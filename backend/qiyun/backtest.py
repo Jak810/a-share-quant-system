@@ -271,6 +271,7 @@ class BacktestReport:
     execution_model: str = SIMPLIFIED_DAILY_OPEN
     pending_buy_count: int = 0
     pending_sell_count: int = 0
+    price_only_realized_pnl: float = 0.0
 
 
 @dataclass
@@ -334,7 +335,7 @@ class EventBacktester:
             self.fees.validate_dates(bar.timestamp.date() for bar in bars)
         if any(not isinstance(action, BacktestCorporateAction) for action in corporate_actions):
             raise ValueError("公司行为必须使用BacktestCorporateAction")
-        action_ids = [action.action_id for action in corporate_actions]
+        action_ids = [(action.code, action.action_id) for action in corporate_actions]
         action_sessions = [(action.code, action.effective_date) for action in corporate_actions]
         if len(set(action_ids)) != len(action_ids):
             raise ValueError("duplicate corporate action id")
@@ -430,7 +431,7 @@ class EventBacktester:
                 raise ValueError("公司行为调整后的待执行订单数量不符合整手或数量边界")
             return replace(order, quantity=quantity)
 
-        dividend_receivables: list[tuple[date, float]] = []
+        dividend_receivables: list[tuple[date, str, str, float]] = []
         for session_date in sorted(by_day):
             for action in action_schedule.get(session_date, []):
                 eligible_lots = [
@@ -443,7 +444,7 @@ class EventBacktester:
                     net = gross * (1.0 - action.withholding_rate)
                     if not isfinite(gross) or not isfinite(net) or net < 0:
                         raise ValueError("公司行为现金分红计算结果无效")
-                    dividend_receivables.append((action.payable_date, net))
+                    dividend_receivables.append((action.payable_date, action.code, action.action_id, net))
                 for lot in eligible_lots:
                     scaled = lot.quantity * action.split_numerator
                     if scaled % action.split_denominator:
@@ -484,7 +485,7 @@ class EventBacktester:
                         for order in pending_buys[action.code]
                     ]
 
-            due_dividends = sum(amount for payable_date, amount in dividend_receivables
+            due_dividends = sum(amount for payable_date, _, _, amount in dividend_receivables
                                 if payable_date <= session_date)
             if not isfinite(due_dividends) or due_dividends < 0:
                 raise ValueError("应付股息结算金额无效")
@@ -493,7 +494,8 @@ class EventBacktester:
                 if not isfinite(ledger.cash):
                     raise ValueError("股息入账后现金无效")
                 dividend_receivables = [
-                    (payable_date, amount) for payable_date, amount in dividend_receivables
+                    (payable_date, code, action_id, amount)
+                    for payable_date, code, action_id, amount in dividend_receivables
                     if payable_date > session_date
                 ]
 
@@ -720,7 +722,7 @@ class EventBacktester:
                 asset = ledger.snapshot({c: marks[c] for c in held}).total_asset
             else:
                 asset = ledger.cash
-            asset += sum(amount for _, amount in dividend_receivables)
+            asset += sum(item[3] for item in dividend_receivables)
             equity.append((session_date, asset))
             peak = max(peak, asset)
             max_dd = max(max_dd, (peak - asset) / peak if peak else 0.0)
@@ -739,8 +741,9 @@ class EventBacktester:
 
         held = {lot.code for lot in ledger.lots}
         final_asset = ledger.snapshot({c: marks[c] for c in held}).total_asset if held else ledger.cash
-        final_asset += sum(amount for _, amount in dividend_receivables)
+        final_asset += sum(item[3] for item in dividend_receivables)
         closed_pnls = self._closed_trade_pnls(trades, corporate_actions)
+        price_only_pnls = self._closed_trade_pnls(trades, corporate_actions, include_dividends=False)
         wins = sum(1 for x in closed_pnls if x > 0)
         gross_profit = sum(x for x in closed_pnls if x > 0)
         gross_loss = -sum(x for x in closed_pnls if x < 0)
@@ -750,12 +753,14 @@ class EventBacktester:
             len(trades), wins / len(closed_pnls) if closed_pnls else 0.0,
             pf, max_dd, total_fees, total_slippage_cost, rejected, tuple(equity), tuple(trades),
             len(closed_pnls), sum(closed_pnls), execution_model, pending_buy_count, pending_sell_count,
+            sum(price_only_pnls),
         )
 
     @staticmethod
     def _closed_trade_pnls(
         trades: list[BacktestTrade],
         corporate_actions: Iterable[BacktestCorporateAction] = (),
+        *, include_dividends: bool = True,
     ) -> list[float]:
         # Each lot stores [remaining quantity, unit cost, buy date,
         # net dividend entitlement per share]. Entitlements are economic
@@ -763,24 +768,26 @@ class EventBacktester:
         lots: dict[str, list[list[float | date]]] = {}
         results: list[float] = []
         actions = sorted(corporate_actions, key=lambda item: (item.effective_date, item.code, item.action_id))
-        applied_actions: set[str] = set()
+        applied_actions: set[tuple[str, str]] = set()
         for t in trades:
             d = t.executed_at.date()
             for action in actions:
-                if action.action_id in applied_actions or action.effective_date > d:
+                action_key = (action.code, action.action_id)
+                if action_key in applied_actions or action.effective_date > d:
                     continue
                 book_for_action = lots.get(action.code, [])
                 for lot in book_for_action:
                     if lot[2] < action.effective_date:
                         # Award the entitlement to the pre-ex-date shares only.
-                        lot[3] = float(lot[3]) + action.cash_dividend_per_share * (1.0 - action.withholding_rate)
+                        if include_dividends:
+                            lot[3] = float(lot[3]) + action.cash_dividend_per_share * (1.0 - action.withholding_rate)
                         # A split changes shares per unit but not total accrued
                         # dividend value, so the per-share amount scales inversely.
                         scaled = float(lot[0]) * action.split_numerator / action.split_denominator
                         lot[0] = scaled
                         lot[1] = float(lot[1]) * action.split_denominator / action.split_numerator
                         lot[3] = float(lot[3]) * action.split_denominator / action.split_numerator
-                applied_actions.add(action.action_id)
+                applied_actions.add(action_key)
             book = lots.setdefault(t.code, [])
             if t.side == Side.BUY:
                 book.append([float(t.quantity), t.price + t.fees / t.quantity, d, 0.0])

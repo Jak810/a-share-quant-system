@@ -637,3 +637,39 @@ class EffectiveDatedFeeScheduleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "费用配置数值无效"):
             self._load([entry])
 
+
+
+
+class DividendIdentityAndMetricReconciliationTests(unittest.TestCase):
+    def test_same_action_id_across_securities_and_input_order_are_safe(self):
+        engine = EventBacktester(10000, FeeSchedule(0, 0, 0, 0))
+        codes = ("600000", "000001")
+        bars = []
+        for code in codes:
+            for day in range(1, 5):
+                price = 10.0 if day <= 2 else 9.5
+                bars.append(HistoricalBar(code, dt(day), price, price, "verified-fixture"))
+        orders, actions = [], []
+        for code in codes:
+            orders.extend((
+                BacktestOrder("buy-" + code, code, Side.BUY, 100, dt(1), "entry"),
+                BacktestOrder("sell-" + code, code, Side.SELL, 100, dt(2), "exit"),
+            ))
+            actions.append(BacktestCorporateAction(
+                action_id="provider-action-7", code=code,
+                effective_date=dt(3).date(), split_numerator=1,
+                split_denominator=1, cash_dividend_per_share=0.5,
+                withholding_rate=0.0, payable_date=dt(4).date(),
+                source="signed-corporate-action-fixture",
+            ))
+        forward = engine.run(bars, orders, actions)
+        reverse = engine.run(bars, orders, list(reversed(actions)))
+        self.assertEqual(forward.closed_trade_count, 2)
+        self.assertAlmostEqual(forward.realized_pnl, 0.0)
+        self.assertAlmostEqual(forward.price_only_realized_pnl, -100.0)
+        self.assertAlmostEqual(forward.final_asset, 10000.0)
+        self.assertAlmostEqual(forward.equity_curve[-2][1], 10000.0)
+        self.assertEqual(forward.realized_pnl, reverse.realized_pnl)
+        self.assertEqual(forward.price_only_realized_pnl, reverse.price_only_realized_pnl)
+        self.assertEqual(forward.final_asset, reverse.final_asset)
+        self.assertEqual(forward.equity_curve, reverse.equity_curve)
