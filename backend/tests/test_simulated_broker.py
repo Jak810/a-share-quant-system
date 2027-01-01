@@ -32,6 +32,17 @@ class SimulatedBrokerTests(unittest.TestCase):
         broken = self.broker.reconcile(Decimal("9000"), {"600000": 0})
         self.assertFalse(broken["matched"])
 
+    def test_large_partial_fills_preserve_a_share_lot_size(self):
+        self.broker.sellable["600000"] = 1000
+        self.broker.fault = "partial"
+        order = self.broker.submit(
+            order_id="s-large", code="600000", side="sell", quantity=300,
+            quote=self.quote, submitted_at=NOW,
+        )
+        self.assertEqual(order.status, "PARTIAL")
+        self.assertEqual(order.filled_quantity, 100)
+        self.assertEqual(order.filled_quantity % 100, 0)
+
     def test_t_plus_one_sell_reject_and_fault_injection(self):
         self.broker.submit(order_id="b1", code="600000", side="buy", quantity=100,
                            quote=self.quote, submitted_at=NOW)
