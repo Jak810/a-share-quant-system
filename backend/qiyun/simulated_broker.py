@@ -84,7 +84,9 @@ class SimulatedBroker:
             return order
         fill_qty = quantity
         if self.fault == "partial":
-            fill_qty = max(0, quantity // 2)
+            # Preserve A-share 100-share lots for larger simulated orders.
+            # Keep the tiny 100-share fault-injection case useful for unit tests.
+            fill_qty = quantity // 2 if quantity < 200 else max(100, (quantity // 200) * 100)
         if side == "buy":
             cost = quote.price * fill_qty
             if cost > self.cash:
