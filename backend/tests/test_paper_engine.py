@@ -134,3 +134,23 @@ class PaperEngineTests(unittest.TestCase):
         self.assertEqual(limits["总暴露"], 0.5)
         self.assertEqual(limits["单票集中度"], 0.25)
         self.assertLessEqual(snap["exposure"], 0.50 + 1e-6)
+
+
+    def test_session_provenance_hashes_are_computed_from_simulated_evidence(self):
+        now = datetime(2026, 12, 31, 10, 0, tzinfo=TZ)
+        for index in range(6):
+            self.engine.step(now + timedelta(minutes=index))
+        with self.engine.account._connect() as con:
+            row = con.execute(
+                "SELECT data_source,data_sha256,calendar_source,calendar_sha256 "
+                "FROM paper_sessions WHERE account_id=? ORDER BY session_date DESC LIMIT 1",
+                ("china-paper",),
+            ).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["data_source"], "SIMULATED_SYNTHETIC_BARS")
+        self.assertEqual(row["calendar_source"],
+                         "PHASE1_RULE_CALENDAR_NOT_EXCHANGE_CERTIFIED")
+        self.assertRegex(row["data_sha256"], r"^[0-9a-f]{64}$")
+        self.assertRegex(row["calendar_sha256"], r"^[0-9a-f]{64}$")
+        self.assertNotEqual(row["data_sha256"], "a" * 64)
+        self.assertNotEqual(row["calendar_sha256"], "b" * 64)
