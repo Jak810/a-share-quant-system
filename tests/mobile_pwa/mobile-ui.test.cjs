@@ -320,7 +320,7 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
   await openTab("trading");
   await page.waitForFunction(() => document.getElementById("fills").innerText.includes("600000")
     && document.getElementById("notifications").innerText.includes("seq 2")
-    && document.getElementById("orders").innerText.includes("FILLED")
+    && document.getElementById("orders").innerText.includes("已成交")
     && document.getElementById("alerts").innerText.includes("当前没有告警"));
   const seenText = [];
   for (const tab of ["market", "account", "strategies", "trading"]) {
