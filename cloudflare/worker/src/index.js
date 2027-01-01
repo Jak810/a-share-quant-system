@@ -62,8 +62,11 @@ async function validatePaperPackage(pkg) {
   if (!validMoney(pkg.account.initial_cash) || pkg.account.initial_cash <= 0) throw new Error("invalid_initial_cash");
   if (typeof pkg.account.created_at !== "string" || !/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(pkg.account.created_at)) throw new Error("invalid_created_at");
   const dates = new Set();
+  let previousDate = "";
   for (const row of pkg.sessions) {
     if (!row || typeof row.session_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.session_date) || dates.has(row.session_date)) throw new Error("invalid_or_duplicate_session_date");
+    if (previousDate && row.session_date <= previousDate) throw new Error("sessions_must_be_ascending");
+    previousDate = row.session_date;
     dates.add(row.session_date);
     for (const field of ["cash", "market_value", "total_asset"]) if (!validMoney(row[field])) throw new Error("invalid_" + field);
     for (const field of ["realized_pnl", "unrealized_pnl"]) if (typeof row[field] !== "number" || !Number.isFinite(row[field])) throw new Error("invalid_" + field);
