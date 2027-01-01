@@ -549,8 +549,8 @@
       sessionToken = result.token;
       const overview = await api("/api/overview");
       if (!overview.connected || !overview.latest) {
-        setStatus("身份验证成功，但 D1 中尚无模拟账户数据。当前仍显示未连接。");
-        values.textContent = "请先完成安全的数据导入与恢复测试。";
+        setStatus("登录成功；PAPER 数据库暂无账户快照，当前仅显示空数据状态。");
+        values.textContent = "请导入经过校验的 PAPER 账户快照；系统不会自动生成资金、持仓或行情。";
       } else {
         const item = overview.latest;
         setStatus("已连接 PAPER 只读后台 · 数据日期：" + item.session_date);
