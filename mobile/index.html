@@ -379,7 +379,16 @@
     }
     async function checkForUpdates(){
       if(!navigator.onLine)return;
-      if(!registration || checking){pendingCheck=true;return;}
+      if(checking){pendingCheck=true;return;}
+      if(!registration){
+        try{registration=await navigator.serviceWorker.getRegistration();}catch(_){}
+        if(!registration){
+          try{registration=await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});}
+          catch(_){offline.textContent="不可用";return;}
+        }
+        if(registration)offline.textContent="已启用";
+      }
+      if(!registration)return;
       checking=true;
       pendingCheck=false;
       try{
