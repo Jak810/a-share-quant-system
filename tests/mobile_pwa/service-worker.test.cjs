@@ -553,13 +553,18 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       // Publish the next release before restoring connectivity. This makes
       // the native online event check the new server content, not the rollback.
       deployed = current;
+      // User C has been backgrounded while the other isolated browser contexts
+      // were exercised. Bring this real page to the foreground before reconnecting
+      // so the browser delivers its native online event to the application's
+      // listener (and does not defer visibility-gated update checks).
+      await page.bringToFront();
+      await page.waitForFunction(() => document.visibilityState === "visible");
       await context.setOffline(false);
 
       // The application must discover the release through its own online
       // listener; the test never calls registration.update() or app internals.
       await page.waitForFunction(() => navigator.onLine === true);
       await page.locator("#update-notice").waitFor({state: "visible", timeout: 15000});
-      await page.bringToFront();
       await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
       await until(async () => (await version()) === CURRENT_BUILD, "rollback user receives later release");
       assert.equal(await version(), CURRENT_BUILD);
