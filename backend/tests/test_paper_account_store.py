@@ -181,6 +181,8 @@ class SQLitePaperAccountTests(unittest.TestCase):
         self.assertEqual(len(package["sessions"]), 1)
         self.assertEqual(package["sessions"][0]["positions"],
                          [{"code": "600000.SH", "quantity": 100}])
+        self.assertEqual(package["sessions"][0]["data_source"], "test-bars")
+        self.assertEqual(package["sessions"][0]["calendar_source"], "test-calendar")
         unsigned = {key: package[key] for key in
                     ("schema_version", "environment", "account", "sessions")}
         encoded = json.dumps(
