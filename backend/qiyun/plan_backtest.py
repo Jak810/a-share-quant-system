@@ -289,6 +289,8 @@ class PlanBacktester:
             if execution_model == CALL_AUCTION_EVIDENCE:
                 evidence = require_auction_evidence(auction_index, fill_id, bar.timestamp.date())
                 spec = None if session_specs is None else session_specs.get((code, bar.timestamp.date()))
+                if spec is None:
+                    raise ValueError("计划集合竞价模式缺少该证券和交易日的显式SessionSpec")
                 signal_at = datetime.combine(
                     bar.timestamp.date() - timedelta(days=1), time(15, 0), tzinfo=CHINA_TZ,
                 )

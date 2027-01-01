@@ -611,6 +611,8 @@ class EventBacktester:
                         spec = None if session_specs is None else session_specs.get(
                             (order.code, bar.timestamp.date())
                         )
+                        if spec is None:
+                            raise ValueError("集合竞价模式缺少该证券和交易日的显式SessionSpec")
                         auction_result = resolve_auction_fill(
                             order_id=order.order_id, code=order.code, side=order.side,
                             quantity=order.quantity, signal_at=order.signal_at,

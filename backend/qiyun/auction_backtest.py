@@ -7,7 +7,7 @@ This module does not connect to a broker or invent unmatched volume.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from math import isfinite
 from typing import Mapping, Sequence
 
@@ -21,7 +21,6 @@ from .auction import (
     Exchange,
     SessionSpec,
     execute_auction_orders,
-    standard_cn_session_spec,
 )
 from .ledger import Side
 
@@ -39,6 +38,7 @@ class AuctionFillEvidence:
     allocation: AuctionAllocation
     exchange: Exchange
     limit_price: float
+    submitted_at: datetime
     phase: AuctionPhase = AuctionPhase.OPENING
 
     def __post_init__(self) -> None:
@@ -57,6 +57,14 @@ class AuctionFillEvidence:
         if (isinstance(self.limit_price, bool) or not isinstance(self.limit_price, (int, float))
                 or not isfinite(self.limit_price) or self.limit_price <= 0):
             raise ValueError("竞价限价必须为有限正数")
+        if (not isinstance(self.submitted_at, datetime) or self.submitted_at.tzinfo is None
+                or self.submitted_at.utcoffset() is None
+                or self.submitted_at.utcoffset().total_seconds() != 8 * 60 * 60):
+            raise ValueError("竞价实际申报时间必须带UTC+8时区")
+        if self.submitted_at.date() != self.session_date:
+            raise ValueError("竞价实际申报日期与交易日不一致")
+        if self.submitted_at > self.observation.uncrossed_at:
+            raise ValueError("竞价实际申报时间不得晚于撮合时间")
         if self.allocation.order_id != self.order_id:
             raise ValueError("分配证据订单标识与竞价证据不一致")
         if self.observation.session_date != self.session_date:
@@ -65,13 +73,6 @@ class AuctionFillEvidence:
             raise ValueError("竞价观察交易所与证据不一致")
         if self.observation.phase is not self.phase:
             raise ValueError("竞价观察阶段与证据不一致")
-
-
-def default_session_spec(exchange: Exchange, session_date: date) -> SessionSpec:
-    return standard_cn_session_spec(
-        exchange, version="cn-standard-session-v1",
-        effective_from=date(1990, 1, 1),
-    )
 
 
 def china_signal_time(signal_at: datetime) -> datetime:
@@ -89,16 +90,16 @@ def resolve_auction_fill(
     signal_at: datetime,
     session_date: date,
     evidence: AuctionFillEvidence,
-    spec: SessionSpec | None = None,
+    spec: SessionSpec,
 ) -> AuctionExecution:
     """Resolve one backtest order exclusively from supplied auction evidence."""
     if evidence.order_id != order_id:
         raise ValueError("竞价证据与回测订单标识不一致")
     if evidence.session_date != session_date:
         raise ValueError("竞价证据交易日与回测执行日不一致")
-    session_spec = spec or default_session_spec(evidence.exchange, session_date)
-    submitted_clock = time(9, 19) if evidence.phase is AuctionPhase.OPENING else time(14, 58)
-    submitted_at = datetime.combine(session_date, submitted_clock, tzinfo=CHINA_TZ)
+    if not isinstance(spec, SessionSpec):
+        raise TypeError("集合竞价必须提供显式SessionSpec")
+    session_spec = spec
     auction_order = AuctionOrder(
         order_id=order_id,
         code=code,
@@ -108,7 +109,7 @@ def resolve_auction_fill(
         quantity=quantity,
         limit_price=float(evidence.limit_price),
         signal_at=china_signal_time(signal_at),
-        submitted_at=submitted_at,
+        submitted_at=evidence.submitted_at,
         session_date=session_date,
     )
     results = execute_auction_orders(

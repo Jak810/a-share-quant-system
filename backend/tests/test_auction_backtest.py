@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from qiyun.auction import (
     AuctionAllocation, AuctionObservation, AuctionPhase, Exchange,
+    standard_cn_session_spec,
 )
 from qiyun.auction_backtest import CALL_AUCTION_EVIDENCE, AuctionFillEvidence
 from qiyun.backtest import BacktestOrder, EventBacktester, FeeSchedule, HistoricalBar
@@ -31,8 +32,9 @@ def evidence(order_id, day, qty=100, price=10.0, matched=None):
         order_id, qty, price if qty else None, "order_allocation_feed",
         uncross + timedelta(seconds=1),
     )
+    submitted_at = datetime(2026, 1, day, 9, 19, tzinfo=CHINA)
     return AuctionFillEvidence(
-        order_id, session, observation, allocation, Exchange.SSE, price,
+        order_id, session, observation, allocation, Exchange.SSE, price, submitted_at,
     )
 
 
@@ -47,9 +49,13 @@ class AuctionBacktestIntegrationTests(unittest.TestCase):
         engine = EventBacktester(100000, FeeSchedule(0, 0, 0, 0))
         with self.assertRaisesRegex(ValueError, "逐订单分配证据"):
             engine.run(bars, orders, execution_model=CALL_AUCTION_EVIDENCE)
+        spec = standard_cn_session_spec(
+            Exchange.SSE, version="fixture-session-v1", effective_from=date(2026, 1, 1),
+        )
         report = engine.run(
             bars, orders, execution_model=CALL_AUCTION_EVIDENCE,
             auction_evidence=[evidence("b1", 2, price=10.5)],
+            session_specs={("600000.SH", date(2026, 1, 2)): spec},
         )
         self.assertEqual(report.execution_model, CALL_AUCTION_EVIDENCE)
         self.assertEqual(report.trades[0].price, 10.5)
@@ -75,6 +81,30 @@ class AuctionBacktestIntegrationTests(unittest.TestCase):
             engine.run(
                 [*history, next_bar(61, open_=10.6, high=10.7, low=10.5, close=10.6)],
                 execution_model=CALL_AUCTION_EVIDENCE,
+            )
+
+
+    def test_actual_submission_time_and_explicit_session_spec_are_mandatory(self):
+        bars = [
+            HistoricalBar("600000.SH", datetime(2026, 1, 1, 15, tzinfo=UTC), 10, 10, "test"),
+            HistoricalBar("600000.SH", datetime(2026, 1, 2, 15, tzinfo=UTC), 11, 11, "test"),
+        ]
+        orders = [BacktestOrder("b1", "600000.SH", Side.BUY, 100,
+                                datetime(2026, 1, 1, 15, tzinfo=UTC), "test")]
+        engine = EventBacktester(100000, FeeSchedule(0, 0, 0, 0))
+        with self.assertRaisesRegex(ValueError, "显式SessionSpec"):
+            engine.run(bars, orders, execution_model=CALL_AUCTION_EVIDENCE,
+                       auction_evidence=[evidence("b1", 2)])
+        with self.assertRaisesRegex(ValueError, "不得晚于撮合时间"):
+            AuctionFillEvidence(
+                "late", date(2026, 1, 2),
+                AuctionObservation(Exchange.SSE, AuctionPhase.OPENING, date(2026, 1, 2),
+                    datetime(2026, 1, 2, 9, 25, tzinfo=CHINA),
+                    datetime(2026, 1, 2, 9, 25, 1, tzinfo=CHINA),
+                    "auction_feed", 10.0, 100),
+                AuctionAllocation("late", 100, 10.0, "allocation_feed",
+                    datetime(2026, 1, 2, 9, 25, 1, tzinfo=CHINA)),
+                Exchange.SSE, 10.0, datetime(2026, 1, 2, 9, 26, tzinfo=CHINA),
             )
 
     def test_risk_sizer_returns_whole_lots_under_hard_caps(self):
