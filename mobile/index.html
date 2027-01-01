@@ -111,7 +111,6 @@
     .node.on i{background:#e0b15a}.node.done i{background:var(--ok)}.node.bad i{background:var(--bad)}
     .timeline{display:grid;gap:0;margin-top:8px;padding-left:8px}
     .timeline .step{display:grid;grid-template-columns:64px 1fr;gap:8px;padding:6px 0 6px 12px;border-left:2px solid #31445c;font-size:12px}
-    .timeline .raw{display:block;color:var(--muted);font-size:10px;margin-top:2px}
     .pos-table{width:100%;border-collapse:collapse;font-size:12px}
     .alloc-wrap{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center}
     .alloc-legend{display:grid;gap:8px}
@@ -154,7 +153,6 @@
     <button class="btn secondary" id="open-settings" type="button" aria-label="设置">设置</button>
   </header>
   <p class="paper-banner" id="sim-banner">SIMULATED/PAPER：模拟数据，不是真实成交，也不授予实盘权限。</p>
-  <p class="diag" id="approvals-disabled">手机审批已关闭 · 实盘权限保持关闭</p>
   <section class="connect" aria-label="模拟后台连接">
     <strong>连接模拟后台</strong>
     <div class="connect-fields">
@@ -177,10 +175,10 @@
   <p class="note" id="reconnect-banner" hidden>正在重新连接 SIMULATED/PAPER 后台</p>
   <p class="note" id="data-error" hidden>数据错误：后台响应无法使用，未写入伪造数值。</p>
   <p class="page-sub" id="freshness">数据新鲜度：尚未读取</p>
+  <div class="note" id="update-notice" role="status" hidden>有新版本可用 <button class="btn secondary" id="update-reload" type="button">重新加载</button></div>
 
   <section class="module" data-module="market" id="module-market">
     <div class="page-kicker">MARKET</div>
-    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
     <div class="card hero-card" id="quote-header">
       <div>
         <div class="quote-k" id="quote-symbol">600000</div>
@@ -221,7 +219,6 @@
 
   <section class="module" data-module="account" id="module-account" hidden>
     <div class="page-kicker">PORTFOLIO &amp; RISK</div>
-    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
     <div class="card hero" id="account-hero">
       <div class="quote-k">PAPER ACCOUNT EQUITY</div>
       <div class="hero-side" style="float:right"><div>TODAY</div><div class="num" id="account-updated">UPDATED —</div></div>
@@ -262,7 +259,6 @@
 
   <section class="module" data-module="strategies" id="module-strategies" hidden>
     <div class="page-kicker">STRATEGIES</div>
-    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
     <div class="card hero-card">
       <div>
         <div class="quote-k">RESEARCH UNIVERSE</div>
@@ -287,7 +283,6 @@
 
   <section class="module" data-module="trading" id="module-trading" hidden>
     <div class="page-kicker">ORDER LIFECYCLE</div>
-    <p class="page-sub">PAPER 模拟 · 合成数据 · 无实盘委托</p>
     <div class="card hero-card">
       <div>
         <div class="quote-k">PAPER ORDER MONITOR</div>
@@ -321,19 +316,19 @@
     <section class="list" id="detail"><div class="item"><span>点选行情、订单或策略查看明细</span><span class="state">明细</span></div></section>
   </section>
 
-  <div class="section">系统服务状态</div>
-  <section class="list">
-    <div class="item"><span>手机端页面 / 离线缓存</span><span class="state" id="offline">检测中</span></div>
-    <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
-  </section>
-  <p class="note">本页面不接受券商密码、API 密钥或真实账户凭据。登录令牌只保存在当前页面内存中。iPhone 安装：Safari 分享 → 添加到主屏幕。真实 iPhone 验证尚未完成。</p>
-  <div class="note" id="build-status"><span>前端版本 / Frontend build: </span><span id="build-version" data-build="mobile-pr34-v11">mobile-pr34-v11</span> <span id="update-notice" role="status" hidden>有新版本 / New version available <button class="btn secondary" id="update-reload" type="button">重新加载 / Reload</button></span></div>
-  <footer class="foot">启运 A 股量化系统 · PAPER 终端 · <a href="https://github.com/Jak810/a-share-quant-system">项目仓库</a></footer>
+
 </main>
 <div class="sheet" id="settings-sheet" hidden>
   <div class="panel">
     <div class="section">设置与诊断</div>
-    <p class="note">手机审批本版本已临时关闭（当前为共享密码登录，未绑定独立身份）；实盘权限保持关闭。</p>
+    <p class="diag" id="approvals-disabled">手机审批已关闭 · 实盘权限保持关闭</p>
+    <div class="section">系统服务状态</div>
+    <section class="list">
+      <div class="item"><span>手机端页面 / 离线缓存</span><span class="state" id="offline">检测中</span></div>
+      <div class="item"><span>券商 / 实盘交易</span><span class="state">关闭</span></div>
+    </section>
+    <p class="note">本页面不接受券商密码、API 密钥或真实账户凭据。登录令牌只保存在当前页面内存中。iPhone 安装：Safari 分享 → 添加到主屏幕。真实 iPhone 验证尚未完成。</p>
+    <div class="note" id="build-status">前端版本 / Frontend build: <span id="build-version" data-build="mobile-pr34-v12">mobile-pr34-v12</span></div>
     <p class="note" id="settings-connect"></p>
     <div class="diag" id="engine-clock">引擎步进：尚未读取</div>
     <div class="diag" id="load-state">加载状态：尚未读取</div>
@@ -480,12 +475,32 @@
     const match = text.match(/T(\d{2}:\d{2}:\d{2})/);
     return match ? match[1] : text;
   }
+  const FAMILY_LABELS = {multi_factor:"多因子", statistical_arbitrage:"统计套利", machine_learning:"机器学习", trend_momentum:"趋势与动量", volatility:"波动率策略", portfolio_optimization:"投资组合优化", market_microstructure:"市场微观结构", adaptive_reinforcement:"自适应与强化学习"};
+  function displayFamily(value) { const key=String(value||""); return FAMILY_LABELS[key] || key.replace(/_/g," "); }
+  function displayCapability(value) {
+    const key=String(value||"");
+    const labels={genuine:"独立算法",approximation:"近似实现",LONG_ONLY_APPROXIMATION:"仅做多近似",blocked_on_data:"数据未接入 · 暂不可用",blocked:"暂不可用"};
+    return labels[key] || key.replace(/_/g," ");
+  }
+  function displayStatus(value) {
+    const key=String(value||"");
+    const labels={active:"运行中",running:"运行中",research_only:"仅研究",paper_only:"仅模拟",blocked:"已阻断",disabled:"未启用",candidate:"候选策略",completed:"已完成",ready:"已就绪",genuine:"独立算法",approximation:"近似实现",long_only_approximation:"仅做多近似",blocked_on_data:"数据未接入",no_new_order:"无新委托",no_order:"无委托"};
+    return labels[key.toLowerCase()] || key.replace(/_/g," ");
+  }
+  function displaySide(value) {
+    const key=String(value||"").toUpperCase();
+    return ({BUY:"买入",SELL:"卖出",HOLD:"持有",LONG:"做多",NO_NEW_ORDER:"无新委托",NO_ORDER:"无委托"})[key] || key.replace(/_/g," ");
+  }
+  function displayStage(value) {
+    const key=String(value||"").toUpperCase();
+    const labels={CREATED:"已创建",RISK_CHECK:"风控检查",SUBMITTED:"已提交",PARTIAL:"部分成交",PARTIALLY_FILLED:"部分成交",FILLED:"全部成交",CANCELLED:"已撤销",REJECTED:"已拒绝",BLOCKED:"执行受阻"};
+    return labels[key] || key.replace(/_/g," ");
+  }
   function reasonText(detail) {
-    const text = String(detail || "");
-    if (text.includes("total_exposure_limit")) return "总暴露超过 50% 上限";
-    if (text.includes("single_name_limit")) return "单票集中度超过 25% 上限";
-    if (text.includes("t1") || text.includes("T+1") || text.includes("t_plus")) return "T+1 可卖数量不足";
-    return text;
+    const text=String(detail||"");
+    const reasons=[["total_exposure_limit","总持仓暴露将超过 50% 上限"],["single_name_limit","单只证券持仓将超过 25% 上限"],["limit_down_sell_blocked","跌停限制，当前无法卖出；退出意图继续保留"],["limit_up_buy_blocked","涨停限制，当前无法买入"],["suspended","证券停牌，暂不可交易"],["t_plus_one","T+1 规则限制，尚有持仓不可卖出"],["t1","T+1 规则限制，尚有持仓不可卖出"],["exchange_reject","模拟撮合或交易规则拒绝了订单"],["session_end","交易时段已结束"],["partial_fill","订单部分成交"],["filled","订单已成交"]];
+    const match=reasons.find(([code])=>text.toLowerCase().includes(code));
+    return match ? match[1] : text.replace(/_/g," ");
   }
   function toneClass(value) {
     const number = Number(value);
@@ -729,10 +744,9 @@
     return Boolean(data && data.label === "SIMULATED/PAPER" && data.live_permission === false && Array.isArray(data.quotes) && Array.isArray(data.orders) && data.terminal);
   }
   function statusLabel(status) {
-    const text = String(status || "");
-    if (text === "PARTIAL") return "PARTIAL FILL";
-    if (text === "FILLED") return "COMPLETED";
-    return text;
+    const text=String(status||"").toUpperCase();
+    const labels={CREATED:"已创建",SUBMITTED:"已提交",PARTIAL:"部分成交",FILLED:"已成交",CANCELLED:"已撤销",REJECTED:"已拒绝",BLOCKED:"执行受阻",UNKNOWN:"状态待核实"};
+    return labels[text] || text.replace(/_/g," ");
   }
   function lifecycleNodes(order) {
     const timeline = ((lastDashboard && lastDashboard.terminal && lastDashboard.terminal.order_timelines) || {})[order.order_id] || [];
@@ -743,10 +757,10 @@
     const risk = stages.has("RISK_CHECK") || submitted || rejected;
     const created = stages.has("CREATED") || risk || Boolean(order.order_id);
     return [
-      ["Created", created ? "done" : ""],
-      ["Risk check", rejected ? "bad" : risk ? "done" : ""],
-      ["Submitted", rejected ? "" : submitted ? "done" : ""],
-      ["Filled", filled ? "done" : order.status === "PARTIAL" ? "on" : ""]
+      ["创建", created ? "done" : ""],
+      ["风控", rejected ? "bad" : risk ? "done" : ""],
+      ["提交", rejected ? "" : submitted ? "done" : ""],
+      ["成交", filled ? "done" : order.status === "PARTIAL" ? "on" : ""]
     ];
   }
   function renderOrders(rows) {
@@ -766,22 +780,22 @@
       top.className = "order-top";
       const title = document.createElement("div");
       title.className = "order-title";
-      title.textContent = String(row.side || "").toUpperCase() + " " + (row.code || "");
+      title.textContent = displaySide(row.side || "") + " " + (row.code || "");
       const pill = document.createElement("span");
       const status = String(row.status || "");
       pill.className = "pill " + (status === "PARTIAL" ? "partial" : status === "FILLED" ? "filled" : status === "REJECTED" || status === "CANCELLED" ? "rejected" : "");
-      pill.textContent = statusLabel(status) + (status ? " · " + status : "");
+      pill.textContent = statusLabel(status);
       top.append(title, pill);
       const meta = document.createElement("div");
       meta.className = "hint num";
       const qty = Number(row.quantity) || 0;
       const filled = Number(row.filled) || 0;
-      meta.textContent = (row.order_id || "") + " · " + filled + " / " + (row.quantity ?? "—") + " filled";
+      meta.textContent = (row.order_id || "") + " · 已成交 " + filled + " / " + (row.quantity ?? "—");
       const reason = document.createElement("div");
       reason.className = "hint";
       const timeline = ((lastDashboard && lastDashboard.terminal && lastDashboard.terminal.order_timelines) || {})[row.order_id] || [];
       const reject = timeline.find((event) => String(event.detail || "").includes("limit") || event.stage === "REJECTED");
-      reason.textContent = status === "REJECTED" ? ("Rejected · " + reasonText(reject && reject.detail)) : "";
+      reason.textContent = status === "REJECTED" ? ("拒绝原因 · " + reasonText(reject && reject.detail)) : "";
       const bar = document.createElement("div");
       bar.className = "progress" + (status === "FILLED" ? " done" : "") + (status === "REJECTED" ? " reject" : "");
       const fill = document.createElement("i");
@@ -821,11 +835,8 @@
       time.textContent = clockTime(row.created_at);
       const detail = document.createElement("span");
       const human = document.createElement("span");
-      human.textContent = (row.stage || "") + " · " + reasonText(row.detail);
-      const raw = document.createElement("span");
-      raw.className = "raw";
-      raw.textContent = row.detail || "";
-      detail.append(human, raw);
+      human.textContent = displayStage(row.stage) + (row.detail ? " · " + reasonText(row.detail) : "");
+      detail.append(human);
       step.append(time, detail);
       wrap.append(step);
     }
@@ -865,18 +876,19 @@
       const item = document.createElement("div");
       item.className = "item strat-card";
       item.dataset.family = row.family || "";
+      item.dataset.capability = String(row.capability || row.status || "").toLowerCase();
       item.style.borderLeftColor = FAMILY_COLORS[index % FAMILY_COLORS.length];
       const body = document.createElement("div");
       body.style.flex = "1";
       const title = document.createElement("div");
       title.className = "name";
-      title.textContent = row.family || "";
+      title.textContent = displayFamily(row.family);
       const family = document.createElement("span");
       family.className = "family";
-      family.textContent = (row.status || "") + " · 信号 " + (row.signal || "无");
+      family.textContent = displayStatus(row.status) + " · 信号 " + displaySide(row.signal || "无");
       const pill = document.createElement("span");
       pill.className = "pill " + capabilityClass(row.capability || row.status);
-      pill.textContent = row.capability || row.status || "";
+      pill.textContent = displayCapability(row.capability || row.status || "");
       pill.style.marginTop = "6px";
       const metrics = document.createElement("div");
       metrics.className = "strat-metrics";
@@ -898,7 +910,7 @@
       metrics.append(ret, winBox);
       const summary = document.createElement("div");
       summary.className = "hint";
-      summary.textContent = backtestSummary(row) + (String(row.capability || row.status || "").includes("blocked") ? " · blocked" : "") + (String(row.capability || "").includes("LONG_ONLY") ? " · LONG_ONLY" : "");
+      summary.textContent = backtestSummary(row);
       body.append(title, family, pill, metrics, summary);
       item.append(body);
       return item;
@@ -964,7 +976,7 @@
       loadDashboardCharts(),
       api("/api/strategies").then((data) => renderStrategies(data.strategies || [])).catch((error) => renderPanelError("strategies", error)),
       loadPanel("exits", "/api/exits", "exits", "当前没有退出意图", (row) => [(row.intent_id ?? "") + " " + (row.code ?? "") + " 剩余 " + (row.remaining ?? ""), row.status || ""]),
-      loadPanel("signals", "/api/signals", "signals", "当前没有模拟信号", (row) => [(row.code ?? "") + " " + (row.family ?? ""), row.side || ""]),
+      loadPanel("signals", "/api/signals", "signals", "当前没有模拟信号", (row) => [(row.code ?? "") + " " + displayFamily(row.family), displaySide(row.side || "")]),
       api("/api/risk").then((data) => {
         const rows = data.risk || [];
         const duplicate = rows.length === 1 && rows[0].summary === "exposure";
@@ -1431,7 +1443,7 @@
       const donutRows = securities.concat(cashWeight ? [{code: "现金", weight: cashWeight}] : []);
       drawDonut("alloc-security", donutRows, "code");
       const rows = [].concat(securities, strategies);
-      renderList("allocation", rows, "当前没有配置", (row) => [(row.code || row.family || "") + " 权重 " + pctPoints(row.weight) + " 市值 " + money(row.market_value ?? row.orders ?? ""), "配置"]);
+      renderList("allocation", rows, "当前没有配置", (row) => [(row.code || displayFamily(row.family) || "") + " 权重 " + pctPoints(row.weight) + " 市值 " + money(row.market_value ?? row.orders ?? ""), "配置"]);
     }
     const retries = document.getElementById("exit-retries");
     if (retries) renderList("exit-retries", terminal.exit_retries || [], "当前没有退出重试", (row) => [(row.intent_id || "") + " " + (row.order_id || "") + " " + (row.filled ?? "") + "/" + (row.quantity ?? "") + " " + (row.reason || ""), (row.status || "") + " " + clockTime(row.submitted_at)]);
@@ -1470,7 +1482,7 @@
             if (root) {
               if (!row) root.replaceChildren(createItem(item.textContent, "SIMULATED/PAPER"));
               else root.replaceChildren(
-                createItem(row.family + " · " + (row.capability || "") + " · " + (row.status || ""), row.label || "SIMULATED/PAPER"),
+                createItem(displayFamily(row.family) + " · " + displayCapability(row.capability || "") + " · " + displayStatus(row.status || ""), row.label || "SIMULATED/PAPER"),
                 createItem("信号 " + (row.signal || "无") + " · 排名 #" + (row.rank || ""), "SIMULATED/PAPER"),
                 createItem(backtestSummary(row) + (row.net_return == null ? "" : " · 净收益 " + pctPoints(row.net_return)), "SIMULATED/PAPER")
               );
@@ -1499,7 +1511,7 @@
   function applyStrategyFilter() {
     for (const item of document.querySelectorAll("#strategies .item")) {
       const text = item.textContent || "";
-      const blocked = text.includes("blocked");
+      const blocked = String(item.dataset.capability || "").includes("blocked");
       item.hidden = strategyFilter === "blocked" ? !blocked : strategyFilter === "running" ? blocked || text.includes("尚未") : false;
     }
   }

@@ -50,11 +50,11 @@ test("UI reflects PAPER engine updates without a manual refresh", async () => {
   await page.click("#login");
   await page.waitForFunction(() => document.getElementById("market").innerText.includes("600000"));
   await page.click('.tabs button[data-tab="strategies"]');
-  await page.waitForFunction(() => document.getElementById("strategies").innerText.includes("market_microstructure")
+  await page.waitForFunction(() => document.getElementById("strategies").innerText.includes("市场微观结构")
     && document.getElementById("freshness").innerText.includes("SIMULATED/PAPER"));
   const first = await page.locator("#freshness").innerText();
   assert.ok(first.includes("SIMULATED/PAPER"));
-  assert.ok((await page.locator("#strategies").innerText()).includes("market_microstructure"));
+  assert.ok((await page.locator("#strategies").innerText()).includes("市场微观结构"));
   await page.click('.tabs button[data-tab="market"]');
   assert.ok((await page.locator("#kline").count()) === 1);
   await page.waitForFunction((previous) => document.getElementById("freshness").innerText !== previous, first, {timeout: 8000});
@@ -71,7 +71,7 @@ test("UI reflects PAPER engine updates without a manual refresh", async () => {
   await page.fill("#market-filter", "");
   await page.click('.tabs button[data-tab="strategies"]');
   const strategies = await page.locator("#strategies").innerText();
-  for (const family of ["multi_factor", "statistical_arbitrage", "machine_learning", "trend_momentum", "volatility", "portfolio_optimization", "market_microstructure", "adaptive_reinforcement"]) {
+  for (const family of ["多因子", "统计套利", "机器学习", "趋势与动量", "波动率策略", "投资组合优化", "市场微观结构", "自适应与强化学习"]) {
     assert.ok(strategies.includes(family), "missing family " + family);
   }
   assert.ok(strategies.includes("blocked") || strategies.includes("LONG_ONLY"));
@@ -158,8 +158,8 @@ test("terminal interactions read chart, position, risk, strategy and order state
   await page.click('.tabs button[data-tab="strategies"]');
   await page.click('[data-strategy-filter="blocked"]');
   const blocked = await page.locator("#strategies").innerText();
-  assert.ok(blocked.includes("market_microstructure"));
-  assert.equal(blocked.includes("trend_momentum"), false);
+  assert.ok(blocked.includes("市场微观结构"));
+  assert.equal(blocked.includes("趋势与动量"), false);
   await page.click('[data-strategy-filter="all"]');
   await page.evaluate(() => {
     const item = document.querySelector("#strategies .item");
@@ -173,14 +173,15 @@ test("terminal interactions read chart, position, risk, strategy and order state
     const login = await fetch("/api/login", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({password: "local-demo-password"})}).then((r) => r.json());
     return fetch("/api/dashboard", {headers: {Authorization: "Bearer " + login.token}}).then((r) => r.json());
   });
-  const ranked = strategySnap.strategies.find((row) => strategyDetail.includes(row.family));
+  const familyLabels = {multi_factor:"多因子", statistical_arbitrage:"统计套利", machine_learning:"机器学习", trend_momentum:"趋势与动量", volatility:"波动率策略", portfolio_optimization:"投资组合优化", market_microstructure:"市场微观结构", adaptive_reinforcement:"自适应与强化学习"};
+  const ranked = strategySnap.strategies.find((row) => strategyDetail.includes(familyLabels[row.family] || row.family.replace(/_/g, " ")));
   assert.ok(ranked, "strategy detail is not from backend");
   assert.ok(strategyDetail.includes("回测"));
   await page.click('.tabs button[data-tab="trading"]');
   await page.waitForFunction(() => document.getElementById("orders").innerText.includes("ord-"));
   await page.click('[data-order-filter="FILLED"]');
   const filledOnly = await page.locator("#orders").innerText();
-  if (before.orders.some((row) => row.status === "FILLED")) assert.ok(filledOnly.includes("FILLED"));
+  if (before.orders.some((row) => row.status === "FILLED")) assert.ok(filledOnly.includes("已成交"));
   await page.click('[data-order-filter="all"]');
   const latest = await page.evaluate(async () => {
     const login = await fetch("/api/login", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({password: "local-demo-password"})}).then((r) => r.json());
@@ -193,11 +194,11 @@ test("terminal interactions read chart, position, risk, strategy and order state
       const item = [...document.querySelectorAll("#orders .item")].find((node) => (node.textContent || "").includes(orderId));
       if (item) item.click();
     }, latest.orders[0].order_id);
-    timelineReady = await page.waitForFunction(() => document.getElementById("order-timeline").innerText.includes("RISK_CHECK") || document.getElementById("order-timeline").innerText.includes("CREATED"), null, {timeout: 1500}).then(() => true).catch(() => false);
+    timelineReady = await page.waitForFunction(() => document.getElementById("order-timeline").innerText.includes("风控检查") || document.getElementById("order-timeline").innerText.includes("已创建"), null, {timeout: 1500}).then(() => true).catch(() => false);
   }
   assert.equal(timelineReady, true, "order timeline did not render backend events");
   const timeline = await page.locator("#order-timeline").innerText();
-  assert.ok(timeline.includes("CREATED") || timeline.includes("SUBMITTED") || timeline.includes("FILLED") || timeline.includes("CANCELLED") || timeline.includes("REJECTED"));
+  assert.ok(["已创建", "已提交", "全部成交", "已撤销", "已拒绝"].some((label) => timeline.includes(label)));
   const clickedText = await page.evaluate((orderId) => {
     const item = [...document.querySelectorAll("#orders .item")].find((node) => (node.textContent || "").includes(orderId));
     return item ? item.textContent : "";
@@ -206,7 +207,8 @@ test("terminal interactions read chart, position, risk, strategy and order state
   assert.ok(clicked, "clicked order is not in backend orders");
   const events = (latest.terminal.order_timelines || {})[clicked.order_id] || [];
   assert.ok(events.length > 0, "backend timeline missing for " + clicked.order_id);
-  assert.ok(timeline.includes(events[0].stage));
+  const stageLabels = {CREATED:"已创建", RISK_CHECK:"风控检查", SUBMITTED:"已提交", PARTIAL:"部分成交", FILLED:"全部成交", CANCELLED:"已撤销", REJECTED:"已拒绝", BLOCKED:"执行受阻"};
+  assert.ok(timeline.includes(stageLabels[events[0].stage] || events[0].stage.replace(/_/g, " ")));
   const eventClock = String(events[0].created_at || "").match(/T(\d{2}:\d{2}:\d{2})/);
   assert.ok(timeline.includes(eventClock ? eventClock[1] : events[0].created_at));
   await page.click('.tabs button[data-tab="market"]');

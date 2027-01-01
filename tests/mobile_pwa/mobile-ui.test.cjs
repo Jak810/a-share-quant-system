@@ -128,6 +128,7 @@ async function mockWorker(handlers) {
 
 test("F4: mobile approvals form and submission handler are disabled and absent in UI", async () => {
   await page.goto(origin + "/");
+  await page.click("#open-settings");
   await page.locator("#approvals-disabled").waitFor({state: "visible"});
   assert.equal(await page.locator("#approve").count(), 0);
   assert.equal(await page.locator("#approval-digest").count(), 0);
@@ -297,15 +298,17 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
   await openTab("strategies");
   await page.waitForFunction(() => {
     const text = (id) => document.getElementById(id).innerText;
-    return text("strategies").includes("multi_factor")
-      && text("strategies").includes("statistical_arbitrage")
-      && text("strategies").includes("market_microstructure")
-      && text("strategies").includes("trend_momentum")
-      && text("signals").includes("trend_momentum")
-      && text("strategies").includes("machine_learning")
-      && text("strategies").includes("volatility")
-      && text("strategies").includes("portfolio_optimization")
-      && text("strategies").includes("adaptive_reinforcement")
+    return text("strategies").includes("多因子")
+      && text("strategies").includes("统计套利")
+      && text("strategies").includes("市场微观结构")
+      && text("strategies").includes("趋势与动量")
+      && text("signals").includes("趋势与动量")
+      && text("strategies").includes("机器学习")
+      && text("strategies").includes("波动率策略")
+      && text("strategies").includes("投资组合优化")
+      && text("strategies").includes("自适应与强化学习")
+      && !text("strategies").includes("multi_factor")
+      && !text("strategies").includes("market_microstructure")
       && text("research").includes("walk-forward")
       && text("reports").includes("SIMULATED/PAPER report");
   });
@@ -325,7 +328,7 @@ test("dashboard renders labelled SIMULATED views for market, strategies, signals
     seenText.push(await page.locator("main").innerText());
   }
   const text = seenText.join("\n");
-  for (const needle of ["600000", "multi_factor", "statistical_arbitrage", "market_microstructure", "trend_momentum", "10%", "25%", "98,995.00", "SIMULATED/PAPER", "seq 2", "walk-forward"]) {
+  for (const needle of ["600000", "多因子", "统计套利", "市场微观结构", "趋势与动量", "10%", "25%", "98,995.00", "SIMULATED/PAPER", "seq 2", "walk-forward"]) {
     assert.ok(text.includes(needle), "dashboard missing " + needle);
   }
   await openTab("account");

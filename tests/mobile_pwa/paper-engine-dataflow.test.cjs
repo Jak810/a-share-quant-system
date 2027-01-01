@@ -223,8 +223,11 @@ test("new bars, fills, cancellations, exit retries and strategy status come from
   const shownReturn = strategy.net_return == null ? "回测" : (Number(strategy.net_return) * 100).toFixed(2) + "%";
   await page.waitForFunction((text) => document.getElementById("strategies").innerText.includes(text), shownReturn);
   const strategyText = await page.locator("#strategies").innerText();
-  assert.ok(strategyText.includes(strategy.family));
-  assert.ok(strategyText.includes(strategy.status));
+  const shownFamily = ({multi_factor:"多因子", statistical_arbitrage:"统计套利", machine_learning:"机器学习", trend_momentum:"趋势与动量", volatility:"波动率策略", portfolio_optimization:"投资组合优化", market_microstructure:"市场微观结构", adaptive_reinforcement:"自适应与强化学习"})[strategy.family] || strategy.family.replace(/_/g, " ");
+  const shownStatus = ({genuine:"独立算法", approximation:"近似实现", blocked_on_data:"数据未接入"})[strategy.status] || strategy.status.replace(/_/g, " ");
+  assert.ok(strategyText.includes(shownFamily));
+  assert.ok(strategyText.includes(shownStatus));
+  assert.equal(strategyText.includes(strategy.family), false);
   assert.ok(strategyText.includes(shownReturn));
   assert.equal(strategyText.includes("net_return="), false);
   assert.equal(strategyText.includes("重复订单ID"), false);
