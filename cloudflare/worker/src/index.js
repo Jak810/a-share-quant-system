@@ -71,6 +71,12 @@ async function validatePaperPackage(pkg) {
     for (const field of ["cash", "market_value", "total_asset"]) if (!validMoney(row[field])) throw new Error("invalid_" + field);
     for (const field of ["realized_pnl", "unrealized_pnl"]) if (typeof row[field] !== "number" || !Number.isFinite(row[field])) throw new Error("invalid_" + field);
     if (!Array.isArray(row.positions) || row.positions.length > 1000 || !validHash(row.data_sha256) || !validHash(row.calendar_sha256)) throw new Error("invalid_session_payload");
+    const positionCodes = new Set();
+    for (const position of row.positions) {
+      if (!position || typeof position.code !== "string" || !/^[A-Za-z0-9._-]{1,32}$/.test(position.code) ||
+          !Number.isSafeInteger(position.quantity) || position.quantity <= 0 || positionCodes.has(position.code)) throw new Error("invalid_position");
+      positionCodes.add(position.code);
+    }
     if (Math.abs(row.total_asset - row.cash - row.market_value) > 0.02) throw new Error("asset_total_mismatch");
   }
   const unsigned = {schema_version:pkg.schema_version, environment:pkg.environment, account:pkg.account, sessions:pkg.sessions};
