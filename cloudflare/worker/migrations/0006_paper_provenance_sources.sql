@@ -1,0 +1,5 @@
+ALTER TABLE paper_sessions
+  ADD COLUMN data_source TEXT NOT NULL DEFAULT 'UNSPECIFIED';
+
+ALTER TABLE paper_sessions
+  ADD COLUMN calendar_source TEXT NOT NULL DEFAULT 'UNSPECIFIED';
