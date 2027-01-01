@@ -75,6 +75,49 @@ async function validatePaperPackage(pkg) {
   if (!validHash(pkg.payload_sha256) || !constantTimeEqual(digest, pkg.payload_sha256)) throw new Error("payload_digest_mismatch");
   return {digest, unsigned};
 }
+async function syncPaperPackage(pkg, env, mode) {
+  if (typeof env.PAPER_DATA_KEY !== "string" || env.PAPER_DATA_KEY.length < 32) throw new Error("paper_data_key_not_configured");
+  const key = mode.request.headers.get("X-Qiyun-Data-Key") || "";
+  if (!constantTimeEqual(await sha256(key), await sha256(env.PAPER_DATA_KEY))) throw new Error("data_key_rejected");
+  const {digest} = await validatePaperPackage(pkg);
+  const priorBatch = await env.DB.prepare("SELECT payload_sha256 FROM paper_import_batches WHERE batch_id=?").bind(pkg.batch_id).first();
+  if (priorBatch) {
+    if (priorBatch.payload_sha256 !== digest) throw new Error("batch_id_conflict");
+    return {ok:true,idempotent:true,account_id:pkg.account.account_id,sessions:pkg.sessions.length,inserted_sessions:0,payload_sha256:digest};
+  }
+  const account = await env.DB.prepare(
+    "SELECT account_id,initial_cash,created_at FROM paper_accounts WHERE account_id=?"
+  ).bind(pkg.account.account_id).first();
+  if (!account) return importPaperPackage(pkg, env, mode);
+  if (Number(account.initial_cash) !== Number(pkg.account.initial_cash) ||
+      account.created_at !== pkg.account.created_at) throw new Error("account_metadata_conflict");
+  const latest = await env.DB.prepare(
+    "SELECT MAX(session_date) AS latest_date FROM paper_sessions WHERE account_id=?"
+  ).bind(pkg.account.account_id).first();
+  const statements = [
+    env.DB.prepare("INSERT INTO paper_import_batches(batch_id,account_id,payload_sha256,imported_at) VALUES(?,?,?,?)")
+      .bind(pkg.batch_id,pkg.account.account_id,digest,Math.floor(Date.now()/1000))
+  ];
+  let inserted = 0;
+  for (const row of pkg.sessions) {
+    const sessionDigest = await sha256(stableJson(row));
+    const existing = await env.DB.prepare(
+      "SELECT payload_sha256 FROM paper_sessions WHERE account_id=? AND session_date=?"
+    ).bind(pkg.account.account_id,row.session_date).first();
+    if (existing) {
+      if (existing.payload_sha256 !== sessionDigest) throw new Error("paper_session_conflict");
+      continue;
+    }
+    if (latest?.latest_date && row.session_date <= latest.latest_date) throw new Error("out_of_order_session");
+    statements.push(env.DB.prepare(
+      "INSERT INTO paper_sessions(account_id,session_date,cash,market_value,total_asset,realized_pnl,unrealized_pnl,positions_json,data_sha256,calendar_sha256,payload_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(pkg.account.account_id,row.session_date,row.cash,row.market_value,row.total_asset,row.realized_pnl,row.unrealized_pnl,JSON.stringify(row.positions),row.data_sha256,row.calendar_sha256,sessionDigest));
+    inserted += 1;
+  }
+  await env.DB.batch(statements);
+  return {ok:true,idempotent:inserted===0,account_id:pkg.account.account_id,sessions:pkg.sessions.length,inserted_sessions:inserted,payload_sha256:digest};
+}
+
 async function importPaperPackage(pkg, env, mode) {
   if (typeof env.PAPER_DATA_KEY !== "string" || env.PAPER_DATA_KEY.length < 32) throw new Error("paper_data_key_not_configured");
   const key = mode.request.headers.get("X-Qiyun-Data-Key") || "";
@@ -102,7 +145,7 @@ async function importPaperPackage(pkg, env, mode) {
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "OPTIONS") { if (!originAllowed(request, env)) return new Response(null, { status: 403 }); return new Response(null, { status: 204, headers: cors(request, env) }); }
-  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/dashboard", "/api/exits", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
+  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "qiyun-mobile-api", mode: "paper-read-only", live_permission: false, approvals_enabled: false, endpoints: ["/api/overview", "/api/dashboard", "/api/exits", "/api/sync", "/api/sessions", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"] });
   if (!requireBrowserRequest(request, env)) return json({ error: "origin_or_request_rejected" }, 403, cors(request, env));
   if (url.pathname === "/api/login" && request.method === "POST") {
     const now = Math.floor(Date.now() / 1000);
@@ -128,6 +171,17 @@ async function handle(request, env) {
   }
   if (!await authenticated(request, env)) return json({ error: "unauthorized" }, 401, cors(request, env));
 
+  if (url.pathname === "/api/sync" && request.method === "POST") {
+    const pkg = await request.json().catch(() => null);
+    try { return json(await syncPaperPackage(pkg, env, {request}), 200, cors(request, env)); }
+    catch (error) {
+      const code = error instanceof Error ? error.message : "sync_failed";
+      const status = code === "data_key_rejected" ? 403 :
+        ["account_already_exists","batch_id_conflict","account_metadata_conflict","paper_session_conflict","out_of_order_session"].includes(code) ? 409 :
+        code === "paper_data_key_not_configured" ? 503 : 400;
+      return json({error:code},status,cors(request,env));
+    }
+  }
   if (url.pathname === "/api/import" && request.method === "POST") {
     const pkg = await request.json().catch(() => null);
     try { return json(await importPaperPackage(pkg, env, {request}), 200, cors(request, env)); }
