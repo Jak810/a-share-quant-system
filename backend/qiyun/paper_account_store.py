@@ -383,11 +383,11 @@ class SQLitePaperAccount:
             positions = []
             for code, quantity in sorted(positions_map.items()):
                 normalized_code = str(code)
-                normalized_quantity = int(quantity)
                 if (not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", normalized_code)
-                        or normalized_quantity <= 0 or isinstance(quantity, bool)):
+                        or isinstance(quantity, bool) or not isinstance(quantity, int)
+                        or quantity <= 0):
                     raise RuntimeError("PAPER持仓代码或数量无效，拒绝导出")
-                positions.append({"code": normalized_code, "quantity": normalized_quantity})
+                positions.append({"code": normalized_code, "quantity": quantity})
             cash = float(row["cash"])
             market_value = float(row["market_value"])
             total_asset = float(row["total_asset"])
