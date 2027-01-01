@@ -187,7 +187,7 @@ test("Worker /api/sync imports once, appends verified sessions, and rejects alte
   assert.equal(conflict.status, 409);
   assert.equal(conflict.json.error, "paper_session_conflict");
 
-  const outOfOrder = paperPackage([paperSession("2026-12-31", 100000)], "0004");
+  const outOfOrder = paperPackage([paperSession("2026-12-31", 100000), paperSession("2027-01-02", 100000)], "0004");
   const rejected = await call(env, "POST", "/api/sync", {token, dataKey: TEST_DATA_KEY, body: outOfOrder});
   assert.equal(rejected.status, 409);
   assert.equal(rejected.json.error, "out_of_order_session");
