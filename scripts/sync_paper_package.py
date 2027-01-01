@@ -30,7 +30,7 @@ def _secret(name: str) -> str:
         raise SystemExit(f"Configure only one of {name} or {name}_FILE")
     if file_path:
         try:
-            return Path(file_path).read_text(encoding="utf-8").rstrip("\\r\\n")
+            return Path(file_path).read_text(encoding="utf-8").rstrip("\r\n")
         except OSError:
             raise SystemExit(f"Could not read configured credential file for {name}") from None
     return direct
