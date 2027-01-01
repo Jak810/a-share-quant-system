@@ -207,23 +207,28 @@ await page.waitForFunction(() => document.getElementById("orders").innerText.inc
 // Select an order whose backend timeline is already present, then click its
 // exact card. The previous first-row click could race the poller and leave the
 // detail panel on its empty placeholder.
-// Select from the cards that are actually rendered in the mobile UI. The
-// title intentionally contains only side + symbol, not the order ID; matching
-// the title text against an ID can never find the card. Intersect visible DOM
-// IDs with backend timelines, then target the stable data-order-id attribute.
-const orderChoice = await page.evaluate(() => {
-  const timelines = (lastDashboard && lastDashboard.terminal && lastDashboard.terminal.order_timelines) || {};
-  const cards = [...document.querySelectorAll("#orders .order[data-order-id]")];
-  const card = cards.find((node) => {
-    const id = node.dataset.orderId;
-    return id && Array.isArray(timelines[id]) && timelines[id].length;
-  });
-  if (!card) throw new Error("No rendered PAPER order card has a recorded lifecycle");
-  return {orderId: card.dataset.orderId, stages: timelines[card.dataset.orderId].map((row) => row.stage)};
+// Select an order by intersecting cards currently rendered in the mobile UI
+// with backend orders that have lifecycle events. Order titles show only side
+// and symbol, so they must never be used to match an order ID.
+const orderChoice = await page.evaluate(async () => {
+  const login = await fetch("/api/login", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify({password: "local-demo-password"})
+  }).then((response) => response.json());
+  const dashboard = await fetch("/api/dashboard", {
+    headers: {Authorization: "Bearer " + login.token}
+  }).then((response) => response.json());
+  const timelines = (dashboard.terminal && dashboard.terminal.order_timelines) || {};
+  const visibleIds = new Set([...document.querySelectorAll("#orders .order[data-order-id]")]
+    .map((node) => node.dataset.orderId));
+  const order = (dashboard.orders || []).find((row) =>
+    row.order_id && visibleIds.has(row.order_id) &&
+    Array.isArray(timelines[row.order_id]) && timelines[row.order_id].length
+  );
+  if (!order) throw new Error("No rendered PAPER order has a recorded lifecycle");
+  return {orderId: order.order_id, stages: timelines[order.order_id].map((row) => row.stage)};
 });
-const orderCard = page.locator("#orders .order[data-order-id]").filter({
-  has: page.locator(":scope")
-}).locator('[data-order-id="' + orderChoice.orderId + '"]');
 const exactOrderCard = page.locator('#orders .order[data-order-id="' + orderChoice.orderId + '"]');
 await clickStable(exactOrderCard);
 await page.waitForFunction(() => {
