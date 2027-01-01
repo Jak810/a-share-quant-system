@@ -71,7 +71,7 @@ jobs:
           html = Path("mobile/index.html").read_text()
           scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
           assert scripts, "mobile inline script missing"
-          Path("/tmp/qiyun-mobile-inline.js").write_text("\\n".join(scripts))
+          Path("/tmp/qiyun-mobile-inline.js").write_text("\n".join(scripts))
           PY
           node --check /tmp/qiyun-mobile-inline.js
           node --test tests/mobile_pwa/worker.test.cjs
