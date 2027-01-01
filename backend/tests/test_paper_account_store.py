@@ -9,8 +9,8 @@ from qiyun.paper_account_store import SQLitePaperAccount
 TZ = timezone(timedelta(hours=8))
 DAY1 = date(2026, 1, 5)
 DAY2 = date(2026, 1, 6)
-DATA_SHA = "a" * 64
-CAL_SHA = "b" * 64
+DATA_SHA = "c" * 64
+CAL_SHA = "d" * 64
 
 
 def fill(trade_id, day, side, quantity, price, fees=5.0):
