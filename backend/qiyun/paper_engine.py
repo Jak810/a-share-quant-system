@@ -649,7 +649,7 @@ class PaperEngine:
 
     def _place(self, order_id, code, side, quantity, price, family, now, *, partial: bool, risk_detail: str | None = None) -> dict:
         quote = SimulatedQuote(code, Decimal(str(price)), now, "SIMULATED/PAPER")
-        self.broker.broker.fault = "partial" if partial and quantity >= 200 and quantity % 200 == 0 else None
+        self.broker.broker.fault = "partial" if partial and quantity >= 200 else None
         with self._connect() as con:
             if con.execute("SELECT 1 FROM orders WHERE order_id=?", (order_id,)).fetchone():
                 raise ValueError("重复订单ID，拒绝覆盖")
