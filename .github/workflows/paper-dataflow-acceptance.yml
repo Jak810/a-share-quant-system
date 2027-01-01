@@ -1,0 +1,81 @@
+name: PAPER dataflow acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/qiyun/paper_account_store.py"
+      - "backend/qiyun/paper_engine.py"
+      - "backend/tests/test_paper_account_store.py"
+      - "backend/tests/test_paper_engine.py"
+      - "cloudflare/worker/**"
+      - "scripts/export_paper_package.py"
+      - "scripts/sync_paper_package.py"
+      - "tests/mobile_pwa/worker.test.cjs"
+      - "docs/PAPER_DATA_IMPORT_RECOVERY.md"
+      - ".github/workflows/paper-dataflow-acceptance.yml"
+  push:
+    branches: [cursor/remaining-roadmap-delivery-b42a]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paper-dataflow-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout reviewed source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11.18"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pinned CI dependencies
+        run: python -m pip install -r requirements-ci-py311.lock
+
+      - name: Verify dependencies and audit vulnerabilities
+        run: |
+          python -m pip check
+          pip-audit --local
+
+      - name: Run complete backend test suite
+        run: PYTHONPATH=backend:backend/tests python -W error::ResourceWarning -m unittest discover -s backend/tests -v
+
+      - name: Compile Python sources and validate export/sync CLIs
+        run: |
+          python -m compileall -q backend scripts
+          python -m py_compile scripts/export_paper_package.py scripts/sync_paper_package.py
+
+      - name: Run PAPER-only mobile safety gate
+        run: python3 scripts/check_mobile_paper_safety.py
+
+      - name: Check Worker and test JavaScript syntax
+        run: |
+          node --check cloudflare/worker/src/index.js
+          node --check tests/mobile_pwa/worker.test.cjs
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("mobile/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+          assert scripts, "mobile inline script missing"
+          Path("/tmp/qiyun-mobile-inline.js").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/qiyun-mobile-inline.js
+
+      - name: Run Cloudflare Worker integration tests
+        run: node --test tests/mobile_pwa/worker.test.cjs
