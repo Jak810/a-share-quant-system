@@ -1,12 +1,12 @@
 # 2027-01-01 consolidated gap-closure status
 
-This report records the implementation boundary after the consolidated patch.
+This report records the implementation boundary after the consolidated patches.
 It is a research/PAPER acceptance record only. No broker connection, production
 deployment, live order authority, or automatic strategy admission is enabled.
 
 | Issue | Delivered in patch | Remaining acceptance | Status |
 |---|---|---|---|
-| #13 point-in-time security master | Candidate-grade scan wrapper hashes the full security-master and effective-dated attribute snapshot, then verifies signed manifest, trusted provider, content hash and available-through time. | A real provider, trusted key distribution/rotation and licensed authoritative history (including delisted names) must be configured and independently verified. | PARTIAL |
+| #13 point-in-time security master | Candidate-grade scan wrapper hashes the full master + effective-dated attribute snapshot and verifies signed manifest, trusted provider, content hash and availability time. The production-facing full-market screen now requires this verified entry and exposes provenance hashes in its result; no caller boolean can substitute for the manifest. | A real provider, trusted key distribution/rotation and licensed authoritative history (including delisted names) must be configured and independently verified. | PARTIAL |
 | #14 global source discovery | Crossref, arXiv and GitHub adapters expose page cursors. SQLite sweep runner adds durable checkpoints, idempotent inbox ingestion, bounded retries/backoff, interval schedules and restart-safe page replay. | Production scheduler deployment, source quota monitoring and broader institutional/official source adapters still require operational configuration. | PARTIAL |
 | #15 dividend accounting | Closed-tranche total-return realized P&L includes net dividend entitlement; price-only realized P&L is separately reported. Corporate-action identity is scoped by security + action ID, and receivables retain action/security identity until payable-date cash settlement. | Authoritative corporate-action feed and external ledger reconciliation remain unavailable. | PARTIAL |
 | #16 call auction | Existing order-level allocation evidence, queue, cutoff and causality model retained. Missing authoritative calendars/rules are not inferred. | Verified SSE/SZSE/BSE holiday/session calendar and effective-dated security-type/ETF-specific rule feed are absent; candidate-grade auction-accurate backtests remain blocked without them. | BLOCKED |
@@ -22,7 +22,8 @@ deployment, live order authority, or automatic strategy admission is enabled.
 
 ## Exact-commit verification
 
-Run full backend unittest, compileall, pip check, dependency/security audits,
-wheel build/content verification and every PR workflow on the exact patch commit.
-Record the exact SHA, test count, workflow run IDs and artifact hashes. This
-document does not claim those checks passed until the exact commit reports them.
+The prior consolidated commit passed 1,334 backend tests, compileall, dependency
+consistency, pip-audit, static audit, mobile cache tests and Cloudflare backend
+validation. This follow-up wires the signed scan into the full-market entry and
+must receive a fresh full acceptance run on its own exact commit before it is
+accepted. The demo-video workflow is tracked separately.

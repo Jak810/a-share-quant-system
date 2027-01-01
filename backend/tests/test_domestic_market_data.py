@@ -7,6 +7,8 @@ from qiyun.akshare_provider import (
     AkShareCalendarProvider, AkShareEtfDailyProvider, AkShareSecurityNameProvider,
 )
 from qiyun.data_ingest import DataBatch, OHLCVBar
+from qiyun.dataset_provenance import SignedDatasetManifest
+from qiyun.candidate_grade_universe import security_master_snapshot_sha256
 from qiyun.full_market_screen import FullMarketScreenConfig, screen_full_market
 from qiyun.licensed_market_vendor import LicensedMarketVendor, licensed_vendor_status
 from qiyun.market_store import BarRequest, SQLiteMarketStore
@@ -198,9 +200,29 @@ class ScreeningFilterTests(unittest.TestCase):
                     1_000_000, 50_000_000, "fixture", "raw", False, False, False,
                 ))
         batch = DataBatch(tuple(bars), "fixture", "d" * 64, len(bars), "raw")
+
+        def signed_snapshot(master_rows, attribute_rows):
+            digest = security_master_snapshot_sha256(master_rows, attribute_rows)
+            return {
+                "security_master_manifest": SignedDatasetManifest(
+                    provider_id="fixture", dataset_id="cn-ashare-security-master-v1",
+                    snapshot_id="snapshot-" + digest[:12], dataset_sha256=digest,
+                    schema_sha256="e" * 64, retrieved_at=as_of + timedelta(seconds=1),
+                    available_through=as_of, signer_key_id="fixture-key",
+                    signature="fixture-signature",
+                ),
+                "security_master_verifier": lambda key, payload, signature:
+                    key == "fixture-key" and signature == "fixture-signature",
+                "trusted_security_master_providers": frozenset({"fixture"}),
+                "security_master_dataset_id": "cn-ashare-security-master-v1",
+            }
+        incomplete_batch = DataBatch(
+            tuple(item for item in bars if item.code in {"600000", "000001"}),
+            "fixture", "f" * 64, 50, "raw",
+        )
         incomplete = screen_full_market(
-            batch, masters[:2], historical_attributes=attrs[:2], calendar_open=True,
-            as_of=as_of, etf_settlement={"510300": 1},
+            incomplete_batch, masters[:2], historical_attributes=attrs[:2], calendar_open=True,
+            as_of=as_of, **signed_snapshot(masters[:2], attrs[:2]), etf_settlement={"510300": 1},
             config=FullMarketScreenConfig(universe=ScanConfig(
                 include_etf=True, min_average_amount=1, min_listing_calendar_days=60,
                 allowed_boards=("MAIN", "STAR", "CHINEXT", "BSE", "ETF"),
@@ -211,7 +233,8 @@ class ScreeningFilterTests(unittest.TestCase):
         self.assertFalse(incomplete.live_permission)
         complete = screen_full_market(
             batch, masters, historical_attributes=attrs, calendar_open=True,
-            as_of=as_of, etf_settlement={"510300": 1}, etf_limit_pct={"510300": 0.10},
+            as_of=as_of, **signed_snapshot(masters, attrs),
+            etf_settlement={"510300": 1}, etf_limit_pct={"510300": 0.10},
             config=FullMarketScreenConfig(universe=ScanConfig(
                 include_etf=True, min_average_amount=1, min_listing_calendar_days=60,
                 allowed_boards=("MAIN", "STAR", "CHINEXT", "BSE", "ETF"),
@@ -221,7 +244,7 @@ class ScreeningFilterTests(unittest.TestCase):
         self.assertEqual(complete.status, "RESEARCH_ONLY")
         missing_limit = screen_full_market(
             batch, masters, historical_attributes=attrs, calendar_open=True,
-            as_of=as_of, etf_settlement={"510300": 1},
+            as_of=as_of, **signed_snapshot(masters, attrs), etf_settlement={"510300": 1},
             config=FullMarketScreenConfig(universe=ScanConfig(
                 include_etf=True, min_average_amount=1, min_listing_calendar_days=60,
                 allowed_boards=("MAIN", "STAR", "CHINEXT", "BSE", "ETF"),
@@ -234,4 +257,5 @@ class ScreeningFilterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             screen_full_market(
                 batch, masters, historical_attributes=(), calendar_open=True, as_of=as_of,
+                **signed_snapshot(masters, ()),
             )
