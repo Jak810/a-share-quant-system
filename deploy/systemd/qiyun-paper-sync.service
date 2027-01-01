@@ -1,0 +1,25 @@
+[Unit]
+Description=Securely sync Qiyun PAPER ledger snapshots to the staging Worker
+After=network-online.target qiyun-paper-engine.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=qiyun
+Group=qiyun
+WorkingDirectory=/opt/qiyun/a-share-quant-system
+Environment=PYTHONUNBUFFERED=1
+Environment=QIYUN_PAPER_API_URL=https://qiyun-mobile-api-staging.2454714607.workers.dev
+Environment=QIYUN_PAPER_ORIGIN=https://staging.qiyun-mobile-staging.pages.dev
+Environment=QIYUN_MOBILE_PASSWORD_FILE=%d/mobile-password
+Environment=QIYUN_PAPER_DATA_KEY_FILE=%d/paper-data-key
+LoadCredential=mobile-password:/etc/qiyun/credentials/mobile-password
+LoadCredential=paper-data-key:/etc/qiyun/credentials/paper-data-key
+ExecStart=/usr/bin/python3 /opt/qiyun/a-share-quant-system/scripts/sync_paper_package.py --db /var/lib/qiyun/paper-engine/paper.sqlite --account-id china-paper
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/qiyun/paper-engine
+
