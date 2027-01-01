@@ -171,7 +171,7 @@
   </section>
   <div class="connect-status" id="connect-status" role="status" aria-live="polite">未连接。请勿在此输入券商密码或真实账户凭据。</div>
   <p class="note" id="offline-banner" hidden>离线状态：无法连接后台，继续显示已缓存的公开页面，不展示伪造账户。</p>
-  <p class="note" id="stale-banner" hidden>数据陈旧 / stale：行情源断开，显示的是上次成功读取的 SIMULATED/PAPER 状态。</p>
+  <p class="note" id="stale-banner" hidden>数据陈旧 / stale：当前仅显示已同步的日终 SIMULATED/PAPER 快照，不代表实时行情；请检查中国节点同步状态。</p>
   <p class="note" id="reconnect-banner" hidden>正在重新连接 SIMULATED/PAPER 后台</p>
   <p class="note" id="data-error" hidden>数据错误：后台响应无法使用，未写入伪造数值。</p>
   <p class="page-sub" id="freshness">数据新鲜度：尚未读取</p>
@@ -1417,7 +1417,7 @@
       const quote = (data.quotes || [])[0] || {};
       if (clock) clock.textContent = "引擎步进 " + data.step + " · 行情时间 " + (quote.exchange_timestamp || "无") + " · 会话 " + (data.session_date || "");
       const fresh = document.getElementById("freshness");
-      if (navigator.onLine) fresh.textContent = "数据新鲜度：" + (data.freshness || "unknown") + " · " + (data.label || "SIMULATED/PAPER") + " · step " + (data.step ?? "");
+      if (navigator.onLine) fresh.textContent = "数据新鲜度：" + (data.freshness || "unknown") + " · " + (data.label || "SIMULATED/PAPER") + " · 行情来源 " + (data.data_source || "未提供") + " · 日历来源 " + (data.calendar_source || "未提供");
       const dot = document.getElementById("fresh-dot");
       if (dot) dot.className = "dot" + (data.freshness === "fresh" ? "" : " stale");
       const live = document.getElementById("safety-live");
