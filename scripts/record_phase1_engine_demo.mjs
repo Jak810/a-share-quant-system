@@ -22,6 +22,40 @@ const browser = await chromium.launch({headless: true, args: process.getuid && p
 const context = await browser.newContext({viewport: {width: 393, height: 852}, recordVideo: {dir: outDir, size: {width: 393, height: 852}}});
 const page = await context.newPage();
 
+// The live PAPER poller replaces dashboard rows. Retry transient detachments
+// and re-resolve the locator rather than aborting a valid recording.
+async function scrollStable(locator, attempts = 8) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      await locator.waitFor({state: "attached", timeout: 4000});
+      await locator.scrollIntoViewIfNeeded({timeout: 4000});
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!/not attached|detached|Timeout/i.test(error.message)) throw error;
+      await page.waitForTimeout(200);
+    }
+  }
+  throw lastError || new Error("Could not scroll a stable dashboard element");
+}
+
+async function clickStable(locator, attempts = 8) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      await locator.waitFor({state: "visible", timeout: 4000});
+      await locator.click({timeout: 4000});
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!/not attached|detached|Timeout/i.test(error.message)) throw error;
+      await page.waitForTimeout(200);
+    }
+  }
+  throw lastError || new Error("Could not click a stable dashboard element");
+}
+
 async function caption(text) {
   await page.evaluate((value) => {
     let node = document.getElementById("demo-caption");
@@ -52,12 +86,12 @@ async function shot(name) {
     if (node) node.hidden = true;
   });
   await page.evaluate(() => window.scrollTo(0, 0));
-  if (name === "position_detail") await page.locator("#position-detail").scrollIntoViewIfNeeded();
-  if (name === "risk_view") await page.locator("#risk-gauges").scrollIntoViewIfNeeded();
-  if (name === "order_timeline") await page.locator("#order-timeline").scrollIntoViewIfNeeded();
+  if (name === "position_detail") await scrollStable(page.locator("#position-detail"));
+  if (name === "risk_view") await scrollStable(page.locator("#risk-gauges"));
+  if (name === "order_timeline") await scrollStable(page.locator("#order-timeline"));
   if (name === "market_quotes") await page.evaluate(() => window.scrollTo(0, 0));
   if (name === "chart_crosshair" || name === "chart_zoom") {
-    await page.locator("#kline").evaluate((node) => node.scrollIntoView({block: "center"}));
+    await scrollStable(page.locator("#kline"));
   }
   await page.screenshot({path: `${shotDir}/${name}.png`});
   await page.evaluate(() => {
@@ -94,7 +128,7 @@ await page.waitForFunction(() => document.getElementById("market").innerText.inc
 await page.click("#open-settings");
 await hold("设置与诊断", 3500);
 await page.click("#close-settings");
-await page.locator("#module-market").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#module-market"));
 await sample("market");
 await hold("行情与K线", 4000);
 await shot("market_quotes");
@@ -103,7 +137,7 @@ await page.waitForFunction((previous) => document.getElementById("engine-clock")
 await sample("quote-update");
 await hold("行情已自动更新", 4000);
 await page.click('[data-timeframe="5m"]');
-await page.locator("#kline").evaluate((node) => node.scrollIntoView({block: "center"}));
+await scrollStable(page.locator("#kline"));
 await hold("切换5分钟K线", 3500);
 const scaleBefore = await page.locator("#chart-scale").innerText();
 await page.click("#chart-zoom-in");
@@ -114,21 +148,21 @@ const scaleIn = await page.locator("#chart-scale").innerText();
 await page.click("#chart-zoom-out");
 await page.waitForFunction((previous) => document.getElementById("chart-scale").innerText !== previous, scaleIn);
 await hold("按钮缩小 " + await page.locator("#chart-scale").innerText(), 3500);
-await page.locator("#kline").evaluate((node) => node.scrollIntoView({block: "center"}));
+await scrollStable(page.locator("#kline"));
 let box = await page.locator("#kline").boundingBox();
 await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.45);
 const scaleWheel = await page.locator("#chart-scale").innerText();
 await page.mouse.wheel(0, -240);
 await page.waitForFunction((previous) => document.getElementById("chart-scale").innerText !== previous, scaleWheel);
 await hold("滚轮放大 " + await page.locator("#chart-scale").innerText(), 3500);
-await page.locator("#kline").evaluate((node) => node.scrollIntoView({block: "center"}));
+await scrollStable(page.locator("#kline"));
 box = await page.locator("#kline").boundingBox();
 await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.45);
 const scaleWheelIn = await page.locator("#chart-scale").innerText();
 await page.mouse.wheel(0, 240);
 await page.waitForFunction((previous) => document.getElementById("chart-scale").innerText !== previous, scaleWheelIn);
 await hold("滚轮缩小 " + await page.locator("#chart-scale").innerText(), 3500);
-await page.locator("#kline").evaluate((node) => node.scrollIntoView({block: "center"}));
+await scrollStable(page.locator("#kline"));
 box = await page.locator("#kline").boundingBox();
 const beforeDrag = await page.locator("#chart-scale").innerText();
 await page.mouse.move(box.x + box.width * 0.72, box.y + box.height * 0.42);
@@ -137,7 +171,7 @@ await page.mouse.move(box.x + box.width * 0.28, box.y + box.height * 0.42, {step
 await page.mouse.up();
 await page.waitForFunction((previous) => document.getElementById("chart-scale").innerText !== previous, beforeDrag);
 await hold("拖动滚动到更早K线 " + await page.locator("#chart-scale").innerText(), 3500);
-await page.locator("#kline").evaluate((node) => node.scrollIntoView({block: "center"}));
+await scrollStable(page.locator("#kline"));
 box = await page.locator("#kline").boundingBox();
 await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.42);
 await page.waitForFunction(() => {
@@ -153,31 +187,31 @@ await page.click('.tabs button[data-tab="account"]');
 await sample("account");
 await hold("账户与风险", 4000);
 await shot("account_summary");
-await page.locator("#risk-gauges").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#risk-gauges"));
 await hold("风险预算与限额", 4000);
 await shot("risk_view");
 await page.waitForFunction(() => document.getElementById("positions").innerText.includes("600000") || document.getElementById("positions").innerText.includes("510300"));
 const code = (await page.locator("#positions").innerText()).includes("600000") ? "600000" : "510300";
 const position = page.locator("#positions .item").filter({hasText: code}).first();
-await position.scrollIntoViewIfNeeded();
+await scrollStable(position);
 await position.click();
-await page.locator("#position-detail").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#position-detail"));
 await page.waitForFunction(() => document.getElementById("position-detail").innerText.includes("可卖") && document.getElementById("position-detail").innerText.includes("成本"));
 await hold("持仓明细", 4000);
 await shot("position_detail");
-await page.locator("#drawdown-curve").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#drawdown-curve"));
 await hold("回撤与风险预算", 4000);
 await page.click('.tabs button[data-tab="strategies"]');
 await sample("strategies");
 await hold("八个策略族", 4000);
 await shot("strategy_overview");
-await page.locator("#strategies .item").first().scrollIntoViewIfNeeded();
-await page.locator("#strategies .item").first().click();
+await scrollStable(page.locator("#strategies .item").first());
+await clickStable(page.locator("#strategies .item").first());
 await hold("策略明细", 4000);
 await page.click('.tabs button[data-tab="trading"]');
-await page.locator("#exits").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#exits"));
 await hold("退出意图与重试", 4000);
-await page.locator("#orders").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#orders"));
 await page.waitForFunction(() => document.getElementById("orders").innerText.includes("ord-"));
 await page.locator("#orders .item").first().click();
 await page.waitForFunction(() => {
@@ -186,7 +220,7 @@ await page.waitForFunction(() => {
 });
 await sample("order-timeline");
 await hold("订单生命周期", 4000);
-await page.locator("#order-timeline").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#order-timeline"));
 await shot("order_timeline");
 await page.waitForFunction(() => {
   const orders = document.getElementById("orders").innerText;
@@ -196,13 +230,13 @@ await page.waitForFunction(() => {
   return hasCancelledOrPartial && hasFill;
 }, null, {timeout: 45000});
 await hold("部分成交与撤单", 4000);
-await page.locator("#notifications").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#notifications"));
 await hold("通知", 4000);
-await page.locator("#alerts").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#alerts"));
 await hold("告警", 4000);
 await context.setOffline(true);
 await page.evaluate(() => window.dispatchEvent(new Event("offline")));
-await page.locator("#offline-banner").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#offline-banner"));
 await hold("模拟离线 / SIMULATED offline", 4000);
 await shot("offline_state");
 await context.setOffline(false);
@@ -219,7 +253,7 @@ const rejected = await page.evaluate(() => {
   if (item) item.click();
   return item ? item.textContent : "";
 });
-await page.locator("#order-timeline").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#order-timeline"));
 await hold("风险限额拒单 " + rejected, 4000);
 await page.waitForFunction(() => /CANCELLED|已撤销/.test(document.getElementById("orders").innerText), null, {timeout: 30000});
 await hold("撤单", 4000);
@@ -228,7 +262,7 @@ await page.waitForFunction(() => {
   const retries = document.getElementById("exit-retries").innerText;
   return exits.includes("COMPLETED") && (retries.includes("FILLED") || retries.includes("retry-"));
 }, null, {timeout: 45000});
-await page.locator("#exits").scrollIntoViewIfNeeded();
+await scrollStable(page.locator("#exits"));
 await hold("退出意图重试完成", 4000);
 for (const tab of ["market", "account", "strategies", "trading", "market", "account"]) {
   await page.click('.tabs button[data-tab="' + tab + '"]');
