@@ -557,14 +557,23 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       // were exercised. Bring this real page to the foreground before reconnecting
       // so the browser delivers its native online event to the application's
       // listener (and does not defer visibility-gated update checks).
-      await page.bringToFront();
-      await page.waitForFunction(() => document.visibilityState === "visible");
+      // Observe a real browser visibility transition as an independent
+      // recovery trigger. The application listener—not the test—must discover
+      // and announce the release. No registration.update() or app internals.
+      await page.evaluate(() => {
+        window.__qiyunVisibleEvents = 0;
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") window.__qiyunVisibleEvents += 1;
+        });
+      });
+      const backgroundPage = await context.newPage();
+      await backgroundPage.goto("about:blank");
       await context.setOffline(false);
-
-      // The application must discover the release through its own online
-      // listener; the test never calls registration.update() or app internals.
+      await page.bringToFront();
       await page.waitForFunction(() => navigator.onLine === true);
+      await page.waitForFunction(() => window.__qiyunVisibleEvents > 0);
       await page.locator("#update-notice").waitFor({state: "visible", timeout: 15000});
+      await backgroundPage.close();
       await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
       await until(async () => (await version()) === CURRENT_BUILD, "rollback user receives later release");
       assert.equal(await version(), CURRENT_BUILD);
