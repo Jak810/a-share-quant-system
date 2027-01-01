@@ -549,16 +549,17 @@ test("rollback: restores previous content, retains the new worker, and reaches u
       await context.setOffline(true);
       await page.reload();
       assert.equal(await version(), ROLLBACK_BUILD);
+
+      // Publish the next release before restoring connectivity. This makes
+      // the native online event check the new server content, not the rollback.
+      deployed = current;
       await context.setOffline(false);
 
-      // Wait until Chromium has actually restored connectivity. Its native
-      // online event must reach the page; do not race it with setOffline(false).
+      // The application must discover the release through its own online
+      // listener; the test never calls registration.update() or app internals.
       await page.waitForFunction(() => navigator.onLine === true);
-
-      // Rolled-back users still detect and receive a later release.
-      deployed = current;
-      await page.bringToFront();
       await page.locator("#update-notice").waitFor({state: "visible", timeout: 15000});
+      await page.bringToFront();
       await Promise.all([page.waitForNavigation(), page.click("#update-reload")]);
       await until(async () => (await version()) === CURRENT_BUILD, "rollback user receives later release");
       assert.equal(await version(), CURRENT_BUILD);
