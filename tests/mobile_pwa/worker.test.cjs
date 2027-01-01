@@ -81,7 +81,7 @@ test("Worker /health reports paper-read-only, live_permission:false, approvals_e
   assert.equal(res.json.mode, "paper-read-only");
   assert.equal(res.json.live_permission, false);
   assert.equal(res.json.approvals_enabled, false);
-  for (const ep of ["/api/positions", "/api/orders", "/api/alerts", "/api/reports"]) {
+  for (const ep of ["/api/overview", "/api/dashboard", "/api/exits", "/api/positions", "/api/orders", "/api/alerts", "/api/reports"]) {
     assert.ok(res.json.endpoints.includes(ep), "missing endpoint " + ep);
   }
   assert.equal(res.json.endpoints.includes("/api/approvals"), false);
@@ -95,6 +95,27 @@ test("Worker rejects foreign origin (403) and unauthenticated requests (401)", a
     const unauth = await call(env, "GET", p);
     assert.equal(unauth.status, 401);
   }
+});
+
+test("Worker dashboard and exits routes exist and represent an empty D1 without invented values", async () => {
+  const env = makeEnv(createMockD1());
+  const login = await call(env, "POST", "/api/login", {body: {password: TEST_PASSWORD}});
+  assert.equal(login.status, 200);
+  const token = login.json.token;
+  const dashboard = await call(env, "GET", "/api/dashboard", {token});
+  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.json.connected, false);
+  assert.equal(dashboard.json.label, "SIMULATED/PAPER");
+  assert.equal(dashboard.json.live_permission, false);
+  assert.deepEqual(dashboard.json.quotes, []);
+  assert.deepEqual(dashboard.json.orders, []);
+  assert.equal(dashboard.json.cash, null);
+  assert.equal(dashboard.json.equity, null);
+  assert.equal(dashboard.json.terminal.account, null);
+  const exits = await call(env, "GET", "/api/exits", {token});
+  assert.equal(exits.status, 200);
+  assert.deepEqual(exits.json.exits, []);
+  assert.equal(exits.json.live_permission, false);
 });
 
 test("Worker F4: GET and POST /api/approvals are disabled (403), write nothing to D1, and keep live_permission:false", async () => {
