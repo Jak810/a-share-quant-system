@@ -52,6 +52,22 @@ PYTHONPATH=backend python scripts/export_paper_package.py \
 当前 PaperEngine 使用生成式合成行情驱动 PAPER 测试。它会对实际参与日终快照的本地 bar 记录计算 SHA-256，并对当前阶段的规则交易日历计算摘要；来源明确标记为 `SIMULATED_SYNTHETIC_BARS` 和 `PHASE1_RULE_CALENDAR_NOT_EXCHANGE_CERTIFIED`。这些摘要证明导出内容的内部一致性，不代表授权行情、交易所官方交易日历或真实市场数据认证。接入经授权的国内行情与正式交易日历后，必须替换来源标识和证据采集器，再允许将数据标为正式市场数据。
 
 
+
+### 节点侧自动上传命令
+
+仓库提供 `scripts/sync_paper_package.py`。它从本地 SQLite 账本生成数据包，向 Worker 登录取得短期会话，再调用 `/api/sync`。密码和数据密钥只从进程环境读取，不写入命令行参数或输出：
+
+```bash
+export QIYUN_PAPER_API_URL="https://qiyun-mobile-api-staging.<workers-subdomain>.workers.dev"
+export QIYUN_PAPER_ORIGIN="https://staging.qiyun-mobile-staging.pages.dev"
+export QIYUN_MOBILE_PASSWORD="<独立的PAPER手机后台密码>"
+export QIYUN_PAPER_DATA_KEY="<独立的PAPER_DATA_KEY>"
+PYTHONPATH=backend python scripts/sync_paper_package.py \
+  --db /var/lib/qiyun/paper.sqlite --account-id china-paper
+```
+
+实际运行前必须在中国 PAPER 节点安全地注入上述环境变量；不要把真实值写入 shell 历史、服务单元明文或仓库。建议由 systemd credentials、受限 secret file 或等效密钥管理方式提供。脚本只同步已有日终快照；没有已持久化快照会失败，不会凭空造数。
+
 ## 增量同步接口约束
 
 持续运行的 PAPER 节点应使用 `POST /api/sync`，而不是反复调用一次性 `/api/import`。每次导出最近最多 90 条日终快照，包内可包含云端已有的重叠日期；Worker 会逐条比对已有快照摘要，只追加严格更新的交易日。重复批次不会重复写入。账户创建元数据变化、历史快照内容变化、乱序或缺失历史日期均拒绝同步。
