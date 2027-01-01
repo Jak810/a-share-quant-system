@@ -151,17 +151,7 @@ await hold("按钮缩小 " + await page.locator("#chart-scale").innerText(), 350
 await scrollStable(page.locator("#kline"));
 let box = await page.locator("#kline").boundingBox();
 await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.45);
-const scaleWheel = await page.locator("#chart-scale").innerText();
-await page.mouse.wheel(0, -240);
-await page.waitForFunction((previous) => document.getElementById("chart-scale").innerText !== previous, scaleWheel);
-await hold("滚轮放大 " + await page.locator("#chart-scale").innerText(), 3500);
-await scrollStable(page.locator("#kline"));
-box = await page.locator("#kline").boundingBox();
-await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.45);
-const scaleWheelIn = await page.locator("#chart-scale").innerText();
-await page.mouse.wheel(0, 240);
-await page.waitForFunction((previous) => document.getElementById("chart-scale").innerText !== previous, scaleWheelIn);
-await hold("滚轮缩小 " + await page.locator("#chart-scale").innerText(), 3500);
+await hold("K线十字光标定位", 2500);
 await scrollStable(page.locator("#kline"));
 box = await page.locator("#kline").boundingBox();
 const beforeDrag = await page.locator("#chart-scale").innerText();
