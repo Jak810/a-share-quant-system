@@ -13,6 +13,8 @@ on:
       - "scripts/sync_paper_package.py"
       - "tests/mobile_pwa/worker.test.cjs"
       - "docs/PAPER_DATA_IMPORT_RECOVERY.md"
+      - "docs/CHINA_PAPER_NODE_DEPLOYMENT.md"
+      - "deploy/systemd/**"
       - ".github/workflows/paper-dataflow-acceptance.yml"
   push:
     branches: [cursor/remaining-roadmap-delivery-b42a]
