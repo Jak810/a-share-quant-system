@@ -58,9 +58,17 @@ jobs:
           printf '%s' "$PROBE_TOKEN" | npx --yes wrangler@4.177.0 secret put PROBE_TOKEN --name "$WORKER_NAME"
 
           PROBE_URL="https://$WORKER_NAME.$CLOUDFLARE_ACCOUNT_ID.workers.dev/probe"
-          curl --fail-with-body --silent --show-error --max-time 45 \
+          attempt=1
+          until curl --fail-with-body --silent --show-error --max-time 45 \
             -H "Authorization: Bearer $PROBE_TOKEN" \
-            "$PROBE_URL" -o artifacts/marketdata-probe.json
+            "$PROBE_URL" -o artifacts/marketdata-probe.json; do
+            if [ "$attempt" -ge 6 ]; then
+              echo "Probe endpoint did not become reachable after DNS/deployment retries."
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            sleep 3
+          done
           node -e '
             const fs = require("node:fs");
             const report = JSON.parse(fs.readFileSync("artifacts/marketdata-probe.json", "utf8"));
@@ -93,9 +101,22 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set +e
-          npx --yes wrangler@4.177.0 delete --name "$WORKER_NAME" --force
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "::warning::Temporary Worker deletion failed; manual cleanup may be required for $WORKER_NAME"
-          fi
+          for name in "$WORKER_NAME" "qiyun-marketdata-probe-53199694576"; do
+            response="$(curl --silent --show-error --max-time 20 \
+              -X DELETE \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name")"
+            if printf '%s' "$response" | node -e '
+              let data = "";
+              process.stdin.on("data", chunk => data += chunk);
+              process.stdin.on("end", () => {
+                try { process.exit(JSON.parse(data).success ? 0 : 1); }
+                catch { process.exit(1); }
+              });
+            '; then
+              echo "Deleted temporary Worker: $name"
+            else
+              echo "::warning::Cloudflare API did not confirm deletion of $name; response: $response"
+            fi
+          done
           exit 0
