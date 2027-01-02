@@ -259,7 +259,7 @@ function parseEastmoneyAuction(body, instrument) {
   }];
 }
 
-async function runAuctionProbe() {
+async // Auction probe keeps vendor fields raw until live-session semantics are confirmed.\nfunction runAuctionProbe() {
   const common = {
     "User-Agent": "Mozilla/5.0 (compatible; QiyunAuctionProbe/1.0)",
     "Accept": "*/*"
