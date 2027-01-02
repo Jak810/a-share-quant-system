@@ -8,6 +8,15 @@ on:
       - "cloudflare/marketdata-probe/**"
       - ".github/workflows/marketdata-probe.yml"
   workflow_dispatch:
+    inputs:
+      auction_window:
+        description: Auction window to sample in Beijing time
+        required: true
+        type: choice
+        options:
+          - opening
+          - closing
+        default: opening
 
 permissions:
   contents: read
@@ -19,7 +28,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout isolated probe branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -43,6 +52,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GITHUB_RUN_ID: ${{ github.run_id }}
+          AUCTION_WINDOW: ${{ inputs.auction_window || 'opening' }}
         run: |
           set -eu
           mkdir -p artifacts
@@ -78,41 +88,67 @@ jobs:
             exit 1
           fi
 
-          curl --fail-with-body --silent --show-error --max-time 90 \
-            -H "Authorization: Bearer $PROBE_TOKEN" \
-            http://127.0.0.1:8787/probe -o artifacts/marketdata-probe.json
+          if [ "$AUCTION_WINDOW" = "opening" ]; then
+            START_EPOCH="$(TZ=Asia/Shanghai date -d 'today 09:15:00' +%s)"
+            END_EPOCH="$(TZ=Asia/Shanghai date -d 'today 09:25:00' +%s)"
+          else
+            START_EPOCH="$(TZ=Asia/Shanghai date -d 'today 14:57:00' +%s)"
+            END_EPOCH="$(TZ=Asia/Shanghai date -d 'today 15:00:00' +%s)"
+          fi
 
-          curl --fail-with-body --silent --show-error --max-time 90 \
-            -H "Authorization: Bearer $PROBE_TOKEN" \
-            http://127.0.0.1:8787/auction-probe -o artifacts/marketdata-auction-probe.json
+          NOW_EPOCH="$(date +%s)"
+          if [ "$NOW_EPOCH" -gt "$END_EPOCH" ]; then
+            echo "Selected Beijing auction window has already ended today."
+            exit 1
+          fi
+          if [ "$NOW_EPOCH" -lt "$START_EPOCH" ]; then
+            sleep "$((START_EPOCH - NOW_EPOCH))"
+          fi
 
-          node -e '
-            const fs = require("node:fs");
-            for (const file of ["artifacts/marketdata-probe.json", "artifacts/marketdata-auction-probe.json"]) {
-              const report = JSON.parse(fs.readFileSync(file, "utf8"));
-              console.log("REPORT:", report.test, report.captured_at_beijing || report.tested_at);
+          SAMPLE=0
+          while [ "$(date +%s)" -le "$END_EPOCH" ]; do
+            SAMPLE_START="$(date +%s)"
+            STAMP="$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)"
+            OUT="artifacts/auction-$AUCTION_WINDOW-$STAMP.json"
+            echo "Capturing $AUCTION_WINDOW auction sample $SAMPLE at Beijing time $STAMP"
+            curl --fail-with-body --silent --show-error --max-time 90 \
+              -H "Authorization: Bearer $PROBE_TOKEN" \
+              http://127.0.0.1:8787/auction-probe -o "$OUT"
+
+            node -e '
+              const fs = require("node:fs");
+              const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              console.log("Auction sample:", report.captured_at_beijing);
               for (const result of report.results) {
                 console.log(JSON.stringify({
                   source: result.source,
                   http_status: result.http_status,
-                  ok: result.ok,
                   latency_ms: result.latency_ms,
                   parsed: result.parsed || null,
                   error: result.error || result.parse_error || null
                 }));
               }
-              if (report.cross_source_comparison) {
-                console.log("Cross-source comparison:", JSON.stringify(report.cross_source_comparison));
-              }
-            }
-          '
+            '"$OUT"
+
+            SAMPLE=$((SAMPLE + 1))
+            NEXT_EPOCH="$((SAMPLE_START + 60))"
+            NOW_EPOCH="$(date +%s)"
+            if [ "$NEXT_EPOCH" -gt "$END_EPOCH" ] || [ "$NOW_EPOCH" -gt "$END_EPOCH" ]; then
+              break
+            fi
+            if [ "$NEXT_EPOCH" -gt "$NOW_EPOCH" ]; then
+              sleep "$((NEXT_EPOCH - NOW_EPOCH))"
+            fi
+          done
+
+          echo "Captured $SAMPLE read-only auction snapshots for $AUCTION_WINDOW window."
 
       - name: Upload probe report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: marketdata-probe-report
-          path: artifacts/marketdata-*.json
+          path: artifacts/*.json
           if-no-files-found: warn
           retention-days: 7
 
