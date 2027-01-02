@@ -53,6 +53,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           AUCTION_WINDOW: ${{ inputs.auction_window || 'opening' }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           set -eu
           mkdir -p artifacts
@@ -88,6 +89,7 @@ jobs:
             exit 1
           fi
 
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
           if [ "$AUCTION_WINDOW" = "opening" ]; then
             START_EPOCH="$(TZ=Asia/Shanghai date -d 'today 09:15:00' +%s)"
             END_EPOCH="$(TZ=Asia/Shanghai date -d 'today 09:25:00' +%s)"
@@ -128,7 +130,7 @@ jobs:
                   error: result.error || result.parse_error || null
                 }));
               }
-            '"$OUT"
+            ' "$OUT"
 
             SAMPLE=$((SAMPLE + 1))
             NEXT_EPOCH="$((SAMPLE_START + 60))"
@@ -142,6 +144,15 @@ jobs:
           done
 
           echo "Captured $SAMPLE read-only auction snapshots for $AUCTION_WINDOW window."
+          else
+            curl --fail-with-body --silent --show-error --max-time 90 \
+              -H "Authorization: Bearer $PROBE_TOKEN" \
+              http://127.0.0.1:8787/probe -o artifacts/marketdata-probe.json
+            curl --fail-with-body --silent --show-error --max-time 90 \
+              -H "Authorization: Bearer $PROBE_TOKEN" \
+              http://127.0.0.1:8787/auction-probe -o artifacts/marketdata-auction-probe.json
+            echo "Captured one off-session diagnostic snapshot for push validation."
+          fi
 
       - name: Upload probe report
         if: always()
