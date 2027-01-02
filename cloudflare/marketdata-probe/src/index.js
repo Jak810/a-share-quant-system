@@ -197,16 +197,137 @@ async function runProbe() {
   };
 }
 
+function parseSinaAuction(body) {
+  return INSTRUMENTS.map(instrument => {
+    const match = new RegExp(`hq_str_${instrument.sina}="([^"]*)"`).exec(body);
+    if (!match) return { symbol: instrument.symbol, exchange: instrument.exchange, missing: true };
+    const fields = match[1].split(",");
+    return {
+      symbol: instrument.symbol,
+      exchange: instrument.exchange,
+      name: fields[0] || null,
+      quote_date: fields[30] || null,
+      quote_time: fields[31] || null,
+      candidate_fields: {
+        bid1_price_index6: fields[6] ?? null,
+        ask1_price_index7: fields[7] ?? null,
+        volume_amount_index8: fields[8] ?? null,
+        amount_index9: fields[9] ?? null,
+        remaining_quote_fields: fields.slice(10, 22)
+      }
+    };
+  });
+}
+
+function parseTencentAuction(body) {
+  return INSTRUMENTS.map(instrument => {
+    const match = new RegExp(`v_${instrument.tencent}="([^"]*)"`).exec(body);
+    if (!match) return { symbol: instrument.symbol, exchange: instrument.exchange, missing: true };
+    const fields = match[1].split("~");
+    return {
+      symbol: instrument.symbol,
+      exchange: instrument.exchange,
+      name: fields[1] || null,
+      quote_time: fields[30] || null,
+      candidate_orderbook_fields: {
+        bid_levels_raw: fields.slice(9, 19),
+        ask_levels_raw: fields.slice(19, 29)
+      }
+    };
+  });
+}
+
+function parseEastmoneyAuction(body, instrument) {
+  const payload = JSON.parse(body);
+  const data = payload?.data;
+  if (payload?.rc !== 0 || !data || String(data.f57) !== instrument.symbol) {
+    throw new Error("Eastmoney response has no matching quote data");
+  }
+  const keys = [
+    "f43", "f60",
+    "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18",
+    "f19", "f20", "f31", "f32", "f33", "f34", "f35", "f36",
+    "f37", "f38", "f39", "f40", "f124"
+  ];
+  const candidates = {};
+  for (const key of keys) candidates[key] = data[key] ?? null;
+  return [{
+    symbol: instrument.symbol,
+    exchange: instrument.exchange,
+    name: data.f58 || null,
+    candidate_fields_uninterpreted: candidates
+  }];
+}
+
+async function runAuctionProbe() {
+  const common = {
+    "User-Agent": "Mozilla/5.0 (compatible; QiyunAuctionProbe/1.0)",
+    "Accept": "*/*"
+  };
+  const results = [];
+  results.push(await probe(
+    "sina_auction_candidate_fields",
+    SINA_URL,
+    { ...common, "Referer": "https://finance.sina.com.cn/" },
+    parseSinaAuction
+  ));
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const tencentAuctionUrl = `https://web.sqt.gtimg.cn/q=${TENCENT_CODES}`;
+  results.push(await probe(
+    "tencent_auction_candidate_fields",
+    tencentAuctionUrl,
+    common,
+    parseTencentAuction
+  ));
+  for (let index = 0; index < INSTRUMENTS.length; index++) {
+    const instrument = INSTRUMENTS[index];
+    const fields = "f43,f57,f58,f60,f11,f12,f13,f14,f15,f16,f17,f18,f19,f20,f31,f32,f33,f34,f35,f36,f37,f38,f39,f40,f124";
+    const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${instrument.eastmoney}&fields=${fields}`;
+    results.push(await probe(
+      `eastmoney_auction_candidate_fields_${instrument.symbol}`,
+      url,
+      common,
+      body => parseEastmoneyAuction(body, instrument)
+    ));
+    if (index < INSTRUMENTS.length - 1) await new Promise(resolve => setTimeout(resolve, 1200));
+  }
+  return {
+    test: "read-only-auction-field-discovery",
+    captured_at_utc: new Date().toISOString(),
+    captured_at_beijing: new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hourCycle: "h23"
+    }).format(new Date()),
+    instruments: INSTRUMENTS,
+    results,
+    interpretation: "Candidate fields only. No field is labelled as official indicative auction price, matched quantity, unmatched quantity, or imbalance side until validated against live exchange-session behaviour and an authorized exchange market-data reference.",
+    required_live_windows_beijing: [
+      "09:15-09:20 opening auction (cancellable orders)",
+      "09:20-09:25 opening auction (cancellation restricted)",
+      "09:25-09:30 opening uncross / transition",
+      "14:57-15:00 closing auction"
+    ],
+    scope_limitations: [
+      "This request captures one snapshot, not a time series.",
+      "A closed-market snapshot cannot validate auction semantics.",
+      "Public vendor quote endpoints are not certified exchange Level-1/Level-2 feeds.",
+      "No order submissions, database writes, or PAPER-account changes occur."
+    ]
+  };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname !== "/probe") return new Response("Not found", { status: 404 });
+    if (url.pathname !== "/probe" && url.pathname !== "/auction-probe") return new Response("Not found", { status: 404 });
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
     const authorization = request.headers.get("authorization") || "";
     if (!env.PROBE_TOKEN || authorization !== `Bearer ${env.PROBE_TOKEN}`) {
       return new Response("Unauthorized", { status: 401 });
     }
-    const report = await runProbe();
+    const report = url.pathname === "/auction-probe" ? await runAuctionProbe() : await runProbe();
     return new Response(JSON.stringify(report, null, 2), {
       status: 200,
       headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
