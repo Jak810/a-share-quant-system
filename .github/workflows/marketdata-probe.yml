@@ -28,7 +28,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout isolated probe branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -92,7 +92,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
           if [ "$AUCTION_WINDOW" = "opening" ]; then
             START_EPOCH="$(TZ=Asia/Shanghai date -d 'today 09:15:00' +%s)"
-            END_EPOCH="$(TZ=Asia/Shanghai date -d 'today 09:25:00' +%s)"
+            END_EPOCH="$(TZ=Asia/Shanghai date -d 'today 09:30:00' +%s)"
           else
             START_EPOCH="$(TZ=Asia/Shanghai date -d 'today 14:57:00' +%s)"
             END_EPOCH="$(TZ=Asia/Shanghai date -d 'today 15:00:00' +%s)"
