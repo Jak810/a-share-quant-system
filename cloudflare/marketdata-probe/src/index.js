@@ -189,7 +189,7 @@ async function runProbe() {
     cross_source_comparison: compareQuotes(results),
     scope_limitations: [
       "Four-instrument connectivity sample only; not a full-market scan.",
-      "Does not validate Beijing Stock Exchange symbols.",
+      "Includes one Beijing Stock Exchange sample symbol only; does not establish full BSE coverage.",
       "Does not validate auction order-book completeness or official Level-2 data.",
       "Does not certify quote freshness, historical adjustment consistency, rate limits, or production availability."
     ],
