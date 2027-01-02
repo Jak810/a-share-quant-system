@@ -82,20 +82,29 @@ jobs:
             -H "Authorization: Bearer $PROBE_TOKEN" \
             http://127.0.0.1:8787/probe -o artifacts/marketdata-probe.json
 
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $PROBE_TOKEN" \
+            http://127.0.0.1:8787/auction-probe -o artifacts/marketdata-auction-probe.json
+
           node -e '
             const fs = require("node:fs");
-            const report = JSON.parse(fs.readFileSync("artifacts/marketdata-probe.json", "utf8"));
-            for (const result of report.results) {
-              console.log(JSON.stringify({
-                source: result.source,
-                http_status: result.http_status,
-                ok: result.ok,
-                latency_ms: result.latency_ms,
-                parsed: result.parsed || null,
-                error: result.error || result.parse_error || null
-              }));
+            for (const file of ["artifacts/marketdata-probe.json", "artifacts/marketdata-auction-probe.json"]) {
+              const report = JSON.parse(fs.readFileSync(file, "utf8"));
+              console.log("REPORT:", report.test, report.captured_at_beijing || report.tested_at);
+              for (const result of report.results) {
+                console.log(JSON.stringify({
+                  source: result.source,
+                  http_status: result.http_status,
+                  ok: result.ok,
+                  latency_ms: result.latency_ms,
+                  parsed: result.parsed || null,
+                  error: result.error || result.parse_error || null
+                }));
+              }
+              if (report.cross_source_comparison) {
+                console.log("Cross-source comparison:", JSON.stringify(report.cross_source_comparison));
+              }
             }
-            console.log("Cross-source comparison:", JSON.stringify(report.cross_source_comparison));
           '
 
       - name: Upload probe report
@@ -103,7 +112,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: marketdata-probe-report
-          path: artifacts/marketdata-probe.json
+          path: artifacts/marketdata-*.json
           if-no-files-found: warn
           retention-days: 7
 
